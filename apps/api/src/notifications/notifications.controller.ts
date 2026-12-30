@@ -19,6 +19,7 @@ import type {
 } from "@goal-app/contracts";
 import {
   ApiBearerAuth,
+  ApiCreatedResponse,
   ApiExcludeController,
   ApiExtraModels,
   ApiOkResponse,
@@ -80,7 +81,9 @@ export class NotificationsController {
     operationId: "registerPushDevice",
     summary: "Register or refresh an Expo push device",
   })
-  @ApiOkResponse({ schema: openApiSchemaRef(openApiSchemaNames.pushDeviceRegistrationResponse) })
+  @ApiCreatedResponse({
+    schema: openApiSchemaRef(openApiSchemaNames.pushDeviceRegistrationResponse),
+  })
   @ApiAuthenticatedErrors()
   registerDevice(
     @Body() input: RegisterPushDeviceDto,

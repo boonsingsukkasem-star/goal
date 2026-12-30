@@ -11,7 +11,8 @@ const pendingDeviceKey = "push-device-id-pending";
 
 export class PushRemovalError extends Error {}
 
-type PushRegistrationResult = "registered" | "denied" | "unsupported" | "signing-out";
+type PushRegistrationResult =
+  "registered" | "delivery-unavailable" | "denied" | "unsupported" | "signing-out";
 
 interface PushRegistrarDependencies {
   createAndroidChannel: () => Promise<unknown>;
@@ -22,7 +23,7 @@ interface PushRegistrarDependencies {
     expoPushToken: string;
     platform: "ios" | "android";
     timezone: string;
-  }) => Promise<{ device: { id: string } }>;
+  }) => Promise<{ device: { id: string }; deliveryConfigured?: boolean }>;
   removeDevice: (deviceId: string) => Promise<unknown>;
   requestPermission: () => Promise<{ granted: boolean }>;
   storage: Pick<typeof secureSessionStorage, "getItem" | "setItem" | "removeItem">;
@@ -72,7 +73,7 @@ export function createPushRegistrar(dependencies: PushRegistrarDependencies) {
       await dependencies.storage.setItem(pendingDeviceKey, id);
       await finishRotation(id);
     }
-    return "registered";
+    return response.deliveryConfigured === false ? "delivery-unavailable" : "registered";
   }
 
   function register(requestPermission: boolean): Promise<PushRegistrationResult> {

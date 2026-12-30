@@ -3,7 +3,13 @@ import { describe, expect, it, jest } from "@jest/globals";
 
 import { createPushRegistrar, PushRemovalError } from "./register";
 
-function setup(options: { granted?: boolean; previousDeviceId?: string | null } = {}) {
+function setup(
+  options: {
+    deliveryConfigured?: boolean;
+    granted?: boolean;
+    previousDeviceId?: string | null;
+  } = {},
+) {
   const order: string[] = [];
   const requestPermission = jest.fn(async () => {
     order.push("permission");
@@ -12,6 +18,9 @@ function setup(options: { granted?: boolean; previousDeviceId?: string | null } 
   const registerDevice = jest.fn(
     async (_input: { expoPushToken: string; platform: "ios" | "android"; timezone: string }) => ({
       device: { id: "device-current" },
+      ...(options.deliveryConfigured !== undefined
+        ? { deliveryConfigured: options.deliveryConfigured }
+        : {}),
     }),
   );
   const removeDevice = jest.fn(async (_deviceId: string) => ({ disabled: true }));
@@ -61,6 +70,22 @@ describe("mobile push registration", () => {
     expect(registerDevice).toHaveBeenCalledWith(
       expect.objectContaining({ expoPushToken: "ExpoPushToken[current]", platform: "android" }),
     );
+  });
+
+  it("retains a registered device for logout when the server cannot send push yet", async () => {
+    const { registrar, storage, removeDevice } = setup({ deliveryConfigured: false });
+    await expect(registrar.register(true)).resolves.toBe("delivery-unavailable");
+    expect(await storage.getItem("push-device-id")).toBe("device-current");
+    await registrar.endSession(async () => undefined);
+    expect(removeDevice).toHaveBeenCalledWith("device-current");
+    expect(await storage.getItem("push-device-id")).toBeNull();
+  });
+
+  it("reports normal registration when delivery is configured or the server omits the flag", async () => {
+    for (const deliveryConfigured of [true, undefined]) {
+      const { registrar } = setup({ deliveryConfigured });
+      await expect(registrar.register(true)).resolves.toBe("registered");
+    }
   });
 
   it("does not prompt when startup refresh finds notification permission denied", async () => {

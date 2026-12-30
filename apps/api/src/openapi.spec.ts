@@ -103,9 +103,13 @@ describe("generated OpenAPI contract", () => {
       operationId: "updateNotificationPreferences",
       responses: { "200": {}, "400": {}, "401": {}, "503": {} },
     });
-    expect(document.paths["/v1/notifications/devices"]?.post?.operationId).toBe(
-      "registerPushDevice",
-    );
+    expect(document.paths["/v1/notifications/devices"]?.post).toMatchObject({
+      operationId: "registerPushDevice",
+      responses: { "201": {}, "400": {}, "401": {}, "503": {} },
+    });
+    expect(document.components?.schemas?.PushDeviceRegistrationResponse).toMatchObject({
+      properties: { deliveryConfigured: { type: "boolean" } },
+    });
     expect(document.components?.schemas).toHaveProperty("FanHeatmapResponse");
     expect(document.components?.schemas).toHaveProperty("NotificationPreferences");
   });

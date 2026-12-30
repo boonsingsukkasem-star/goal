@@ -43,6 +43,16 @@
     ],
     "experiments": {
       "typedRoutes": true
+    },
+    "extra": {
+      "router": {},
+      "eas": {
+        "projectId": "c365015f-2298-44c6-b952-a7c193a58c61"
+      }
+    },
+    "owner": "thongthatty",
+    "updates": {
+      "url": "https://u.expo.dev/c365015f-2298-44c6-b952-a7c193a58c61"
     }
   }
 }

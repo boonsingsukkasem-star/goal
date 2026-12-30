@@ -19,6 +19,13 @@ pnpm-debug.log*
 
 apps/mobile/android/
 apps/mobile/ios/
+apps/mobile/google-services.json
+apps/mobile/credentials.json
+apps/mobile/*firebase-adminsdk*.json
+apps/mobile/*.p8
+apps/mobile/*.p12
+apps/mobile/*.jks
+apps/mobile/*.keystore
 
 supabase/.branches/
 supabase/.temp/

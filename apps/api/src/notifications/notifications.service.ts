@@ -151,6 +151,7 @@ export class NotificationsService {
     if (!device) this.unavailable();
 
     return pushDeviceRegistrationResponseSchema.parse({
+      deliveryConfigured: Boolean(this.config.get("EXPO_PUSH_ACCESS_TOKEN", { infer: true })),
       device: {
         enabled: device.device_enabled,
         id: device.device_id,

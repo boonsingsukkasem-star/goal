@@ -117,7 +117,10 @@ export function MatchCommunityPanel({ fixtureId, teams }: { fixtureId: number; t
     }
     try {
       const push = await registerPushAfterFollow();
-      if (push === "denied") setMessage("Follow แล้ว แต่ยังไม่ได้เปิดสิทธิ์ Push notification");
+      if (push === "delivery-unavailable")
+        setMessage("ติดตามแมตช์แล้ว เซิร์ฟเวอร์ยังส่งการแจ้งเตือนมายังอุปกรณ์ไม่ได้");
+      else if (push === "denied")
+        setMessage("ติดตามแมตช์แล้ว กรุณาเปิดสิทธิ์การแจ้งเตือนบนอุปกรณ์");
     } catch {
       setMessage("Follow สำเร็จ แต่ลงทะเบียน Push notification ไม่สำเร็จ");
     }

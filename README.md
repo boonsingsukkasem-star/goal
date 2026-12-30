@@ -105,7 +105,7 @@ return a configuration error until its key is supplied:
 - `API_FOOTBALL_API_KEY` — live football, fixtures, standings, teams, and players
 - `OPENAI_API_KEY` — AI match analysis, comparison, and news summaries
 - `EXPO_PUSH_ACCESS_TOKEN` — protected Expo push delivery
-- `EXPO_PUBLIC_EAS_PROJECT_ID` — Expo push registration when the native build has no embedded project ID
+- `GOOGLE_SERVICES_JSON` — Android Firebase client config supplied as an EAS file variable
 - `APPLE_*` — Sign in with Apple token revocation during account deletion
 
 Do not add production secrets to local example files or commit any `.env` file.
@@ -194,6 +194,19 @@ For `NEXT_PUBLIC_APP_ENV=prod`, set `LEGAL_ENTITY_NAME`, `LEGAL_ENTITY_ADDRESS`,
 the policy. Keep new build variables in the `@goal-app/web#build` allowlist in `turbo.json`.
 After an environment change, build a new deployment and check that `/account-deletion`,
 `/privacy` and `/support` were generated.
+
+### Mobile production
+
+The app is linked to [@thongthatty/goal](https://expo.dev/accounts/thongthatty/projects/goal).
+The `prod` profile uses EAS environment `production` and update channel `prod`. Keep the API URL,
+site URL, Supabase URL and Supabase publishable key in the project's public Expo variables.
+The app reads the project ID from its native config.
+
+For device delivery, configure APNs and FCM v1 in EAS Credentials, supply the Android
+`google-services.json` as `GOOGLE_SERVICES_JSON`, and configure protected push delivery with
+`EXPO_PUSH_ACCESS_TOKEN` on the API only. A successful device registration confirms that the
+device was saved. The response field `deliveryConfigured` checks for the API's delivery token.
+Verify delivery with an Expo ticket and receipt on a signed build.
 
 ### 5. Open and verify the services
 

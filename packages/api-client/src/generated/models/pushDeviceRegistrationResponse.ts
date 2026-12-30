@@ -8,5 +8,6 @@
 import type { PushDeviceRegistrationResponseDevice } from "./pushDeviceRegistrationResponseDevice";
 
 export interface PushDeviceRegistrationResponse {
+  deliveryConfigured?: boolean;
   device: PushDeviceRegistrationResponseDevice;
 }

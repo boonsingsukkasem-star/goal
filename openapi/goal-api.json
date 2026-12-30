@@ -1215,7 +1215,7 @@
           }
         },
         "responses": {
-          "200": {
+          "201": {
             "description": "",
             "content": {
               "application/json": {
@@ -7293,6 +7293,9 @@
       "PushDeviceRegistrationResponse": {
         "type": "object",
         "properties": {
+          "deliveryConfigured": {
+            "type": "boolean"
+          },
           "device": {
             "type": "object",
             "properties": {

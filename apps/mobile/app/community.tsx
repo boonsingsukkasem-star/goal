@@ -135,6 +135,11 @@ function CommunityDashboard({ focused }: { focused: boolean }) {
     try {
       const result = await registerPushAfterFollow();
       if (result === "registered") Alert.alert("เปิดการแจ้งเตือนบนอุปกรณ์นี้แล้ว");
+      else if (result === "delivery-unavailable")
+        Alert.alert(
+          "ลงทะเบียนอุปกรณ์แล้ว",
+          "เซิร์ฟเวอร์ยังส่งการแจ้งเตือนมายังอุปกรณ์ไม่ได้ ดูรายการแจ้งเตือนได้ในประวัติด้านล่าง",
+        );
       else if (result === "denied")
         Alert.alert("ยังไม่ได้อนุญาตการแจ้งเตือน", "เปิดสิทธิ์ในการตั้งค่าของอุปกรณ์", [
           { text: "ยกเลิก", style: "cancel" },

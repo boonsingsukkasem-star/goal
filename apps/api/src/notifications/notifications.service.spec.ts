@@ -53,6 +53,46 @@ describe("NotificationsService preferences", () => {
     userId: payload.generationId,
   };
 
+  it.each([false, true])(
+    "reports protected push delivery configuration (%s) separately from registration",
+    async (enabled) => {
+      const rpc = vi.fn().mockResolvedValue({
+        data: [
+          {
+            device_id: payload.generationId,
+            device_platform: "android",
+            device_enabled: true,
+            device_last_seen_at: "2026-12-30T07:00:00+00:00",
+          },
+        ],
+        error: null,
+      });
+      const config = {
+        get: (name: string) =>
+          enabled && name === "EXPO_PUSH_ACCESS_TOKEN" ? "test-push-delivery-token" : undefined,
+      };
+      const userData = { getClient: () => ({ rpc }) } as unknown as SupabaseUserService;
+      const service = new NotificationsService(config as never, {} as never, userData, {} as never);
+      const result = await service.registerDevice(
+        {
+          expoPushToken: "ExpoPushToken[test]",
+          platform: "android",
+          timezone: "Asia/Bangkok",
+        },
+        principal,
+      );
+      expect(result).toEqual({
+        deliveryConfigured: enabled,
+        device: {
+          id: payload.generationId,
+          enabled: true,
+          platform: "android",
+          lastSeenAt: "2026-12-30T07:00:00.000Z",
+        },
+      });
+    },
+  );
+
   it("keeps article links and precise Postgres timestamps when paging through history", async () => {
     const first = {
       id: payload.notificationId,

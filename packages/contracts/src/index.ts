@@ -536,7 +536,10 @@ export const pushDeviceSchema = z.object({
   lastSeenAt: z.iso.datetime(),
   platform: pushDevicePlatformSchema,
 });
-export const pushDeviceRegistrationResponseSchema = z.object({ device: pushDeviceSchema });
+export const pushDeviceRegistrationResponseSchema = z.object({
+  deliveryConfigured: z.boolean().optional(),
+  device: pushDeviceSchema,
+});
 export const pushDeviceRemovalResponseSchema = z.object({ disabled: z.literal(true) });
 
 export const notificationCategorySchema = z.enum([

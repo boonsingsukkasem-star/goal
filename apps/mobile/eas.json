@@ -15,7 +15,8 @@
     },
     "prod": {
       "autoIncrement": true,
-      "channel": "prod"
+      "channel": "prod",
+      "environment": "production"
     }
   },
   "submit": {

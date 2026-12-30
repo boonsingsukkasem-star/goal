@@ -45,8 +45,7 @@ deployment verification ยังต้องผ่านตามปกติ
 1. นำชื่อนิติบุคคล/ที่อยู่จริงมาใส่ใน Web environment, ให้ที่ปรึกษากฎหมายไทยตรวจ privacy policy
    และบันทึกวันที่มีผล/วันที่ตรวจจริง ห้ามใส่ข้อมูลสมมติ
 2. เพิ่ม production app icon, Android adaptive foreground icon, splash assets และตรวจ safe area ทุกขนาดจอ
-3. Link Expo project เพราะ `apps/mobile/app.json` ยังไม่มี `extra.eas.projectId` และ `updates.url`; หากไม่มี
-   project ID การขอ Expo push token จะล้มเหลว
+3. ตรวจสอบว่า `eas project:info` แสดง `@thongthatty/goal` และ Project ID ตรงกับ `apps/mobile/app.json`
 4. สร้าง Apple Developer/App Store Connect และ Google Play Console records ให้ตรงกับ `th.co.goal.app`
 5. ตั้ง APNs, FCM v1, App Store Connect API key และ Google Play service account credentials
 6. สร้าง production credentials จริงของ Supabase, Google, Facebook, Apple, Sportmonks, OpenAI, Expo และ SMTP
@@ -222,17 +221,22 @@ Per-minute Cron, 300-second Functions และ Queue operations ต้องอ
 ```bash
 pnpm exec eas login
 pnpm exec eas whoami
-pnpm exec eas init
-pnpm exec eas update:configure
+pnpm exec eas project:info
 ```
 
-หลัง configure ต้องตรวจว่า `app.json` มี:
+โปรเจกต์ผูกกับ [@thongthatty/goal](https://expo.dev/accounts/thongthatty/projects/goal) แล้ว
+โปรไฟล์ `prod` ใช้ EAS environment `production` และช่องอัปเดต `prod` ให้ตรวจค่าต่อไปนี้ใน `app.json`
 
 - `expo.extra.eas.projectId`
 - `expo.updates.url`
 - `runtimeVersion.policy = appVersion` ซึ่ง repository ใช้อยู่แล้ว
 
-จากนั้นเพิ่ม branded icon/splash configuration, ตั้ง EAS environment variables และ credentials:
+เพิ่มไฟล์ `google-services.json` ของแอป Android `th.co.goal.app` เป็นตัวแปรชนิด File ชื่อ
+`GOOGLE_SERVICES_JSON` ใน EAS Production เพื่อให้ `app.config.js` อ่าน path ตอน build
+ตั้ง FCM v1 service account และ APNs ผ่าน EAS Credentials แยกจากไฟล์ตั้งค่า Android
+ตั้ง `EXPO_PUSH_ACCESS_TOKEN` เฉพาะฝั่ง API บน Vercel แล้ว deploy API ใหม่
+ก่อนทดสอบให้ตรวจการเปิดใช้ Push Security ใน Expo และทดสอบทั้ง ticket และ receipt
+บนอุปกรณ์ที่อนุญาตการแจ้งเตือนแล้ว
 
 ```bash
 pnpm exec eas credentials --platform ios
