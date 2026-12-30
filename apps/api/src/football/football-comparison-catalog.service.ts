@@ -1,7 +1,13 @@
-import { BadRequestException, Inject, Injectable } from "@nestjs/common";
+import {
+  BadRequestException,
+  Inject,
+  Injectable,
+  ServiceUnavailableException,
+} from "@nestjs/common";
 import { footballComparisonOptionsResponseSchema } from "@goal-app/contracts";
 
 import { FootballProviderEntityService } from "./football-provider-entity.service";
+import { ApiFootballRequestError } from "./provider/api-football.service";
 
 @Injectable()
 export class FootballComparisonCatalogService {
@@ -33,7 +39,14 @@ export class FootballComparisonCatalogService {
       throw new BadRequestException("Search query must contain 2 to 80 characters");
     }
 
-    const result = await this.entities.list(entityType, { page, perPage, query });
+    const result = await this.entities
+      .list(entityType, { page, perPage, query })
+      .catch((error: unknown) => {
+        // Subsequent pages cannot silently switch to the differently ordered local index.
+        if (error instanceof ApiFootballRequestError)
+          throw new ServiceUnavailableException("Football catalog is temporarily unavailable");
+        throw error;
+      });
     return footballComparisonOptionsResponseSchema.parse({
       data: result.data,
       generatedAt: new Date().toISOString(),

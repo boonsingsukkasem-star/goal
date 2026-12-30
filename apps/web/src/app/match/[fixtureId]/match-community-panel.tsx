@@ -8,6 +8,7 @@ import {
   unfollowMatch,
   type FanHeatmapResponse,
 } from "@goal-app/api-client";
+import { canCheer, nextCheerBoundary } from "@goal-app/config";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
@@ -19,11 +20,6 @@ import { Progress } from "@/components/ui/progress";
 import { configureGoalBrowserApi } from "@/lib/api-browser";
 
 type Team = { id: number; name: string };
-
-export function canCheer(startsAt: string, now: number) {
-  const kickoff = Date.parse(startsAt);
-  return kickoff >= now - 12 * 3_600_000 && kickoff <= now + 24 * 3_600_000;
-}
 
 export function MatchCommunityPanel({
   fixtureId,
@@ -69,20 +65,22 @@ function FanPanel({
   const [open, setOpen] = useState(() => canCheer(startsAt, Date.now()));
 
   useEffect(() => {
-    const kickoff = Date.parse(startsAt);
-    const boundary = open ? kickoff + 12 * 3_600_000 + 1 : kickoff - 24 * 3_600_000;
-    if (!Number.isFinite(boundary) || (!open && Date.now() > kickoff + 12 * 3_600_000)) return;
-    const check = () => setOpen(canCheer(startsAt, Date.now()));
-    // Browsers cap a single timer at ~24.8 days. Far-future fixtures can wait
-    // for the next visibility change or scheduled page refresh.
-    const delay = boundary - Date.now();
-    const timer = delay < 2_147_483_647 ? window.setTimeout(check, Math.max(0, delay)) : undefined;
+    let timer: number | undefined;
+    const check = () => {
+      window.clearTimeout(timer);
+      const now = Date.now();
+      setOpen(canCheer(startsAt, now));
+      const boundary = nextCheerBoundary(startsAt, now);
+      if (boundary !== null)
+        timer = window.setTimeout(check, Math.min(2_147_483_647, boundary - now));
+    };
+    check();
     document.addEventListener("visibilitychange", check);
     return () => {
       window.clearTimeout(timer);
       document.removeEventListener("visibilitychange", check);
     };
-  }, [open, startsAt]);
+  }, [startsAt]);
 
   useEffect(() => {
     if (!signedIn) return;

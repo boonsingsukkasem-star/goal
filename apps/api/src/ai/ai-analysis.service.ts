@@ -20,10 +20,12 @@ import {
   type AiLanguage,
 } from "@goal-app/contracts";
 import { aiAnalysisJobSchema, queueNames, type QueueJobData } from "@goal-app/jobs";
+import { z } from "zod";
 
 import { SupabaseAdminService } from "../auth/supabase-admin.service";
 import { SupabaseUserService } from "../auth/supabase-user.service";
 import type { AuthPrincipal } from "../auth/auth-principal";
+import { assertPositiveId } from "../common/http/assert-positive-id";
 import type { Environment } from "../config/environment";
 import { FootballReadService } from "../football/football-read.service";
 import { AiOutboxService } from "../platform/queue/ai-outbox.service";
@@ -35,6 +37,33 @@ export const AI_MAX_DELIVERIES = 8;
 export const AI_MATCH_PROMPT_VERSION = "match-companion-v1";
 export const AI_COMPARE_PROMPT_VERSION = "entity-compare-v1";
 type DataRow = Record<string, unknown>;
+const count = z.number().int().nonnegative().nullish();
+const comparisonStats = z.object({
+  games: z
+    .object({
+      minutes: count,
+      position: z.string().max(16).nullish(),
+      rating: z.preprocess(
+        (value) =>
+          typeof value === "string" && /^\d+(\.\d+)?$/.test(value) ? Number(value) : value,
+        z.number().min(0).max(10).nullish(),
+      ),
+    })
+    .nullish(),
+  goals: z.object({ total: count, assists: count, saves: count, conceded: count }).nullish(),
+  shots: z.object({ total: count, on: count }).nullish(),
+  passes: z.object({ total: count, key: count }).nullish(),
+  tackles: z.object({ total: count, interceptions: count }).nullish(),
+  cards: z.object({ yellow: count, red: count }).nullish(),
+});
+// Public profiles and jobs queued before this enrichment omit per-game statistics.
+const comparisonPlayer = footballPlayerProfileSchema.extend({
+  recentFixtures: z.array(
+    footballPlayerProfileSchema.shape.recentFixtures.element.extend({
+      statistics: comparisonStats.optional(),
+    }),
+  ),
+});
 
 export interface AiAnalysisMetadata {
   deliveryCount: number;
@@ -45,6 +74,7 @@ export interface AiAnalysisMetadata {
 @Injectable()
 export class AiAnalysisService {
   private readonly logger = new Logger("AiAnalysis");
+  private readonly nextComparisonRetry = new Map<string, number>();
   constructor(
     @Inject(ConfigService) private readonly config: ConfigService<Environment, true>,
     @Inject(SupabaseAdminService) private readonly supabase: SupabaseAdminService,
@@ -201,14 +231,18 @@ export class AiAnalysisService {
     },
     principal: AuthPrincipal,
   ) {
+    assertPositiveId(input.leftId, "leftId");
+    assertPositiveId(input.rightId, "rightId");
     if (input.leftId === input.rightId) {
       throw new HttpException("Comparison entities must be different", HttpStatus.BAD_REQUEST);
     }
-    const [leftSnapshot, rightSnapshot] = await Promise.all(
+    const [leftSnapshot, rightSnapshot] =
       input.entityType === "team"
-        ? [this.football.getTeam(input.leftId), this.football.getTeam(input.rightId)]
-        : [this.football.getPlayer(input.leftId), this.football.getPlayer(input.rightId)],
-    );
+        ? await Promise.all([
+            this.football.getTeam(input.leftId),
+            this.football.getTeam(input.rightId),
+          ])
+        : await this.playerSnapshots(input.leftId, input.rightId);
     const dailyLimit = this.config.get("AI_DAILY_REQUEST_LIMIT", { infer: true });
     const { data, error } = await this.supabase.getClient().rpc("reserve_ai_comparison", {
       p_daily_limit: dailyLimit,
@@ -238,15 +272,68 @@ export class AiAnalysisService {
     });
   }
 
+  private async playerSnapshots(leftId: number, rightId: number) {
+    const profiles = await Promise.all([
+      this.football.getPlayer(leftId),
+      this.football.getPlayer(rightId),
+    ]);
+    const fixtureIds = [
+      ...new Set(profiles.flatMap((profile) => profile.recentFixtures.map((row) => row.fixtureId))),
+    ];
+    if (!fixtureIds.length) return profiles;
+    // One bounded read for the two ten-match histories. A player on a squad
+    // sheet is not necessarily an appearance, and missing metrics are not zero.
+    const { data, error } = await this.supabase
+      .getClient()
+      .from("football_fixture_player_statistics")
+      .select("fixture_id,team_id,player_id,statistics")
+      .in("player_id", [leftId, rightId])
+      .in("fixture_id", fixtureIds);
+    if (error) throw new ServiceUnavailableException("Player comparison statistics unavailable");
+    return profiles.map((profile) => ({
+      ...profile,
+      recentFixtures: profile.recentFixtures.map((fixture) => {
+        const row = data?.find(
+          (item) =>
+            item.fixture_id === fixture.fixtureId &&
+            item.team_id === fixture.teamId &&
+            item.player_id === profile.player.id,
+        );
+        const stats = comparisonStats.safeParse(row?.statistics?.[0]);
+        return stats.success ? { ...fixture, statistics: stats.data } : fixture;
+      }),
+    }));
+  }
+
   async getComparison(comparisonId: string, principal: AuthPrincipal) {
     const { data, error } = await this.userData
       .getClient(principal)
       .from("ai_comparisons")
-      .select("*")
+      .select("id,generation_id,entity_type,language,left_id,right_id,status,result,updated_at")
       .eq("id", comparisonId)
       .maybeSingle();
     if (error) throw new ServiceUnavailableException("AI comparison is unavailable");
     if (!data) throw new NotFoundException("AI comparison not found");
+    const now = Date.now();
+    if (
+      data.status === "queued" &&
+      now - Date.parse(data.updated_at) >= 20_000 &&
+      (this.nextComparisonRetry.get(data.generation_id) ?? 0) <= now
+    ) {
+      // The owner poll may recover a missed queue handoff before the daily cron.
+      // Never reserve another generation or re-run work already with a worker.
+      for (const [key, until] of this.nextComparisonRetry) {
+        if (until <= now) this.nextComparisonRetry.delete(key);
+      }
+      if (this.nextComparisonRetry.size < 100) {
+        this.nextComparisonRetry.set(data.generation_id, now + 30_000);
+        try {
+          await this.outbox.retryComparison(data.id, data.generation_id);
+        } catch {
+          this.logger.warn({ comparisonId, status: "comparison_outbox_pending" });
+        }
+      }
+    }
     return aiComparisonResponseSchema.parse({
       comparisonId: data.id,
       entityType: data.entity_type,
@@ -276,11 +363,11 @@ export class AiAnalysisService {
       const left =
         job.entityType === "team"
           ? footballTeamProfileSchema.parse(claimed.left_snapshot)
-          : footballPlayerProfileSchema.parse(claimed.left_snapshot);
+          : comparisonPlayer.parse(claimed.left_snapshot);
       const right =
         job.entityType === "team"
           ? footballTeamProfileSchema.parse(claimed.right_snapshot)
-          : footballPlayerProfileSchema.parse(claimed.right_snapshot);
+          : comparisonPlayer.parse(claimed.right_snapshot);
       const generation = await this.openai.compareEntities(
         job.entityType,
         left,

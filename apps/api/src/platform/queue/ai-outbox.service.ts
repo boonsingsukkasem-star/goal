@@ -54,6 +54,23 @@ export class AiOutboxService {
   }
 
   async dispatchPending(limit = 20): Promise<AiOutboxDispatchResult> {
+    return this.dispatch(limit);
+  }
+
+  async retryComparison(comparisonId: string, generationId: string): Promise<void> {
+    const eventKey = `ai-comparison:${comparisonId}:${generationId}:v1`;
+    // Most queued comparisons have already reached the worker queue. Inspect
+    // only due, unpublished work before taking the dispatcher's write lease.
+    const { data, error } = await this.supabase
+      .getClient()
+      .rpc("get_pending_ai_outbox", { p_limit: 100 })
+      .eq("event_key", eventKey);
+    if (error) throw new ServiceUnavailableException("AI outbox is unavailable");
+    if (!data?.length) return;
+    await this.dispatch(100, eventKey);
+  }
+
+  private async dispatch(limit: number, eventKey?: string): Promise<AiOutboxDispatchResult> {
     const client = this.supabase.getClient();
     const ownerToken = randomUUID();
     const { data: acquired, error: lockError } = await client.rpc("try_acquire_cron_lock", {
@@ -68,9 +85,11 @@ export class AiOutboxService {
     let failed = 0;
     let published = 0;
     try {
-      const { data, error } = await client.rpc("get_pending_ai_outbox", { p_limit: limit });
+      const pending = client.rpc("get_pending_ai_outbox", { p_limit: limit });
+      const { data, error } = await (eventKey ? pending.eq("event_key", eventKey) : pending);
       if (error) throw new ServiceUnavailableException("AI outbox is unavailable");
       for (const row of (data ?? []) as OutboxRow[]) {
+        if (eventKey && row.event_key !== eventKey) continue;
         attempted += 1;
         try {
           const payload = aiAnalysisJobSchema.parse(row.payload);

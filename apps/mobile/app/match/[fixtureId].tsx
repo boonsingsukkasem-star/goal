@@ -151,7 +151,7 @@ export default function MatchScreen() {
             </View>
             <MatchData fixture={fixture} />
             <MatchCommunityPanel
-              key={fixture.id}
+              startsAt={fixture.startsAt}
               fixtureId={fixture.id}
               teams={fixture.participants.map(({ team }) => ({ id: team.id, name: team.name }))}
             />

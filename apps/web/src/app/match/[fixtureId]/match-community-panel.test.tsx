@@ -2,7 +2,8 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { canCheer, MatchCommunityPanel } from "./match-community-panel";
+import { canCheer } from "@goal-app/config";
+import { MatchCommunityPanel } from "./match-community-panel";
 
 describe("MatchCommunityPanel", () => {
   it("renders the anonymous aggregate boundary and signed-in actions", () => {

@@ -2,7 +2,7 @@ import {
   ApiRequestError,
   type FootballComparisonOptionsResponseDataItem,
 } from "@goal-app/api-client";
-import { Link } from "expo-router";
+import { Link, router, useLocalSearchParams } from "expo-router";
 import { useMemo, useEffect, useState } from "react";
 import {
   ActivityIndicator,
@@ -40,63 +40,65 @@ function EntitySearch({
   selected: ComparableItem | null;
 }) {
   const [query, setQuery] = useState("");
-  const [items, setItems] = useState<ComparableItem[]>([]);
+  const [options, setOptions] = useState<ComparableItem[]>([]);
+  const items = options.filter((candidate) => candidate.id !== excludedId);
+  const kind = entityType === "team" ? "ทีม" : "นักเตะ";
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
 
   useEffect(() => {
     const normalized = query.trim();
     if (normalized.length === 1 || selected) {
       setLoading(false);
-      setItems([]);
+      setOptions([]);
       setHasMore(false);
       setError(false);
       return;
     }
-    let active = true;
+    setLoading(true);
+    setError(false);
+    const controller = new AbortController();
     const timer = setTimeout(() => {
-      setLoading(true);
       void goalApi
-        .listFootballComparisonOptions({ entityType, page, perPage: 6, q: normalized || undefined })
+        .listFootballComparisonOptions(
+          { entityType, page, perPage: 6, q: normalized || undefined },
+          { signal: controller.signal },
+        )
         .then((result) => {
-          if (!active) return;
+          if (controller.signal.aborted) return;
           setHasMore(result.hasMore);
-          setItems(
-            result.data.filter(
-              (candidate): candidate is ComparableItem =>
-                candidate.entityType === entityType && candidate.id !== excludedId,
-            ),
-          );
-          setError(false);
+          setOptions(result.data.filter((candidate) => candidate.entityType === entityType));
         })
-        .catch(() => active && setError(true))
-        .finally(() => active && setLoading(false));
+        .catch(() => !controller.signal.aborted && setError(true))
+        .finally(() => !controller.signal.aborted && setLoading(false));
     }, 300);
     return () => {
-      active = false;
+      controller.abort();
       clearTimeout(timer);
     };
-  }, [entityType, excludedId, query, selected, page, attempt]);
+  }, [entityType, query, selected, page, attempt]);
 
   return (
     <View>
-      <Text className="mb-2 font-label text-xs text-primary">{label}</Text>
+      <Text className="mb-2 font-label text-xs text-primary">
+        {entityType.toUpperCase()} {label}
+      </Text>
       <TextInput
-        accessibilityLabel={`ค้นหา${entityType === "team" ? "ทีม" : "นักเตะ"}${label}`}
+        accessibilityLabel={`ค้นหา${kind} ${label}`}
         autoCapitalize="none"
         className="border border-border bg-background px-4 py-4 font-body-thai text-foreground"
         maxLength={80}
         onChangeText={(value) => {
           setQuery(value);
-          setItems([]);
+          setOptions([]);
           setPage(1);
           setHasMore(false);
           onSelect(null);
         }}
-        placeholder={`ค้นหา${entityType === "team" ? "ทีม" : "นักเตะ"}...`}
+        placeholder={`ค้นหา${kind}...`}
         placeholderTextColor="#8B877A"
         value={query}
       />
@@ -118,7 +120,7 @@ function EntitySearch({
               onPress={() => {
                 onSelect(item);
                 setQuery(itemName(item));
-                setItems([]);
+                setOptions([]);
               }}
             >
               {item.imageUrl ? (
@@ -133,15 +135,17 @@ function EntitySearch({
           ))}
         </View>
       )}
-      {!loading && !selected && !error && query.trim().length > 1 && !items.length && (
-        <Text className="mt-2 font-body-thai text-muted">ไม่พบข้อมูลที่ตรงกับคำค้นหา</Text>
+      {!loading && !selected && !error && query.trim().length !== 1 && !items.length && (
+        <Text className="mt-2 font-body-thai text-muted">
+          {query.trim() ? "ไม่พบข้อมูลที่ตรงกับคำค้นหา" : "ไม่มีตัวเลือกเพิ่มเติมในหน้านี้"}
+        </Text>
       )}
       {!selected && (page > 1 || hasMore) && (
         <View className="flex-row justify-between">
           <Pressable
             disabled={loading || page === 1}
             onPress={() => {
-              setItems([]);
+              setOptions([]);
               setPage((value) => value - 1);
             }}
           >
@@ -150,7 +154,7 @@ function EntitySearch({
           <Pressable
             disabled={loading || !hasMore}
             onPress={() => {
-              setItems([]);
+              setOptions([]);
               setPage((value) => value + 1);
             }}
           >
@@ -159,25 +163,126 @@ function EntitySearch({
         </View>
       )}
       {selected ? (
-        <Text className="mt-2 font-body-thai text-xs text-muted">
-          เลือกแล้ว: {itemName(selected)} · ID {selected.id}
-        </Text>
+        <Link
+          className="mt-2 py-2 font-body-thai text-sm text-primary"
+          href={
+            selected.entityType === "team"
+              ? { pathname: "/team/[teamId]", params: { teamId: selected.id } }
+              : { pathname: "/player/[playerId]", params: { playerId: selected.id } }
+          }
+        >
+          เลือกแล้ว · {itemName(selected)} · ดูโปรไฟล์ →
+        </Link>
       ) : null}
     </View>
   );
 }
 
 export default function CompareScreen() {
-  const { session } = useAuth();
-  return <CompareForm key={session?.user.id} signedIn={Boolean(session)} />;
+  const { entityType } = useLocalSearchParams<{ entityType?: string }>();
+  const type = entityType === "player" ? "player" : "team";
+  return <CompareForm key={type} entityType={type} />;
 }
 
-function CompareForm({ signedIn }: { signedIn: boolean }) {
-  const [entityType, setEntityType] = useState<"team" | "player">("team");
+function CompareForm({ entityType }: { entityType: "team" | "player" }) {
+  const { session, loading } = useAuth();
   const [left, setLeft] = useState<ComparableItem | null>(null);
   const [right, setRight] = useState<ComparableItem | null>(null);
+  return (
+    <SafeAreaView className="flex-1 bg-background">
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerClassName="px-5 pb-12 pt-4">
+        <View className="flex-row items-center justify-between border-b border-border pb-4">
+          <View>
+            <Text className="font-label text-xs tracking-[2px] text-accent">GOAL INTELLIGENCE</Text>
+            <Text className="font-headline text-4xl text-foreground">AI Compare</Text>
+          </View>
+          <Link href="/">
+            <Text className="font-label text-primary">HOME</Text>
+          </Link>
+        </View>
+
+        <Text className="mt-7 font-body-thai text-sm leading-6 text-muted">
+          เปรียบเทียบทีมกับทีมหรือนักเตะกับนักเตะจากข้อมูลการแข่งขันล่าสุด
+        </Text>
+        <View className="mt-5 gap-4 rounded-[28px] border border-accent/40 bg-surface p-5">
+          <View className="flex-row gap-2">
+            {(["team", "player"] as const).map((type) => (
+              <Pressable
+                className={
+                  entityType === type
+                    ? "flex-1 rounded-full bg-accent px-4 py-3"
+                    : "flex-1 rounded-full border border-border px-4 py-3"
+                }
+                key={type}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: entityType === type }}
+                onPress={() => {
+                  if (type !== entityType) router.setParams({ entityType: type });
+                }}
+              >
+                <Text
+                  className={
+                    entityType === type
+                      ? "text-center font-label text-black"
+                      : "text-center font-label text-muted"
+                  }
+                >
+                  {type === "team" ? "TEAM" : "PLAYER"}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+          <View className="gap-4">
+            <EntitySearch
+              entityType={entityType}
+              excludedId={right?.id ?? null}
+              label="A"
+              onSelect={setLeft}
+              selected={left}
+            />
+            <EntitySearch
+              entityType={entityType}
+              excludedId={left?.id ?? null}
+              label="B"
+              onSelect={setRight}
+              selected={right}
+            />
+          </View>
+        </View>
+        {loading ? (
+          <ActivityIndicator className="mt-4" color="#FFD700" />
+        ) : session ? (
+          <ComparisonRequest
+            key={JSON.stringify([session.user.id, left?.id, right?.id])}
+            entityType={entityType}
+            left={left}
+            right={right}
+          />
+        ) : (
+          <Link asChild href="/auth">
+            <Pressable className="mt-6 items-center rounded-full bg-accent px-5 py-4">
+              <Text className="font-label text-black">เข้าสู่ระบบเพื่อใช้ AI Compare</Text>
+            </Pressable>
+          </Link>
+        )}
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+// Keep public selections across login, but private results belong to one user and pair.
+function ComparisonRequest({
+  entityType,
+  left,
+  right,
+}: {
+  entityType: "team" | "player";
+  left: ComparableItem | null;
+  right: ComparableItem | null;
+}) {
   const [comparisonId, setComparisonId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [expired, setExpired] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const read = useMemo(
     () => (comparisonId ? () => goalApi.getAiComparison(comparisonId) : null),
@@ -186,12 +291,10 @@ function CompareForm({ signedIn }: { signedIn: boolean }) {
   const ai = useAiResult(read);
   const comparison = ai.result?.comparisonId === comparisonId ? ai.result : null;
   const busy = submitting || ai.pending;
-  const reset = () => {
-    setComparisonId(null);
-    setError(null);
-  };
-
   const submit = async () => {
+    if (busy) return;
+    setComparisonId(null);
+    setExpired(false);
     setError(null);
     if (!left || !right) {
       setError("กรุณาเลือกข้อมูลทั้งสองฝั่งจากผลการค้นหา");
@@ -212,6 +315,10 @@ function CompareForm({ signedIn }: { signedIn: boolean }) {
       setComparisonId(queued.comparisonId);
       ai.refresh();
     } catch (requestError) {
+      if (requestError instanceof ApiRequestError && requestError.status === 401) {
+        setExpired(true);
+        return;
+      }
       setError(
         requestError instanceof ApiRequestError && requestError.status === 429
           ? "ใช้สิทธิ์ AI ครบสำหรับวันนี้แล้ว"
@@ -223,102 +330,36 @@ function CompareForm({ signedIn }: { signedIn: boolean }) {
   };
 
   return (
-    <SafeAreaView className="flex-1 bg-background">
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerClassName="px-5 pb-12 pt-4">
-        <View className="flex-row items-center justify-between border-b border-border pb-4">
-          <View>
-            <Text className="font-label text-xs tracking-[2px] text-accent">GOAL INTELLIGENCE</Text>
-            <Text className="font-headline text-4xl text-foreground">AI Compare</Text>
-          </View>
-          <Link href="/">
-            <Text className="font-label text-primary">HOME</Text>
-          </Link>
-        </View>
-
-        <Text className="mt-7 font-body-thai text-sm leading-6 text-muted">
-          เปรียบเทียบทีมกับทีมหรือนักเตะกับนักเตะจากข้อมูลการแข่งขันล่าสุด
-        </Text>
-        {signedIn ? (
-          <View className="mt-5 gap-4 rounded-[28px] border border-accent/40 bg-surface p-5">
-            <View className="flex-row gap-2">
-              {(["team", "player"] as const).map((type) => (
-                <Pressable
-                  className={
-                    entityType === type
-                      ? "flex-1 rounded-full bg-accent px-4 py-3"
-                      : "flex-1 rounded-full border border-border px-4 py-3"
-                  }
-                  key={type}
-                  disabled={submitting}
-                  onPress={() => {
-                    if (type === entityType) return;
-                    reset();
-                    setEntityType(type);
-                    setLeft(null);
-                    setRight(null);
-                  }}
-                >
-                  <Text
-                    className={
-                      entityType === type
-                        ? "text-center font-label text-black"
-                        : "text-center font-label text-muted"
-                    }
-                  >
-                    {type === "team" ? "TEAM" : "PLAYER"}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
-            <View className="gap-4" pointerEvents={submitting ? "none" : "auto"}>
-              <EntitySearch
-                key={"left-" + entityType}
-                entityType={entityType}
-                excludedId={right?.id ?? null}
-                label="PLAYER / TEAM A"
-                onSelect={(item) => {
-                  reset();
-                  setLeft(item);
-                }}
-                selected={left}
-              />
-              <EntitySearch
-                key={"right-" + entityType}
-                entityType={entityType}
-                excludedId={left?.id ?? null}
-                label="PLAYER / TEAM B"
-                onSelect={(item) => {
-                  reset();
-                  setRight(item);
-                }}
-                selected={right}
-              />
-            </View>
-            <Pressable
-              className="items-center rounded-full bg-accent px-5 py-4 disabled:opacity-50"
-              disabled={busy}
-              onPress={submit}
-            >
-              <Text className="font-label text-black">
-                {busy ? "AI กำลังเปรียบเทียบ…" : "COMPARE"}
-              </Text>
-            </Pressable>
-          </View>
+    <>
+      <Pressable
+        className="mt-5 items-center rounded-full bg-accent px-5 py-4 disabled:opacity-50"
+        disabled={busy}
+        onPress={submit}
+      >
+        <Text className="font-label text-black">{busy ? "AI กำลังเปรียบเทียบ…" : "COMPARE"}</Text>
+      </Pressable>
+      {expired && (
+        <Link className="mt-4 py-3 font-body-thai text-primary" href="/auth">
+          เซสชันหมดอายุ · เข้าสู่ระบบใหม่
+        </Link>
+      )}
+      {error && <Text className="mt-4 font-body-thai text-sm text-[#FF5D73]">{error}</Text>}
+      {comparisonId &&
+        ai.error &&
+        (comparison?.status === "failed" ? (
+          <Text className="mt-4 font-body-thai text-primary">{ai.error}</Text>
         ) : (
-          <Link asChild href="/auth">
-            <Pressable className="mt-6 items-center rounded-full bg-accent px-5 py-4">
-              <Text className="font-label text-black">เข้าสู่ระบบเพื่อใช้ AI Compare</Text>
-            </Pressable>
-          </Link>
-        )}
-
-        {error && <Text className="mt-4 font-body-thai text-sm text-[#FF5D73]">{error}</Text>}
-        {comparisonId && ai.error && (
           <Pressable disabled={busy} onPress={ai.refresh}>
             <Text className="mt-4 font-body-thai text-primary">{ai.error} · ตรวจสอบผลอีกครั้ง</Text>
           </Pressable>
-        )}
-        {comparison?.result && (
+        ))}
+      {!busy &&
+        !error &&
+        !ai.error &&
+        left &&
+        right &&
+        comparison?.status === "completed" &&
+        comparison.result && (
           <View className="mt-6 gap-4">
             <View className="rounded-2xl bg-surface p-5">
               <Text className="font-label text-xs text-accent">
@@ -335,19 +376,23 @@ function CompareForm({ signedIn }: { signedIn: boolean }) {
               <View className="rounded-2xl border border-border p-5" key={dimension.name}>
                 <Text className="font-label text-primary">{dimension.name}</Text>
                 <Text className="mt-2 font-body-thai text-sm text-foreground">
-                  LEFT: {dimension.left}
+                  {itemName(left)} · {dimension.left}
                 </Text>
                 <Text className="mt-1 font-body-thai text-sm text-foreground">
-                  RIGHT: {dimension.right}
+                  {itemName(right)} · {dimension.right}
                 </Text>
                 <Text className="mt-3 font-body-thai text-xs leading-5 text-muted">
                   {dimension.explanation}
                 </Text>
               </View>
             ))}
+            {comparison.result.caveats.map((note, index) => (
+              <Text className="font-body-thai text-sm text-muted" key={index}>
+                ข้อจำกัด · {note}
+              </Text>
+            ))}
           </View>
         )}
-      </ScrollView>
-    </SafeAreaView>
+    </>
   );
 }

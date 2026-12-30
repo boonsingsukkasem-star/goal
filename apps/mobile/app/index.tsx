@@ -7,6 +7,7 @@ import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-nati
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { LegalLinks } from "@/components/legal-links";
+import { LatestResultsButton } from "@/components/latest-results-button";
 import { goalApi } from "@/lib/api";
 import { newsWarning } from "@/lib/news-status";
 import { feedWarning, fixtureLabel } from "@/lib/fixture-status";
@@ -141,6 +142,7 @@ export default function HomeScreen() {
             <Pressable className="mx-auto mt-4 bg-primary px-6 py-3" onPress={retry}>
               <Text className="font-label text-black">ลองใหม่</Text>
             </Pressable>
+            <LatestResultsButton />
           </View>
         ) : (
           <>
@@ -202,6 +204,7 @@ export default function HomeScreen() {
                   );
                 })
               )}
+              {fixtures.length === 0 && <LatestResultsButton />}
             </View>
 
             <View className="mt-10 flex-row items-center justify-between border-b border-border pb-3">

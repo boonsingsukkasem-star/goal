@@ -20,7 +20,7 @@ export default async function LivePage() {
     .catch(() => null);
   return (
     <main className="mx-auto min-h-screen w-full max-w-5xl space-y-6 px-4 py-8 md:px-8 md:py-12">
-      <h1 className="font-headline text-4xl uppercase sm:text-6xl">ผลบอลสด</h1>
+      <h1 className="font-headline text-4xl uppercase sm:text-6xl">ผลบอลสดและผลย้อนหลัง</h1>
       <HomeFixtureBoard
         initial={initial ?? { data: [], nextCursor: null }}
         initialError={!initial}

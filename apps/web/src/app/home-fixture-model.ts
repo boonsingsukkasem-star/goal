@@ -44,7 +44,10 @@ export function liveHomeQuery(now = new Date()): FixtureListQueryDto {
   };
 }
 
-export function groupHomeFixtures(fixtures: FootballFixturePageDataItem[]) {
+export function groupHomeFixtures(
+  fixtures: FootballFixturePageDataItem[],
+  order: "asc" | "desc" = "asc",
+) {
   const groups = new Map<
     string,
     {
@@ -57,7 +60,7 @@ export function groupHomeFixtures(fixtures: FootballFixturePageDataItem[]) {
     }
   >();
   for (const fixture of [...fixtures].sort(
-    (a, b) => a.startsAt.localeCompare(b.startsAt) || a.id - b.id,
+    (a, b) => (order === "desc" ? -1 : 1) * (a.startsAt.localeCompare(b.startsAt) || a.id - b.id),
   )) {
     const date = getDateKey(new Date(fixture.startsAt));
     const key = `${date}:${fixture.league.id}:${fixture.seasonId}:${fixture.stage?.id ?? ""}:${fixture.round?.id ?? fixture.round?.name ?? ""}`;

@@ -1,0 +1,238 @@
+// @vitest-environment jsdom
+import { ApiRequestError } from "@goal-app/api-client";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { AiComparePanel } from "./ai-compare-panel";
+
+const api = vi.hoisted(() => ({
+  list: vi.fn(),
+  profile: vi.fn(),
+  request: vi.fn(),
+  read: vi.fn(),
+  auth: vi.fn(),
+}));
+vi.mock("@/lib/api-browser", () => ({
+  configureGoalBrowserApi: () => ({ auth: { onAuthStateChange: api.auth } }),
+}));
+vi.mock("@goal-app/api-client", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  listFootballComparisonOptions: api.list,
+  getFootballPlayer: api.profile,
+  getFootballTeam: api.profile,
+  requestAiComparison: api.request,
+  getAiComparison: api.read,
+}));
+
+const players = ["First Player", "Second Player"].map((displayName, index) => ({
+  id: index + 1,
+  displayName,
+  entityType: "player" as const,
+  imageUrl: null,
+  dateOfBirth: null,
+}));
+const done = {
+  status: "completed",
+  comparisonId: "job",
+  result: {
+    headline: "Private verdict",
+    verdict: "Analysis",
+    dimensions: [],
+    caveats: [],
+    confidence: 0.7,
+  },
+};
+let root: Root;
+let session: (event: string, session: { user: { id: string } }) => void;
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  Element.prototype.scrollIntoView = vi.fn();
+  api.auth.mockImplementation((listener) => {
+    session = listener;
+    listener("INITIAL_SESSION", { user: { id: "fan-a" } });
+    return { data: { subscription: { unsubscribe: vi.fn() } } };
+  });
+  api.list.mockReset().mockResolvedValue({ data: players, hasMore: false, page: 1 });
+  api.profile.mockReset().mockResolvedValue({ player: players[0], recentFixtures: [] });
+  api.request.mockReset().mockResolvedValue({ comparisonId: "job", status: "queued" });
+  api.read.mockReset().mockResolvedValue(done);
+  document.body.innerHTML = '<div id="root"></div>';
+  root = createRoot(document.getElementById("root")!);
+});
+
+afterEach(() => {
+  act(() => root.unmount());
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  sessionStorage.clear();
+});
+
+async function mount(restore = true) {
+  if (restore)
+    sessionStorage.setItem(
+      "goal.pending-comparison",
+      JSON.stringify({
+        left: players[0],
+        right: players[1],
+        savedAt: Date.now(),
+      }),
+    );
+  await act(async () => root.render(<AiComparePanel initialItems={players} initialHasMore />));
+}
+
+async function submit() {
+  const button = document.querySelector<HTMLButtonElement>('button[type="submit"]');
+  expect(button?.disabled).toBe(false);
+  await act(async () => button!.click());
+}
+
+describe("comparison interactions", () => {
+  it("selects distinct players, polls the reservation and hides the verdict on account change", async () => {
+    await mount(false);
+    for (const input of document.querySelectorAll<HTMLInputElement>('input[role="combobox"]')) {
+      await act(async () => input.focus());
+      const choices = document.querySelectorAll<HTMLElement>("[cmdk-item]");
+      expect(choices.length).toBe(input === document.querySelector("input") ? 2 : 1);
+      await act(async () => choices[0]!.click());
+    }
+    api.read.mockResolvedValueOnce({ status: "running" });
+    await submit();
+    expect(api.request.mock.calls[0]?.[0]).toMatchObject({
+      entityType: "player",
+      leftId: 1,
+      rightId: 2,
+    });
+    expect(document.body.textContent).toContain("AI กำลังเปรียบเทียบ");
+    await act(async () => vi.advanceTimersByTimeAsync(5_000));
+    expect(document.body.textContent).toContain("Private verdict");
+    await act(async () => session("SIGNED_IN", { user: { id: "fan-b" } }));
+    expect(document.body.textContent).not.toContain("Private verdict");
+  });
+
+  it.each([401, 403, 404])("stops polling on a permanent %i error", async (status) => {
+    await mount();
+    api.read.mockRejectedValue(new ApiRequestError("private details", status));
+    await submit();
+    await act(async () => vi.advanceTimersByTimeAsync(10_000));
+    expect(api.read).toHaveBeenCalledTimes(1);
+    expect(document.body.textContent).not.toContain("AI กำลังเปรียบเทียบ");
+    expect(document.querySelector('[role="alert"]')).not.toBeNull();
+    expect(document.body.textContent).not.toContain("private details");
+    if (status === 401)
+      expect(document.querySelector('a[href="/login?next=/compare"]')).not.toBeNull();
+  });
+
+  it("searches for two teams and displays the result after a temporary read failure", async () => {
+    await mount(false);
+    const team = [...document.querySelectorAll("button")].find(
+      (button) => button.textContent === "Team vs Team",
+    );
+    await act(async () => team!.click());
+    api.profile.mockResolvedValue({ fixtures: [] });
+    const inputs = document.querySelectorAll<HTMLInputElement>('input[role="combobox"]');
+    for (const [index, name] of ["Blue FC", "Green FC"].entries()) {
+      api.list.mockResolvedValueOnce({
+        data: [
+          {
+            entityType: "team",
+            id: index + 10,
+            name,
+            shortCode: null,
+            founded: null,
+            imageUrl: null,
+          },
+        ],
+        page: 1,
+        hasMore: false,
+      });
+      await act(async () => {
+        const input = inputs[index]!;
+        input.focus();
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+          input,
+          name,
+        );
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await act(async () => vi.advanceTimersByTimeAsync(310));
+      expect(api.list.mock.lastCall?.[0]).toMatchObject({ q: name, entityType: "team" });
+      await act(async () => document.querySelector<HTMLElement>("[cmdk-item]")!.click());
+    }
+    api.read.mockRejectedValueOnce(new ApiRequestError("temporarily offline", 503));
+    await submit();
+    expect(api.request.mock.lastCall?.[0]).toMatchObject({
+      entityType: "team",
+      leftId: 10,
+      rightId: 11,
+    });
+    await act(async () => vi.advanceTimersByTimeAsync(5_000));
+    expect(document.body.textContent).toContain("Private verdict");
+    expect(api.read).toHaveBeenCalledTimes(2);
+  });
+
+  it("shows sign-in instead of repeatedly submitting as an expired session", async () => {
+    await mount();
+    api.request.mockRejectedValueOnce(new ApiRequestError("expired", 401));
+    await submit();
+    expect(api.read).not.toHaveBeenCalled();
+    expect(document.querySelector('a[href="/login?next=/compare"]')).not.toBeNull();
+  });
+
+  it("discards the pending player comparison when switching to teams", async () => {
+    await mount();
+    api.read.mockResolvedValueOnce({ status: "running" });
+    await submit();
+    const team = [...document.querySelectorAll("button")].find(
+      (button) => button.textContent === "Team vs Team",
+    );
+    await act(async () => team!.click());
+    await act(async () => vi.advanceTimersByTimeAsync(5_000));
+    expect(api.read).toHaveBeenCalledTimes(1);
+    expect(document.body.textContent).not.toContain("Private verdict");
+  });
+
+  it("retries a failed options page without losing existing choices or switching queries", async () => {
+    await mount(false);
+    api.list.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce({
+      data: [{ ...players[0], id: 3, displayName: "Third option" }],
+      page: 2,
+      hasMore: false,
+    });
+    await act(async () => document.querySelector<HTMLInputElement>("input")!.focus());
+    await act(async () => {
+      document.querySelector("[cmdk-list]")!.dispatchEvent(new Event("scroll"));
+    });
+    expect(api.list.mock.calls[0]?.[0]).toMatchObject({ page: 2 });
+    expect(document.querySelectorAll("[cmdk-item]")).toHaveLength(2);
+    const retry = document.querySelector<HTMLButtonElement>(
+      'button[aria-label="ลองโหลดตัวเลือก A อีกครั้ง"]',
+    );
+    expect(retry).not.toBeNull();
+    await act(async () => retry!.click());
+    expect(api.list.mock.calls[1]?.[0]).toMatchObject({ page: 2 });
+    expect(document.body.textContent).toContain("Third option");
+  });
+
+  it("distinguishes a failed profile read from an empty history and retries only that player", async () => {
+    api.profile.mockRejectedValueOnce(new Error("profile unavailable"));
+    await mount();
+    const retry = document.querySelector<HTMLButtonElement>(
+      'button[aria-label="ลองโหลดโปรไฟล์ A อีกครั้ง"]',
+    );
+    expect(retry).not.toBeNull();
+    await act(async () => retry!.click());
+    expect(api.profile.mock.calls.map(([id]) => id)).toEqual([1, 2, 1]);
+    expect(document.body.textContent).not.toContain("โหลดโปรไฟล์ไม่สำเร็จ");
+  });
+});

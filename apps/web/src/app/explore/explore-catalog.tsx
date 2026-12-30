@@ -58,6 +58,7 @@ function CatalogSectionAction({ label, onViewAll }: { label: string; onViewAll: 
 }
 
 type CatalogItem = FootballCatalogResponseDataItem;
+type CatalogType = CatalogItem["entityType"];
 type LeagueItem = Extract<CatalogItem, { entityType: "league" }>;
 type PlayerItem = Extract<CatalogItem, { entityType: "player" }>;
 type TeamItem = Extract<CatalogItem, { entityType: "team" }>;
@@ -205,10 +206,14 @@ function CatalogResultCard({ item }: { item: CatalogItem }) {
 export function ExploreCatalog({
   initial,
   initialError = false,
+  failedTypes = [],
 }: {
   initial: CatalogItem[];
   initialError?: boolean;
+  failedTypes?: CatalogType[];
 }) {
+  const [recovered, setRecovered] = useState<Partial<Record<CatalogType, CatalogItem[]>>>({});
+  const [retrying, setRetrying] = useState<Partial<Record<CatalogType, boolean>>>({});
   const [query, setQuery] = useState("");
   const [types, setTypes] = useState(allTypes);
   const [attempt, setAttempt] = useState(0);
@@ -254,17 +259,55 @@ export function ExploreCatalog({
     };
   }, [defaultView, normalizedQuery, types, requestKey]);
 
+  async function retryCategory(type: CatalogType) {
+    setRetrying((current) => ({ ...current, [type]: true }));
+    try {
+      configureGoalBrowserApi({ optionalAuth: true });
+      const result = await exploreFootballCatalog({ limit: 12, types: type });
+      setRecovered((current) => ({ ...current, [type]: result.data }));
+    } catch {
+      // Keep the failed section available for another attempt.
+    } finally {
+      setRetrying((current) => ({ ...current, [type]: false }));
+    }
+  }
+
+  function emptyCategory(type: CatalogType, label: string) {
+    if (!failedTypes.includes(type) || recovered[type]) return <EmptySection label={label} />;
+    return (
+      <StatePanel
+        title={`โหลดข้อมูล${label}ไม่สำเร็จ`}
+        description="กรุณาลองโหลดหมวดนี้อีกครั้ง"
+        icon={TriangleAlert}
+        action={
+          <Button
+            aria-label={`ลองโหลด${label}อีกครั้ง`}
+            disabled={retrying[type]}
+            onClick={() => void retryCategory(type)}
+            variant="outline"
+          >
+            {retrying[type] ? "กำลังโหลด…" : "ลองใหม่"}
+          </Button>
+        }
+      />
+    );
+  }
+
+  const catalog = useMemo(
+    () => [...initial, ...Object.values(recovered).flat()],
+    [initial, recovered],
+  );
   const leagues = useMemo(
-    () => initial.filter((item): item is LeagueItem => item.entityType === "league").slice(0, 3),
-    [initial],
+    () => catalog.filter((item): item is LeagueItem => item.entityType === "league").slice(0, 3),
+    [catalog],
   );
   const teams = useMemo(
-    () => initial.filter((item): item is TeamItem => item.entityType === "team").slice(0, 3),
-    [initial],
+    () => catalog.filter((item): item is TeamItem => item.entityType === "team").slice(0, 3),
+    [catalog],
   );
   const players = useMemo(
-    () => initial.filter((item): item is PlayerItem => item.entityType === "player").slice(0, 3),
-    [initial],
+    () => catalog.filter((item): item is PlayerItem => item.entityType === "player").slice(0, 3),
+    [catalog],
   );
 
   return (
@@ -368,7 +411,7 @@ export function ExploreCatalog({
                   ))}
                 </div>
               ) : (
-                <EmptySection label="ลีก" />
+                emptyCategory("league", "ลีก")
               )}
             </section>
 
@@ -385,7 +428,7 @@ export function ExploreCatalog({
                   ))}
                 </div>
               ) : (
-                <EmptySection label="สโมสร" />
+                emptyCategory("team", "สโมสร")
               )}
             </section>
 
@@ -404,7 +447,7 @@ export function ExploreCatalog({
                   ))}
                 </div>
               ) : (
-                <EmptySection label="นักเตะ" />
+                emptyCategory("player", "นักเตะ")
               )}
             </section>
           </>

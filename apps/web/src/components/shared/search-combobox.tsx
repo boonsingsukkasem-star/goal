@@ -17,6 +17,7 @@ import { cn } from "@/lib/utils";
 export function SearchCombobox<T>({
   contentClassName,
   emptyContent = "ไม่พบข้อมูลที่ตรงกับคำค้นหา",
+  footer,
   getItemKey,
   getItemValue,
   hasMore = false,
@@ -36,6 +37,7 @@ export function SearchCombobox<T>({
 }: Omit<ComponentProps<typeof SearchField>, "onSelect"> & {
   contentClassName?: string;
   emptyContent?: ReactNode;
+  footer?: ReactNode;
   getItemKey: (item: T) => string;
   getItemValue: (item: T) => string;
   hasMore?: boolean;
@@ -168,6 +170,7 @@ export function SearchCombobox<T>({
             ) : null}
           </CommandList>
         </Command>
+        {footer}
       </PopoverContent>
     </Popover>
   );

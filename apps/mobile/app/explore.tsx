@@ -1,6 +1,6 @@
 import type { FootballCatalogResponseDataItem } from "@goal-app/api-client";
 import { StatusBar } from "expo-status-bar";
-import { Link } from "expo-router";
+import { Link, useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -19,9 +19,22 @@ function itemName(item: FootballCatalogResponseDataItem): string {
 }
 
 export default function ExploreScreen() {
+  const { q, types } = useLocalSearchParams<{ q?: string; types?: string }>();
+  const initialQuery = typeof q === "string" && q.length <= 80 ? q : "";
+  const initialTypes = filters.find(([, value]) => types === value)?.[1] ?? filters[0][1];
+  return (
+    <Catalog
+      key={initialTypes + ":" + initialQuery}
+      initialQuery={initialQuery}
+      initialTypes={initialTypes}
+    />
+  );
+}
+
+function Catalog({ initialQuery, initialTypes }: { initialQuery: string; initialTypes: string }) {
   const [items, setItems] = useState<FootballCatalogResponseDataItem[]>([]);
-  const [query, setQuery] = useState("");
-  const [types, setTypes] = useState("league,team,player");
+  const [query, setQuery] = useState(initialQuery);
+  const [types, setTypes] = useState(initialTypes);
   const [loading, setLoading] = useState(true);
   const [retry, setRetry] = useState(0);
   const [error, setError] = useState(false);
@@ -29,21 +42,24 @@ export default function ExploreScreen() {
   useEffect(() => {
     const normalized = query.trim();
     if (normalized.length === 1) return;
-    let active = true;
+    setLoading(true);
+    setError(false);
+    const controller = new AbortController();
     const timer = setTimeout(() => {
-      setLoading(true);
       void goalApi
-        .exploreFootballCatalog({ limit: 30, q: normalized || undefined, types })
+        .exploreFootballCatalog(
+          { limit: 30, q: normalized || undefined, types },
+          { signal: controller.signal },
+        )
         .then((result) => {
-          if (!active) return;
+          if (controller.signal.aborted) return;
           setItems(result.data);
-          setError(false);
         })
-        .catch(() => active && setError(true))
-        .finally(() => active && setLoading(false));
+        .catch(() => !controller.signal.aborted && setError(true))
+        .finally(() => !controller.signal.aborted && setLoading(false));
     }, 300);
     return () => {
-      active = false;
+      controller.abort();
       clearTimeout(timer);
     };
   }, [query, types, retry]);
@@ -80,6 +96,7 @@ export default function ExploreScreen() {
           {filters.map(([label, value]) => (
             <Pressable
               accessibilityRole="button"
+              accessibilityState={{ selected: types === value }}
               className={
                 types === value
                   ? "rounded-full bg-primary px-4 py-2"

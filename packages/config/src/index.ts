@@ -9,6 +9,32 @@ export const appConfig = {
 
 export const defaultTimeZone = "Asia/Bangkok";
 
+export function getLatestResultQuery(date = new Date()) {
+  return {
+    from: new Date(date.getTime() - 365 * 86_400_000).toISOString(),
+    to: date.toISOString(),
+    status: "finished",
+    order: "desc",
+    limit: 1,
+  } as const;
+}
+
+// Match the inclusive window in public.cheer_for_fixture.
+function cheerWindow(startsAt: string) {
+  const kickoff = Date.parse(startsAt);
+  return { start: kickoff - 24 * 3_600_000, end: kickoff + 12 * 3_600_000 };
+}
+
+export function canCheer(startsAt: string, now: number) {
+  const { start, end } = cheerWindow(startsAt);
+  return start <= now && now <= end;
+}
+
+export function nextCheerBoundary(startsAt: string, now: number) {
+  const { start, end } = cheerWindow(startsAt);
+  return now < start ? start : now <= end ? end + 1 : null;
+}
+
 export type FixtureRangeMode = "results" | "today" | "upcoming";
 
 export function getDateKey(date = new Date(), timeZone = defaultTimeZone): string {

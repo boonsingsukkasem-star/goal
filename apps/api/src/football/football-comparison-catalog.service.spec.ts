@@ -1,8 +1,9 @@
-import { BadRequestException } from "@nestjs/common";
+import { BadRequestException, ServiceUnavailableException } from "@nestjs/common";
 import { describe, expect, it, vi } from "vitest";
 
 import { FootballComparisonCatalogService } from "./football-comparison-catalog.service";
 import type { FootballProviderEntityService } from "./football-provider-entity.service";
+import { ApiFootballRequestError } from "./provider/api-football.service";
 
 function setup() {
   const entities = {
@@ -12,7 +13,7 @@ function setup() {
 }
 
 describe("FootballComparisonCatalogService", () => {
-  it("browses a requested team page through the shared Sportmonks gateway", async () => {
+  it("browses a requested team page through the shared catalog", async () => {
     const { entities, service } = setup();
     vi.mocked(entities.list).mockResolvedValue({
       data: [
@@ -20,7 +21,7 @@ describe("FootballComparisonCatalogService", () => {
           entityType: "team",
           founded: 1892,
           id: 8,
-          imageUrl: "https://cdn.sportmonks.com/team.png",
+          imageUrl: "https://media.api-sports.io/football/teams/40.png",
           name: "Liverpool",
           shortCode: "LIV",
         },
@@ -54,13 +55,22 @@ describe("FootballComparisonCatalogService", () => {
     expect(result).toMatchObject({ data: [], page: 3, query: "Salah" });
   });
 
-  it("returns an accessible empty Sportmonks page as success", async () => {
+  it("returns an accessible empty catalog page as success", async () => {
     const { service } = setup();
     await expect(service.list({ entityType: "player" })).resolves.toMatchObject({
       data: [],
       hasMore: false,
       page: 1,
     });
+  });
+
+  it("reports provider outages on subsequent player pages as 503, preserving the cursor", async () => {
+    const { entities, service } = setup();
+    vi.mocked(entities.list).mockRejectedValue(new ApiFootballRequestError("provider", 403));
+    await expect(service.list({ page: 2, q: "Salah" })).rejects.toBeInstanceOf(
+      ServiceUnavailableException,
+    );
+    expect(entities.list).toHaveBeenCalledTimes(1);
   });
 
   it("rejects invalid bounds before calling the gateway", async () => {

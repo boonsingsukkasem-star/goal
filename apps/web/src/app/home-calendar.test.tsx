@@ -9,8 +9,8 @@ import { HomeFixtureBoard } from "./home-fixture-board";
 import { HomeScoreboard } from "./home-scoreboard";
 
 const list = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/api", () => ({ goalApi: () => ({ listFootballFixtures: list }) }));
-vi.mock("@/lib/api-browser", () => ({ configureGoalBrowserApi: vi.fn() }));
+const browserApi = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/api-browser", () => ({ configureGoalBrowserApi: browserApi }));
 vi.mock("@goal-app/api-client", () => ({ listFootballFixtures: list }));
 
 const empty = { data: [], nextCursor: null };
@@ -26,6 +26,24 @@ const live = {
   participants: [],
   name: "Home vs Away",
 };
+const outage = {
+  plan: "paid" as const,
+  refreshSeconds: 60,
+  calendarFrom: null,
+  calendarTo: null,
+  calendarUpdatedAt: null,
+  liveUpdatedAt: null,
+  issueCode: "quota",
+};
+const archived = {
+  ...live,
+  id: 91,
+  startsAt: "2026-11-17T19:30:00.000Z",
+  isLive: false,
+  state: { id: 5, code: "FT", name: "Full Time" },
+};
+const noFeed = { ...empty, feed: outage };
+const historical = { data: [archived], nextCursor: null };
 let root: Root;
 
 beforeEach(() => {
@@ -33,6 +51,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date("2026-12-31T16:59:55Z"));
   list.mockReset().mockResolvedValue(empty);
+  browserApi.mockReset();
   document.body.innerHTML = '<div id="root"></div>';
   root = createRoot(document.getElementById("root")!);
 });
@@ -56,6 +75,127 @@ async function click(label: string) {
 }
 
 describe("match calendar interactions", () => {
+  it.each(["live", "all"] as const)(
+    "opens saved results from %s on the correct Bangkok day, once",
+    async (filter) => {
+      list.mockResolvedValue(historical);
+      await render(
+        <HomeFixtureBoard initial={noFeed} initialFilter={filter} todayKey="2026-12-31" />,
+      );
+      expect(list).not.toHaveBeenCalled();
+      await click("ดูผลการแข่งขันล่าสุดที่บันทึกไว้");
+      expect(browserApi).toHaveBeenCalledWith({ optionalAuth: true });
+      expect(list.mock.calls[0]?.[0]).toMatchObject({
+        status: "finished",
+        order: "desc",
+        limit: 1,
+        to: "2026-12-31T16:59:55.000Z",
+      });
+      expect(list.mock.calls[1]?.[0]).toMatchObject({
+        from: "2026-11-17T17:00:00.000Z",
+        to: "2026-11-18T16:59:59.999Z",
+        status: "finished",
+        order: "desc",
+      });
+      expect(document.querySelector("input")?.value).toBe("2026-11-18");
+      expect(document.querySelector('[aria-pressed="true"]')?.textContent).toBe("จบแล้ว");
+      expect(document.body.textContent).toContain("โควตา API-Football");
+      expect(document.querySelector('a[href="/match/91"]')).not.toBeNull();
+      await act(async () => vi.advanceTimersByTimeAsync(60_000));
+      expect(list).toHaveBeenCalledTimes(2);
+      await click("Live");
+      expect(list.mock.lastCall?.[0]).toMatchObject({ liveOnly: true });
+      expect(document.querySelector("input")?.value).toBe("2027-01-01");
+    },
+  );
+
+  it("lets a user retry missing or unavailable saved results, without overriding a newer selection", async () => {
+    let finish!: (result: unknown) => void;
+    list
+      .mockResolvedValueOnce(empty)
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+      );
+    await render(<HomeFixtureBoard initial={noFeed} todayKey="2026-12-31" />);
+    await click("ดูผลการแข่งขันล่าสุดที่บันทึกไว้");
+    expect(document.body.textContent).toContain("ไม่พบผลการแข่งขันที่บันทึกไว้ใน 365 วัน");
+    await click("ดูผลการแข่งขันล่าสุดที่บันทึกไว้");
+    expect(document.body.textContent).toContain("ค้นหาผลการแข่งขันล่าสุดไม่สำเร็จ");
+    await click("ดูผลการแข่งขันล่าสุดที่บันทึกไว้");
+    await click("พรุ่งนี้");
+    expect(list.mock.calls[2]?.[1].signal.aborted).toBe(true);
+    await act(async () => finish(historical));
+    expect(list).toHaveBeenCalledTimes(4);
+    expect(document.querySelector("input")?.value).toBe("2027-01-01");
+    expect(document.querySelector('a[href="/match/91"]')).toBeNull();
+  });
+
+  it("keeps historical games out of the live carousel when opening them from its warning", async () => {
+    list.mockResolvedValue(historical);
+    await render(
+      <HomeScoreboard
+        initialFixtures={[]}
+        initialLiveFixtures={[]}
+        initialFeed={outage}
+        news={[]}
+        todayKey="2026-12-31"
+      />,
+    );
+    const carousel = document.querySelector('section[aria-labelledby="live-now-title"]')!;
+    const action = [...carousel.querySelectorAll("button")].find(
+      (item) => item.textContent === "ดูผลการแข่งขันล่าสุดที่บันทึกไว้",
+    );
+    await act(async () => action!.click());
+    expect(carousel.querySelector('a[href="/match/91"]')).toBeNull();
+    expect(document.querySelector('a[href="/match/91"]')).not.toBeNull();
+  });
+
+  it("retries only the saved date after the day request fails and keeps it newest first", async () => {
+    list
+      .mockResolvedValueOnce(historical)
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce({
+        data: [archived, { ...archived, id: 90, startsAt: "2026-11-17T17:20:00Z" }],
+        nextCursor: null,
+      });
+    await render(<HomeFixtureBoard initial={noFeed} todayKey="2026-12-31" />);
+    await click("ดูผลการแข่งขันล่าสุดที่บันทึกไว้");
+    expect(document.body.textContent).toContain("โหลดการแข่งขันไม่สำเร็จ");
+    expect(document.body.textContent).toContain("โควตา API-Football");
+    await click("ลองอีกครั้ง");
+    expect(list.mock.calls[2]?.[0]).toEqual(list.mock.calls[1]?.[0]);
+    expect(
+      [...document.querySelectorAll('a[href^="/match/"]')].map((link) => link.getAttribute("href")),
+    ).toEqual(["/match/91", "/match/90"]);
+  });
+
+  it("does not offer the archive for a healthy empty schedule", async () => {
+    await render(<HomeFixtureBoard initial={empty} todayKey="2026-12-31" />);
+    expect(document.body.textContent).not.toContain("ดูผลการแข่งขันล่าสุดที่บันทึกไว้");
+    expect(list).not.toHaveBeenCalled();
+  });
+
+  it("labels a dated archive separately from the three current fixtures ranges", async () => {
+    list.mockResolvedValue(historical);
+    await render(
+      <FixturesBrowser
+        initial={noFeed}
+        initialError={false}
+        initialRange={getFixtureRange("today")}
+      />,
+    );
+    await click("ดูผลการแข่งขันล่าสุดที่บันทึกไว้");
+    expect(document.querySelector('time[datetime="2026-11-18"]')).not.toBeNull();
+    expect(document.querySelector('[data-state="on"]')).toBeNull();
+    expect(document.body.textContent).toContain("โควตา API-Football");
+    expect(document.querySelector('a[href="/match/91"]')).not.toBeNull();
+    await click("วันนี้");
+    expect(list.mock.lastCall?.[0]).toMatchObject(getFixtureRange("today"));
+  });
+
   it("leaves Live for other dates and returns to today on Live", async () => {
     await render(<HomeFixtureBoard initial={empty} initialFilter="live" todayKey="2026-12-31" />);
     await click("วันก่อนหน้า");

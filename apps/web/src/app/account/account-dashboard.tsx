@@ -6,6 +6,7 @@ import {
   getNotificationPreferences,
   listMyFavorites,
   listMyMatchFollows,
+  preferenceChanges,
   removeMyFavorite,
   unfollowMatch,
   updateNotificationPreferences,
@@ -13,6 +14,7 @@ import {
   type FootballCatalogResponseDataItem,
   type MatchFollowsResponseDataItem,
   type NotificationPreferences,
+  type UpdateNotificationPreferencesDto,
 } from "@goal-app/api-client";
 import {
   BellNotification as BellRing,
@@ -172,8 +174,9 @@ export function AccountDashboard({
   const [searchOpen, setSearchOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busyKey, setBusyKey] = useState<string | null>(null);
-  const [draft, setDraft] = useState<NotificationPreferences | null>(null);
-  const preferences = draft ?? savedPreferences;
+  const [draft, setDraft] = useState<UpdateNotificationPreferencesDto>({});
+  const preferences = { ...savedPreferences, ...draft };
+  const changes = preferenceChanges(savedPreferences, draft);
   const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null);
   const preferencesDisabled = loading || failed.preferences || busyKey !== null;
   const favoritesDisabled = loading || failed.favorites || busyKey !== null;
@@ -181,7 +184,7 @@ export function AccountDashboard({
   const loadFailed = failed.favorites || failed.follows || failed.preferences;
   const canSave =
     !preferencesDisabled &&
-    draft &&
+    Object.keys(changes).length > 0 &&
     preferences.timezone.trim() &&
     preferences.quietHoursStart &&
     preferences.quietHoursEnd;
@@ -206,6 +209,7 @@ export function AccountDashboard({
         if (followResult.status === "fulfilled") setFollows(followResult.value.data);
         if (preferenceResult.status === "fulfilled") {
           // Retrying a different section must preserve unsaved edits.
+          setDraft((edits) => preferenceChanges(preferenceResult.value, edits));
           setSavedPreferences(preferenceResult.value);
         }
         setFailed({
@@ -260,8 +264,15 @@ export function AccountDashboard({
     [favorites],
   );
 
-  const changePreference = (key: BooleanPreferenceKey, checked: boolean) => {
-    setDraft({ ...preferences, [key]: checked });
+  const changePreference = <K extends keyof NotificationPreferences>(
+    key: K,
+    value: NotificationPreferences[K],
+  ) => {
+    setDraft((current) => {
+      const next = { ...current, [key]: value };
+      if (value === savedPreferences[key]) delete next[key];
+      return next;
+    });
   };
 
   const addFavorite = async (item: FootballCatalogResponseDataItem) => {
@@ -335,12 +346,9 @@ export function AccountDashboard({
     setMessage(null);
     try {
       configure();
-      const saved = await updateNotificationPreferences({
-        ...preferences,
-        timezone: preferences.timezone.trim(),
-      });
+      const saved = await updateNotificationPreferences(changes);
       setSavedPreferences(saved);
-      setDraft(null);
+      setDraft({});
       setMessage({ text: "บันทึกการแจ้งเตือนแล้ว", error: false });
     } catch {
       setMessage({ text: "บันทึกการแจ้งเตือนไม่สำเร็จ", error: true });
@@ -784,10 +792,7 @@ export function AccountDashboard({
                     disabled={preferencesDisabled || !preferences.quietHoursEnabled}
                     id="quiet-hours-start"
                     onChange={(event) => {
-                      setDraft({
-                        ...preferences,
-                        quietHoursStart: event.target.value,
-                      });
+                      changePreference("quietHoursStart", event.target.value);
                     }}
                     type="time"
                     value={preferences.quietHoursStart}
@@ -804,10 +809,7 @@ export function AccountDashboard({
                     disabled={preferencesDisabled || !preferences.quietHoursEnabled}
                     id="quiet-hours-end"
                     onChange={(event) => {
-                      setDraft({
-                        ...preferences,
-                        quietHoursEnd: event.target.value,
-                      });
+                      changePreference("quietHoursEnd", event.target.value);
                     }}
                     type="time"
                     value={preferences.quietHoursEnd}
@@ -826,7 +828,7 @@ export function AccountDashboard({
                   id="notification-timezone"
                   maxLength={64}
                   onChange={(event) => {
-                    setDraft({ ...preferences, timezone: event.target.value });
+                    changePreference("timezone", event.target.value);
                   }}
                   placeholder="Asia/Bangkok"
                   value={preferences.timezone}

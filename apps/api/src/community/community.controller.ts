@@ -154,6 +154,7 @@ export class CommunityController {
   @ApiOkResponse({ schema: openApiSchemaRef(openApiSchemaNames.fanHeatmapResponse) })
   @ApiPublicReadErrors({ notFound: true })
   getHeatmap(@Param("fixtureId", ParseIntPipe) fixtureId: number): Promise<FanHeatmapResponse> {
+    assertPositiveId(fixtureId, "fixtureId");
     return this.community.getFanHeatmap(fixtureId);
   }
 
@@ -171,6 +172,8 @@ export class CommunityController {
     @Body() input: CheerForFixtureDto,
     @CurrentUser() principal: AuthPrincipal,
   ): Promise<FanHeatmapResponse> {
+    assertPositiveId(fixtureId, "fixtureId");
+    assertPositiveId(input.teamId, "teamId");
     return this.community.cheer(fixtureId, input.teamId, principal);
   }
 }

@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { LatestResultsButton } from "@/components/latest-results-button";
 import { goalApi } from "@/lib/api";
 import { feedWarning } from "@/lib/fixture-status";
 
@@ -173,6 +174,7 @@ export default function LiveScreen() {
             })}
           </View>
         )}
+        {!loading && fixtures.length === 0 && <LatestResultsButton />}
         {more && !error && (
           <Pressable
             className="mt-6 items-center rounded-full border border-primary p-3"

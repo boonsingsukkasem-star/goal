@@ -1,5 +1,9 @@
-import { describe, expect, it, jest } from "@jest/globals";
-import { fireEvent, renderRouter, waitFor } from "expo-router/testing-library";
+import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
+import { act, fireEvent, renderRouter, waitFor } from "expo-router/testing-library";
+
+import type { NotificationPreferences } from "@goal-app/api-client";
+import { Stack, router } from "expo-router";
+import { Alert, Pressable, Text } from "react-native";
 
 import { goalApi } from "@/lib/api";
 import CommunityScreen from "../app/community";
@@ -27,18 +31,127 @@ jest.mock("@/lib/api", () => ({
       ],
     })),
     getPersonalizedFootballFeed: jest.fn(async () => ({ data: [] })),
-    getNotificationPreferences: jest.fn(async () => ({
-      quietHoursEnabled: false,
-      timezone: "Asia/Bangkok",
-      quietHoursStart: "22:00",
-      quietHoursEnd: "07:00",
-    })),
+    getNotificationPreferences: jest.fn(),
+    updateNotificationPreferences: jest.fn(),
     listMyNotifications: jest.fn(async () => ({ data: [], nextCursor: null })),
     followMatch: jest.fn(async () => ({})),
   },
 }));
 
+const original: NotificationPreferences = {
+  goal: true,
+  redCard: true,
+  halftimeFulltime: true,
+  kickoffReminder: true,
+  lineup: false,
+  substitution: false,
+  yellowCard: false,
+  aiContext: false,
+  newsBreaking: false,
+  trendingNews: false,
+  allowLiveDuringQuietHours: false,
+  quietHoursEnabled: true,
+  timezone: "Asia/Bangkok",
+  quietHoursStart: "22:00",
+  quietHoursEnd: "07:00",
+};
+const read = jest.mocked(goalApi.getNotificationPreferences);
+const save = jest.mocked(goalApi.updateNotificationPreferences);
+const routes = {
+  _layout: () => <Stack screenOptions={{ headerShown: false, animation: "none" }} />,
+  index: CommunityScreen,
+  explore: () => (
+    <Pressable onPress={() => router.back()}>
+      <Text>Back</Text>
+    </Pressable>
+  ),
+};
+
 describe("CommunityScreen", () => {
+  beforeEach(() => {
+    read.mockReset().mockResolvedValue(original);
+    save.mockReset().mockResolvedValue({ ...original, goal: false });
+    jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
+  });
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+  it("skips unchanged or reverted edits, trims the timezone and sends only modified fields including false", async () => {
+    const screen = await renderRouter(routes);
+    const submit = () => fireEvent.press(screen.getByText("SAVE PREFERENCES"));
+    await submit();
+    expect(save).not.toHaveBeenCalled();
+    await fireEvent(screen.getByLabelText("ประตู"), "valueChange", false);
+    await fireEvent(screen.getByLabelText("ประตู"), "valueChange", true);
+    await fireEvent.changeText(screen.getByLabelText(/เขตเวลา/), " Asia/Bangkok ");
+    await submit();
+    expect(save).not.toHaveBeenCalled();
+    await fireEvent(screen.getByLabelText("ประตู"), "valueChange", false);
+    await fireEvent.changeText(screen.getByLabelText(/เขตเวลา/), " Asia/Tokyo ");
+    save.mockResolvedValueOnce({
+      ...original,
+      goal: false,
+      redCard: false,
+      timezone: "Asia/Tokyo",
+    });
+    await submit();
+    expect(save).toHaveBeenCalledWith({ goal: false, timezone: "Asia/Tokyo" });
+    expect(screen.getByLabelText("ใบแดง").props.value).toBe(false);
+    expect(screen.getByLabelText(/เขตเวลา/).props.value).toBe("Asia/Tokyo");
+    await submit();
+    expect(save).toHaveBeenCalledTimes(1);
+  });
+  it("keeps unsaved edits and refreshes untouched preferences after returning from another screen", async () => {
+    const screen = await renderRouter(routes);
+    await fireEvent(screen.getByLabelText("ประตู"), "valueChange", false);
+    await fireEvent.changeText(screen.getByLabelText(/เขตเวลา/), " Asia/Bangkok ");
+    await fireEvent.press(screen.getByText("ไปที่ EXPLORE"));
+    read.mockResolvedValueOnce({ ...original, redCard: false, timezone: "Asia/Tokyo" });
+    await fireEvent.press(screen.getByText("Back"));
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(screen.getByLabelText("ใบแดง").props.value).toBe(false);
+    expect(screen.getByLabelText("ประตู").props.value).toBe(false);
+    expect(screen.getByLabelText(/เขตเวลา/).props.value).toBe("Asia/Tokyo");
+    await fireEvent.press(screen.getByText("SAVE PREFERENCES"));
+    expect(save).toHaveBeenCalledWith({ goal: false });
+  });
+  it("keeps the draft after failed save and failed refresh, and does not overwrite it on partial dashboard retry", async () => {
+    const screen = await renderRouter(routes);
+    await fireEvent(screen.getByLabelText("ช่วงงดรบกวน"), "valueChange", false);
+    save.mockRejectedValueOnce(new Error("offline"));
+    await fireEvent.press(screen.getByText("SAVE PREFERENCES"));
+    expect(Alert.alert).toHaveBeenCalledWith("บันทึกไม่ได้", expect.any(String));
+    read.mockRejectedValueOnce(new Error("offline"));
+    await fireEvent.press(screen.getByText(/โหลดรายการโปรดไม่ได้/));
+    expect(screen.getByLabelText("ช่วงงดรบกวน").props.value).toBe(false);
+    read.mockResolvedValueOnce({ ...original, goal: false });
+    await fireEvent.press(screen.getByText(/โหลดรายการโปรด.*การตั้งค่า/));
+    expect(screen.getByLabelText("ประตู").props.value).toBe(false);
+    await fireEvent.press(screen.getByText("SAVE PREFERENCES"));
+    expect(save.mock.calls.map(([patch]) => patch)).toEqual([
+      { quietHoursEnabled: false },
+      { quietHoursEnabled: false },
+    ]);
+  });
+  it("ignores a reload that resolves after the server has confirmed the save", async () => {
+    const screen = await renderRouter(routes);
+    let resolve!: (value: NotificationPreferences) => void;
+    const pending = new Promise<NotificationPreferences>((done) => {
+      resolve = done;
+    });
+    read.mockReturnValueOnce(pending);
+    await fireEvent.press(screen.getByText(/โหลดรายการโปรดไม่ได้/));
+    await fireEvent(screen.getByLabelText("ประตู"), "valueChange", false);
+    await fireEvent.press(screen.getByText("SAVE PREFERENCES"));
+    await act(async () => {
+      resolve(original);
+      await pending;
+    });
+    expect(screen.getByLabelText("ประตู").props.value).toBe(false);
+    await fireEvent.press(screen.getByText("SAVE PREFERENCES"));
+    expect(save).toHaveBeenCalledTimes(1);
+  });
+
   it("preserves match settings and keeps follow controls available if favorites are unavailable", async () => {
     const screen = await renderRouter({ index: CommunityScreen });
     await waitFor(() => expect(screen.getByText(/โหลดรายการโปรดไม่ได้/)).toBeTruthy());

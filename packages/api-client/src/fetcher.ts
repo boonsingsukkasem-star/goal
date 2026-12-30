@@ -38,7 +38,7 @@ export interface GoalApiRuntimeOptions {
   getAccessToken?: () => Promise<string | null> | string | null;
 }
 
-let runtime: GoalApiRuntimeOptions = { baseUrl: "http://127.0.0.1:4000" };
+let configuredRuntime: GoalApiRuntimeOptions | undefined;
 
 export class ApiRequestError extends Error {
   constructor(
@@ -317,10 +317,13 @@ function validateSuccessResponse<T>(method: string, path: string, body: unknown)
 }
 
 export function configureGoalApi(options: GoalApiRuntimeOptions): void {
-  runtime = { ...options, baseUrl: options.baseUrl.replace(/\/$/, "") };
+  configuredRuntime = { ...options, baseUrl: options.baseUrl.replace(/\/$/, "") };
 }
 
 export async function goalFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
+  // A route change can reconfigure the client while a session lookup is in flight.
+  const runtime = configuredRuntime;
+  if (!runtime) throw new Error("Goal API is not configured");
   const token = await runtime.getAccessToken?.();
   const headers = new Headers(options.headers);
   headers.set("accept", "application/json");

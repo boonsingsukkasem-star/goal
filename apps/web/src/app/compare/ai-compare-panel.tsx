@@ -41,6 +41,7 @@ type ComparableItem = Extract<
   { entityType: EntityType }
 >;
 type EntityProfile = FootballPlayerProfile | FootballTeamProfile;
+type ProfileState = EntityProfile | "error" | null;
 const emptyCatalogItems: FootballComparisonOptionsResponseDataItem[] = [];
 
 const pendingComparisonKey = "goal.pending-comparison";
@@ -104,8 +105,8 @@ export function AiComparePanel({
   const [entityType, setEntityType] = useState<EntityType>("player");
   const [left, setLeft] = useState<ComparableItem | null>(null);
   const [right, setRight] = useState<ComparableItem | null>(null);
-  const [leftProfile, setLeftProfile] = useState<EntityProfile | null>(null);
-  const [rightProfile, setRightProfile] = useState<EntityProfile | null>(null);
+  const [leftProfile, setLeftProfile] = useState<ProfileState>(null);
+  const [rightProfile, setRightProfile] = useState<ProfileState>(null);
   const [signedIn, setSignedIn] = useState(false);
   const [comparisonId, setComparisonId] = useState<string | null>(null);
   const [comparison, setComparison] = useState<AiComparisonResponse | null>(null);
@@ -118,13 +119,16 @@ export function AiComparePanel({
   useEffect(() => {
     const supabase = configureClient();
     const current = profiles.current;
+    let owner: string | undefined;
     const listener = supabase?.auth.onAuthStateChange((_event, session) => {
       setSignedIn(Boolean(session));
-      if (!session) {
+      if (owner !== session?.user.id) {
+        owner = session?.user.id;
         selectionVersion.current += 1;
         setComparison(null);
         setComparisonId(null);
         setRequesting(false);
+        setError(null);
       }
     });
     return () => {
@@ -137,8 +141,29 @@ export function AiComparePanel({
   useEffect(() => {
     if (!comparisonId) return;
     const version = selectionVersion.current;
-    return pollAiResult(
-      (signal) => getAiComparison(comparisonId, { signal }),
+    const stop = pollAiResult(
+      async (signal) => {
+        try {
+          return await getAiComparison(comparisonId, { signal });
+        } catch (cause) {
+          if (
+            !signal.aborted &&
+            version === selectionVersion.current &&
+            cause instanceof ApiRequestError &&
+            [401, 403, 404].includes(cause.status)
+          ) {
+            stop();
+            setComparisonId(null);
+            if (cause.status === 401) setSignedIn(false);
+            setError(
+              cause.status === 401
+                ? "กรุณาเข้าสู่ระบบใหม่ก่อนใช้ AI Comparison"
+                : "ไม่พบผลเปรียบเทียบสำหรับบัญชีนี้ กรุณาเริ่มเปรียบเทียบอีกครั้ง",
+            );
+          }
+          throw cause;
+        }
+      },
       (value) => {
         if (version !== selectionVersion.current) return;
         setComparisonId(null);
@@ -153,6 +178,7 @@ export function AiComparePanel({
         setError("การเปรียบเทียบใช้เวลานานกว่าปกติ กรุณาลองอีกครั้ง");
       },
     );
+    return stop;
   }, [comparisonId]);
 
   const loadProfile = useCallback(async (side: "left" | "right", item: ComparableItem) => {
@@ -160,19 +186,17 @@ export function AiComparePanel({
     const controller = new AbortController();
     profiles.current[side] = controller;
     const { signal } = controller;
+    const update = side === "left" ? setLeftProfile : setRightProfile;
+    update(null);
     try {
       configureClient();
       const profile =
         item.entityType === "player"
           ? await getFootballPlayer(item.id, { signal })
           : await getFootballTeam(item.id, { signal });
-      if (signal.aborted) return;
-      if (side === "left") setLeftProfile(profile);
-      else setRightProfile(profile);
+      if (!signal.aborted) update(profile);
     } catch {
-      if (signal.aborted) return;
-      if (side === "left") setLeftProfile(null);
-      else setRightProfile(null);
+      if (!signal.aborted) update("error");
     }
   }, []);
 
@@ -276,6 +300,8 @@ export function AiComparePanel({
       if (version === selectionVersion.current) setComparisonId(queued.comparisonId);
     } catch (requestError) {
       if (version !== selectionVersion.current) return;
+      if (requestError instanceof ApiRequestError && requestError.status === 401)
+        setSignedIn(false);
       setError(
         requestError instanceof ApiRequestError && requestError.status === 429
           ? "ใช้สิทธิ์ AI ครบสำหรับวันนี้แล้ว"
@@ -401,8 +427,18 @@ export function AiComparePanel({
         <ComparisonDimensions result={result} />
 
         <section className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-          <RecentContext item={left} profile={leftProfile} side="A" />
-          <RecentContext item={right} profile={rightProfile} side="B" />
+          <RecentContext
+            item={left}
+            profile={leftProfile}
+            side="A"
+            onRetry={() => left && void loadProfile("left", left)}
+          />
+          <RecentContext
+            item={right}
+            profile={rightProfile}
+            side="B"
+            onRetry={() => right && void loadProfile("right", right)}
+          />
         </section>
 
         {result?.caveats.length ? (
@@ -516,14 +552,13 @@ function EntitySearch({
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [error, setError] = useState(false);
-  const loadingMoreRef = useRef(false);
-  const latestQueryRef = useRef(query.trim());
+  const [failedPage, setFailedPage] = useState<number | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const additionalPage = useRef<AbortController | null>(null);
+  const normalized = query.trim();
 
   useEffect(() => {
-    const normalized = query.trim();
     if (!open || normalized.length === 1 || (!normalized && initialItems.length > 0)) return;
-    latestQueryRef.current = normalized;
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
       setLoading(true);
@@ -542,10 +577,10 @@ function EntitySearch({
           );
           setHasMore(result.hasMore);
           setPage(result.page);
-          setError(false);
+          setFailedPage(null);
         })
         .catch(() => {
-          if (!controller.signal.aborted) setError(true);
+          if (!controller.signal.aborted) setFailedPage(1);
         })
         .finally(() => {
           if (!controller.signal.aborted) setLoading(false);
@@ -555,24 +590,36 @@ function EntitySearch({
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [entityType, initialItems, open, query]);
+  }, [attempt, entityType, initialItems, open, normalized]);
+
+  useEffect(
+    () => () => {
+      additionalPage.current?.abort();
+      additionalPage.current = null;
+    },
+    [open, normalized],
+  );
 
   const loadMore = useCallback(() => {
-    const normalized = query.trim();
-    if (!open || !hasMore || loading || loadingMoreRef.current || normalized.length === 1) {
+    if (!open || !hasMore || loading || additionalPage.current || normalized.length === 1) {
       return;
     }
-    loadingMoreRef.current = true;
+    const controller = new AbortController();
+    additionalPage.current = controller;
+    setFailedPage(null);
     setLoadingMore(true);
     configureClient();
-    void listFootballComparisonOptions({
-      entityType,
-      page: page + 1,
-      perPage: 20,
-      q: normalized || undefined,
-    })
+    void listFootballComparisonOptions(
+      {
+        entityType,
+        page: page + 1,
+        perPage: 20,
+        q: normalized || undefined,
+      },
+      { signal: controller.signal },
+    )
       .then((result) => {
-        if (latestQueryRef.current !== normalized) return;
+        if (controller.signal.aborted) return;
         const additions = result.data.filter(
           (candidate): candidate is ComparableItem => candidate.entityType === entityType,
         );
@@ -589,19 +636,18 @@ function EntitySearch({
         });
         setHasMore(result.hasMore);
         setPage(result.page);
-        setError(false);
+        setFailedPage(null);
       })
       .catch(() => {
-        if (latestQueryRef.current === normalized) {
-          setError(true);
-          setHasMore(false);
-        }
+        if (!controller.signal.aborted) setFailedPage(page + 1);
       })
       .finally(() => {
-        loadingMoreRef.current = false;
-        setLoadingMore(false);
+        if (additionalPage.current === controller) {
+          additionalPage.current = null;
+          setLoadingMore(false);
+        }
       });
-  }, [entityType, hasMore, loading, open, page, query]);
+  }, [entityType, hasMore, loading, open, page, normalized]);
 
   const visibleItems = items.filter((candidate) => candidate.id !== excludedId);
   const entityLabel = entityType === "player" ? "Player" : "Team";
@@ -615,7 +661,33 @@ function EntitySearch({
         emptyContent="ไม่พบข้อมูลที่ตรงกับคำค้นหา"
         getItemKey={(candidate) => `${candidate.entityType}-${candidate.id}`}
         getItemValue={(candidate) => `${itemName(candidate)} ${itemMeta(candidate)}`}
-        hasMore={hasMore}
+        hasMore={hasMore && !failedPage}
+        footer={
+          failedPage !== null && !loading ? (
+            <div
+              className="flex items-center justify-between gap-2 border-t border-border p-3 text-sm"
+              role="alert"
+            >
+              โหลดข้อมูลฟุตบอลไม่สำเร็จ
+              <Button
+                aria-label={`ลองโหลดตัวเลือก ${label} อีกครั้ง`}
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  if (failedPage > 1) loadMore();
+                  else {
+                    setFailedPage(null);
+                    setLoading(true);
+                    setAttempt((current) => current + 1);
+                  }
+                }}
+              >
+                ลองใหม่
+              </Button>
+            </div>
+          ) : undefined
+        }
         inputClassName="font-headline text-xl sm:text-2xl"
         items={visibleItems}
         loading={loading}
@@ -623,33 +695,38 @@ function EntitySearch({
         maxLength={80}
         onChange={(event) => {
           const nextQuery = event.target.value;
-          const normalized = nextQuery.trim();
           if (item && nextQuery !== itemName(item)) onSelect(null);
-          latestQueryRef.current = normalized;
           setQuery(nextQuery);
-          setLoading(false);
-          setItems([]);
-          setError(false);
           setOpen(true);
+          if (nextQuery.trim() === normalized) return;
+          const useInitial = !nextQuery.trim() && initialItems.length > 0;
+          setLoading(!useInitial && nextQuery.trim().length !== 1);
+          setLoadingMore(false);
+          setItems([]);
+          setFailedPage(null);
           setHasMore(false);
-          if (!normalized && initialItems.length > 0) {
+          if (useInitial) {
             setItems(initialItems);
             setHasMore(initialHasMore);
             setPage(1);
-            setError(false);
           }
         }}
         onFocus={() => setOpen(true)}
         onItemSelect={(candidate) => {
           const selectedName = itemName(candidate);
-          latestQueryRef.current = selectedName.trim();
           setQuery(selectedName);
           setOpen(false);
           setLoading(false);
+          setLoadingMore(false);
+          setFailedPage(null);
+          setHasMore(false);
           onSelect(candidate);
         }}
         onLoadMore={loadMore}
-        onOpenChange={setOpen}
+        onOpenChange={(next) => {
+          setOpen(next);
+          if (!next) setLoadingMore(false);
+        }}
         open={open}
         placeholder={`Search ${entityLabel} ${label}...`}
         renderItem={(candidate) => (
@@ -670,8 +747,8 @@ function EntitySearch({
             "พิมพ์อย่างน้อย 2 ตัวอักษร"
           ) : loading ? (
             <span className="font-label text-xs text-primary uppercase">Searching…</span>
-          ) : error && visibleItems.length === 0 ? (
-            <span className="text-destructive">โหลดข้อมูลฟุตบอลไม่สำเร็จ</span>
+          ) : failedPage === 1 ? (
+            <span>ไม่สามารถแสดงตัวเลือกได้</span>
           ) : undefined
         }
         value={query}
@@ -795,14 +872,19 @@ function ComparisonDimensions({
 
 function RecentContext({
   item,
+  onRetry,
   profile,
   side,
 }: {
   item: ComparableItem | null;
-  profile: EntityProfile | null;
+  onRetry: () => void;
+  profile: ProfileState;
   side: "A" | "B";
 }) {
-  const recent = profile && !isPlayerProfile(profile) ? recentTeamFixtures(profile.fixtures) : [];
+  const recent =
+    profile && profile !== "error" && !isPlayerProfile(profile)
+      ? recentTeamFixtures(profile.fixtures)
+      : [];
   return (
     <Card className="bg-surface-elevated">
       <CardHeader className="flex flex-row items-center justify-between gap-3">
@@ -821,9 +903,22 @@ function RecentContext({
           <p className="py-8 text-center text-sm text-muted-foreground">
             เลือกข้อมูลเพื่อดูประวัติล่าสุด
           </p>
+        ) : profile === "error" ? (
+          <div role="alert" className="flex items-center justify-between gap-3 text-sm">
+            โหลดโปรไฟล์ไม่สำเร็จ
+            <Button
+              aria-label={`ลองโหลดโปรไฟล์ ${side} อีกครั้ง`}
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={onRetry}
+            >
+              ลองใหม่
+            </Button>
+          </div>
         ) : !profile ? (
-          <p className="py-8 text-center text-sm text-muted-foreground">
-            ยังไม่มีรายละเอียดโปรไฟล์จาก Football API
+          <p className="py-8 text-center text-sm text-muted-foreground" role="status">
+            กำลังโหลดโปรไฟล์…
           </p>
         ) : isPlayerProfile(profile) ? (
           profile.recentFixtures.length > 0 ? (

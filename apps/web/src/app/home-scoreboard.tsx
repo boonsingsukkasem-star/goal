@@ -1,9 +1,10 @@
 "use client";
 
-import type {
-  FootballFixturePage,
-  FootballFixturePageDataItem,
-  NewsArticlePageDataItem,
+import {
+  listFootballFixtures,
+  type FootballFixturePage,
+  type FootballFixturePageDataItem,
+  type NewsArticlePageDataItem,
 } from "@goal-app/api-client";
 import { AntennaSignal as Radio } from "iconoir-react";
 import Link from "next/link";
@@ -14,9 +15,10 @@ import type { MatchCardInsight } from "@/components/score/types";
 import { SectionHeading } from "@/components/shared/section-heading";
 import { StatePanel } from "@/components/shared/state-panel";
 import { Button } from "@/components/ui/button";
-import { goalApi } from "@/lib/api";
+import { configureGoalBrowserApi } from "@/lib/api-browser";
 import { feedIssueMessage, isFixtureUpcoming } from "@/lib/fixture-status";
-import { HomeFixtureBoard } from "./home-fixture-board";
+import { HomeFixtureBoard, type FixtureBoardActions } from "./home-fixture-board";
+import { LatestResultsButton } from "./home-latest-results";
 import { liveHomeQuery } from "./home-fixture-model";
 
 type HomeScoreboardProps = {
@@ -51,13 +53,15 @@ export function HomeScoreboard({
   const [feedIssue, setFeedIssue] = useState(feedIssueMessage(initialFeed?.issueCode));
   const [loading, setLoading] = useState(false);
   const pending = useRef<AbortController | null>(null);
+  const board = useRef<FixtureBoardActions | null>(null);
   const loadLive = useCallback(async () => {
     if (pending.current) return;
     const request = new AbortController();
     pending.current = request;
     setLoading(true);
     try {
-      const result = await goalApi().listFootballFixtures(liveHomeQuery(), {
+      configureGoalBrowserApi({ optionalAuth: true });
+      const result = await listFootballFixtures(liveHomeQuery(), {
         signal: request.signal,
       });
       if (request.signal.aborted) return;
@@ -128,9 +132,12 @@ export function HomeScoreboard({
           ) : error || feedIssue ? (
             <StatePanel
               action={
-                <Button disabled={loading} onClick={() => void loadLive()}>
-                  {loading ? "กำลังโหลด…" : "ลองอีกครั้ง"}
-                </Button>
+                <>
+                  <Button disabled={loading} onClick={() => void loadLive()}>
+                    {loading ? "กำลังโหลด…" : "ลองอีกครั้ง"}
+                  </Button>
+                  {feedIssue && <LatestResultsButton onClick={() => board.current?.showLatest()} />}
+                </>
               }
               className="w-full border-destructive/60 bg-destructive/10"
               description={feedIssue ?? "ไม่สามารถยืนยันสถานะแมตช์สดได้ในขณะนี้"}
@@ -150,6 +157,7 @@ export function HomeScoreboard({
       <section className="grid grid-cols-1 gap-8 lg:grid-cols-12">
         <div className="flex min-w-0 flex-col gap-10 lg:col-span-8">
           <HomeFixtureBoard
+            ref={board}
             initial={{ data: initialFixtures, nextCursor: initialNextCursor, feed: initialFeed }}
             initialError={initialError}
             todayKey={todayKey}

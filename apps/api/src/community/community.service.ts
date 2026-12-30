@@ -18,7 +18,6 @@ import {
 
 import type { AuthPrincipal } from "../auth/auth-principal";
 import { SupabaseAdminService } from "../auth/supabase-admin.service";
-import { SupabasePublicService } from "../auth/supabase-public.service";
 import { SupabaseUserService } from "../auth/supabase-user.service";
 import { FootballProviderEntityService } from "../football/football-provider-entity.service";
 import { FootballReadService } from "../football/football-read.service";
@@ -31,7 +30,6 @@ export class CommunityService {
   constructor(
     @Inject(SupabaseUserService) private readonly userData: SupabaseUserService,
     @Inject(SupabaseAdminService) private readonly adminData: SupabaseAdminService,
-    @Inject(SupabasePublicService) private readonly publicData: SupabasePublicService,
     @Inject(FootballProviderEntityService)
     private readonly entities: FootballProviderEntityService,
     @Inject(FootballReadService) private readonly football: FootballReadService,
@@ -166,20 +164,21 @@ export class CommunityService {
   async getFanHeatmap(fixtureId: number) {
     const [[fixture], totals] = await Promise.all([
       this.football.getFixtureSummariesByIds([fixtureId]),
-      this.publicData
-        .getClient()
-        .from("fixture_fan_heatmap_totals")
-        .select("team_id,supporters,updated_at")
-        .eq("fixture_id", fixtureId),
+      this.adminData.getClient().rpc("get_active_fixture_fan_totals", { p_fixture_id: fixtureId }),
     ]);
     if (!fixture) throw new NotFoundException("Fixture not found");
     if (totals.error) this.unavailable();
-    const byTeam = new Map((totals.data ?? []).map((row) => [Number(row.team_id), row]));
+    const rows = (totals.data ?? []) as {
+      team_id: number;
+      supporters: number;
+      updated_at: string;
+    }[];
+    const byTeam = new Map(rows.map((row) => [Number(row.team_id), row]));
     const supporters = fixture.participants.map(({ team }) =>
       Number(byTeam.get(team.id)?.supporters ?? 0),
     );
     const totalSupporters = supporters.reduce((sum, count) => sum + count, 0);
-    const updatedAtValues = (totals.data ?? []).map((row) => new Date(row.updated_at).getTime());
+    const updatedAtValues = rows.map((row) => new Date(row.updated_at).getTime());
     return fanHeatmapResponseSchema.parse({
       fixtureId,
       teams: fixture.participants.map(({ team }, index) => ({

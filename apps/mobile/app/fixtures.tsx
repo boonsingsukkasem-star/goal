@@ -6,31 +6,51 @@ import {
   getFixtureRange,
 } from "@goal-app/config";
 import { StatusBar } from "expo-status-bar";
-import { Link } from "expo-router";
-import { useEffect, useState } from "react";
+import { Link, useLocalSearchParams } from "expo-router";
+import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { LatestResultsButton } from "@/components/latest-results-button";
 import { goalApi } from "@/lib/api";
 import { feedWarning, fixtureLabel } from "@/lib/fixture-status";
 
-type RangeMode = "results" | "today" | "upcoming";
+type RangeMode = "results" | "today" | "upcoming" | "history";
 
 export default function FixturesScreen() {
-  const [mode, setMode] = useState<RangeMode>("today");
-  const [dateKey, setDateKey] = useState(() => getDateKey());
+  const { date, status } = useLocalSearchParams<{ date?: string; status?: string }>();
+  const timestamp =
+    typeof date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(date)
+      ? Date.parse(date + "T00:00:00Z")
+      : NaN;
+  const validDay =
+    Number.isFinite(timestamp) && new Date(timestamp).toISOString().slice(0, 10) === date
+      ? date
+      : undefined;
+  const historyDate = status === "finished" ? validDay : undefined;
+  return <Calendar key={historyDate ?? "calendar"} historyDate={historyDate} />;
+}
+
+function Calendar({ historyDate }: { historyDate?: string }) {
+  const [mode, setMode] = useState<RangeMode>(historyDate ? "history" : "today");
+  const [dateKey, setDateKey] = useState(() => historyDate ?? getDateKey());
   const [warning, setWarning] = useState<string | null>(null);
   const [fixtures, setFixtures] = useState<FootballFixturePageDataItem[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
 
+  const currentRequest = useRef<AbortController | null>(null);
+  const activeTab = mode === "history" ? "results" : mode;
   function shiftDay(offset: number) {
     setDateKey((key) =>
       getDateKey(new Date(Date.parse(getBangkokDayWindow(key).from) + offset * 86400000)),
     );
   }
   const load = async (selectedMode: RangeMode, day: string, nextCursor?: string) => {
+    currentRequest.current?.abort();
+    const request = new AbortController();
+    currentRequest.current = request;
     setLoading(true);
     setError(false);
     if (!nextCursor) {
@@ -39,36 +59,37 @@ export default function FixturesScreen() {
       setWarning(null);
     }
     try {
+      const finished = selectedMode === "results" || selectedMode === "history";
       const range =
-        selectedMode === "today"
+        selectedMode === "today" || selectedMode === "history"
           ? getBangkokDayWindow(day)
           : getFixtureRange(selectedMode, new Date(getBangkokDayWindow(day).from));
       if (selectedMode === "results") range.to = getBangkokDayWindow(day).to;
       if (selectedMode === "upcoming") range.from = getBangkokDayWindow(day).from;
-      const result = await goalApi.listFootballFixtures({
-        ...range,
-        status:
-          selectedMode === "results"
-            ? "finished"
-            : selectedMode === "upcoming"
-              ? "upcoming"
-              : undefined,
-        cursor: nextCursor,
-        limit: 50,
-        order: selectedMode === "results" ? "desc" : "asc",
-      });
+      const result = await goalApi.listFootballFixtures(
+        {
+          ...range,
+          status: finished ? "finished" : selectedMode === "upcoming" ? "upcoming" : undefined,
+          cursor: nextCursor,
+          limit: 50,
+          order: finished ? "desc" : "asc",
+        },
+        { signal: request.signal },
+      );
+      if (request.signal.aborted) return;
       setFixtures((current) => (nextCursor ? [...current, ...result.data] : result.data));
       setCursor(result.nextCursor);
       setWarning(feedWarning(result.feed));
     } catch {
-      setError(true);
+      if (!request.signal.aborted) setError(true);
     } finally {
-      setLoading(false);
+      if (!request.signal.aborted) setLoading(false);
     }
   };
 
   useEffect(() => {
     void load(mode, dateKey);
+    return () => currentRequest.current?.abort();
   }, [mode, dateKey]);
 
   return (
@@ -96,42 +117,45 @@ export default function FixturesScreen() {
           ).map(([value, label]) => (
             <Pressable
               className={
-                mode === value
+                activeTab === value
                   ? "rounded-full bg-primary px-4 py-2"
                   : "rounded-full border border-border bg-surface px-4 py-2"
               }
-              disabled={loading}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: activeTab === value }}
               key={value}
               onPress={() => {
                 setMode(value);
                 setDateKey(getDateKey());
               }}
             >
-              <Text className={mode === value ? "font-label text-black" : "font-label text-muted"}>
+              <Text
+                className={activeTab === value ? "font-label text-black" : "font-label text-muted"}
+              >
                 {label}
               </Text>
             </Pressable>
           ))}
         </View>
-        {mode === "today" && (
+        {(mode === "today" || mode === "history") && (
           <View className="mt-5 flex-row items-center justify-between">
             <Pressable
-              disabled={loading}
               accessibilityLabel="วันก่อนหน้า"
               className="p-3"
               onPress={() => shiftDay(-1)}
             >
               <Text className="text-xl text-primary">←</Text>
             </Pressable>
-            <Text className="font-body-thai text-foreground">
+            <Text className="flex-1 text-center font-body-thai text-foreground">
+              {mode === "history" ? "ผลการแข่งขันย้อนหลัง · " : ""}
               {new Date(getBangkokDayWindow(dateKey).from).toLocaleDateString("th-TH", {
                 dateStyle: "long",
                 timeZone: defaultTimeZone,
               })}
             </Text>
             <Pressable
-              disabled={loading}
               accessibilityLabel="วันถัดไป"
+              disabled={mode === "history" && dateKey >= getDateKey()}
               className="p-3"
               onPress={() => shiftDay(1)}
             >
@@ -222,6 +246,18 @@ export default function FixturesScreen() {
               );
             })}
           </View>
+        )}
+        {!loading && fixtures.length === 0 && (
+          <LatestResultsButton
+            key={mode + dateKey}
+            onOpen={(date) => {
+              if (mode === "history" && dateKey === date) void load(mode, date);
+              else {
+                setMode("history");
+                setDateKey(date);
+              }
+            }}
+          />
         )}
         {cursor && (
           <Pressable

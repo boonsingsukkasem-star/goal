@@ -1,12 +1,14 @@
+import { preferenceChanges } from "@goal-app/api-client";
 import type {
   FavoritesResponse,
   MatchFollowsResponse,
   NotificationHistoryResponse,
   NotificationPreferences,
   PersonalizedFeedResponse,
+  UpdateNotificationPreferencesDto,
 } from "@goal-app/api-client";
 import { Link, router, useIsFocused } from "expo-router";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -54,16 +56,31 @@ function CommunityDashboard({ focused }: { focused: boolean }) {
   const [follows, setFollows] = useState<MatchFollowsResponse["data"]>([]);
   const [feed, setFeed] = useState<PersonalizedFeedResponse["data"]>([]);
   const [history, setHistory] = useState<NotificationHistoryResponse["data"]>([]);
-  const [preferences, setPreferences] = useState<NotificationPreferences | null>(null);
+  const [saved, setSaved] = useState<NotificationPreferences | null>(null);
+  const [draft, setDraft] = useState<UpdateNotificationPreferencesDto>({});
+  const saveVersion = useRef(0);
   const [busy, setBusy] = useState(false);
 
   const [retry, setRetry] = useState(0);
   const [loading, setLoading] = useState(true);
   const [failures, setFailures] = useState<string[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
+  const preferences = saved && { ...saved, ...draft };
+  const patch = saved ? preferenceChanges(saved, draft) : {};
+  const hasChanges = Object.keys(patch).length > 0;
+
+  function editPreference<K extends keyof NotificationPreferences>(
+    key: K,
+    value: NotificationPreferences[K],
+  ) {
+    if (!saved) return;
+    setDraft((current) => preferenceChanges(saved, { ...current, [key]: value }));
+  }
+
   useEffect(() => {
     if (!focused) return;
     let active = true;
+    const version = saveVersion.current;
     void Promise.allSettled([
       goalApi.listMyFavorites(),
       goalApi.listMyMatchFollows(),
@@ -79,9 +96,13 @@ function CommunityDashboard({ focused }: { focused: boolean }) {
       else errors.push("แมตช์ที่ติดตาม");
       if (feedResult.status === "fulfilled") setFeed(feedResult.value.data);
       else errors.push("ฟีด");
-      if (preferenceResult.status === "fulfilled") {
-        setPreferences((current) => current ?? preferenceResult.value);
-      } else errors.push("การตั้งค่า");
+      // A dashboard refresh can finish after a newer save has already succeeded.
+      if (version === saveVersion.current) {
+        if (preferenceResult.status === "fulfilled") {
+          setSaved(preferenceResult.value);
+          setDraft((current) => preferenceChanges(preferenceResult.value, current));
+        } else errors.push("การตั้งค่า");
+      }
       if (historyResult.status === "fulfilled") {
         setHistory(historyResult.value.data);
         setCursor(historyResult.value.nextCursor);
@@ -160,29 +181,28 @@ function CommunityDashboard({ focused }: { focused: boolean }) {
   }
 
   async function savePreferences() {
-    if (!preferences) return;
+    if (!preferences || !hasChanges || busy) return;
     const validTime = /^([01]\d|2[0-3]):[0-5]\d$/;
     if (
-      !validTime.test(preferences.quietHoursStart) ||
-      !validTime.test(preferences.quietHoursEnd)
+      (patch.quietHoursStart !== undefined && !validTime.test(patch.quietHoursStart)) ||
+      (patch.quietHoursEnd !== undefined && !validTime.test(patch.quietHoursEnd))
     ) {
       Alert.alert("เวลาไม่ถูกต้อง", "กรอกเวลาแบบ 24 ชั่วโมง เช่น 22:30");
       return;
     }
     try {
-      new Intl.DateTimeFormat("en", { timeZone: preferences.timezone.trim() });
+      if (patch.timezone !== undefined) new Intl.DateTimeFormat("en", { timeZone: patch.timezone });
     } catch {
       Alert.alert("เขตเวลาไม่ถูกต้อง", "ระบุชื่อเขตเวลา เช่น Asia/Bangkok");
       return;
     }
     setBusy(true);
     try {
-      setPreferences(
-        await goalApi.updateNotificationPreferences({
-          ...preferences,
-          timezone: preferences.timezone.trim(),
-        }),
-      );
+      const updated = await goalApi.updateNotificationPreferences(patch);
+      saveVersion.current += 1;
+      setSaved(updated);
+      setDraft({});
+      setFailures((current) => current.filter((section) => section !== "การตั้งค่า"));
       Alert.alert("บันทึกแล้ว", "การแจ้งเตือนใหม่จะใช้ค่าล่าสุดของคุณ");
     } catch {
       Alert.alert("บันทึกไม่ได้", "กรุณาลองใหม่อีกครั้ง");
@@ -379,11 +399,7 @@ function CommunityDashboard({ focused }: { focused: boolean }) {
                       <Switch
                         accessibilityLabel={label}
                         disabled={busy}
-                        onValueChange={(value) =>
-                          setPreferences((current) =>
-                            current ? { ...current, [key]: value } : current,
-                          )
-                        }
+                        onValueChange={(value) => editPreference(key, value)}
                         trackColor={{ false: "#343434", true: "#00A4AF" }}
                         value={Boolean(preferences[key])}
                       />
@@ -400,9 +416,7 @@ function CommunityDashboard({ focused }: { focused: boolean }) {
                     <Switch
                       accessibilityLabel="ช่วงงดรบกวน"
                       disabled={busy}
-                      onValueChange={(value) =>
-                        setPreferences({ ...preferences, quietHoursEnabled: value })
-                      }
+                      onValueChange={(value) => editPreference("quietHoursEnabled", value)}
                       value={preferences.quietHoursEnabled}
                     />
                   </View>
@@ -425,9 +439,7 @@ function CommunityDashboard({ focused }: { focused: boolean }) {
                             autoCorrect={false}
                             maxLength={key === "timezone" ? 64 : 5}
                             value={preferences[key]}
-                            onChangeText={(value) =>
-                              setPreferences({ ...preferences, [key]: value })
-                            }
+                            onChangeText={(value) => editPreference(key, value)}
                           />
                         </View>
                       ))}
@@ -435,8 +447,8 @@ function CommunityDashboard({ focused }: { focused: boolean }) {
                   )}
                 </View>
                 <Pressable
-                  className="mt-5 items-center rounded-full bg-accent px-5 py-3"
-                  disabled={busy}
+                  className="mt-5 items-center rounded-full bg-accent px-5 py-3 disabled:opacity-50"
+                  disabled={busy || !hasChanges}
                   onPress={() => void savePreferences()}
                 >
                   <Text className="font-label text-black">SAVE PREFERENCES</Text>

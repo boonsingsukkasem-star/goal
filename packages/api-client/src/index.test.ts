@@ -14,6 +14,36 @@ import {
 } from "./index";
 
 describe("Orval Goal API client", () => {
+  it("does not silently send unconfigured requests to a local server", async () => {
+    vi.resetModules();
+    const client = await import("./index");
+    const fetcher = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response(null, { status: 204 }));
+    try {
+      await expect(client.listFootballFixtures()).rejects.toThrow("Goal API is not configured");
+      expect(fetcher).not.toHaveBeenCalled();
+    } finally {
+      fetcher.mockRestore();
+    }
+  });
+
+  it("keeps the destination paired with the session while authentication is pending", async () => {
+    const first = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
+    const second = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
+    configureGoalApi({
+      baseUrl: "https://api.example.test",
+      getAccessToken: async () => "first-session",
+      fetcher: first,
+    });
+    const pending = listFootballFixtures();
+    configureGoalApi({ baseUrl: "https://other.example.test", fetcher: second });
+    await pending;
+    expect(second).not.toHaveBeenCalled();
+    expect(first.mock.calls[0]?.[0]).toBe("https://api.example.test/v1/football/fixtures");
+    expect(first.mock.calls[0]?.[1].headers.get("authorization")).toBe("Bearer first-session");
+  });
+
   it("has a runtime validator for every successful generated operation", () => {
     const documentedOperations = Object.entries(openApi.paths).flatMap(([path, item]) =>
       Object.entries(item).flatMap(([method, operation]) =>
@@ -63,7 +93,7 @@ describe("Orval Goal API client", () => {
     );
   });
 
-  it("encodes page-based Sportmonks comparison options", async () => {
+  it("encodes page-based comparison options", async () => {
     const fetcher = vi.fn().mockResolvedValue(
       new Response(
         JSON.stringify({

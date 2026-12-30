@@ -11,11 +11,11 @@ export const metadata: Metadata = {
 
 export default async function ExplorePage() {
   await connection();
-  const results = await Promise.allSettled([
-    goalApi().exploreFootballCatalog({ limit: 12, types: "league" }),
-    goalApi().exploreFootballCatalog({ limit: 12, types: "team" }),
-    goalApi().exploreFootballCatalog({ limit: 12, types: "player" }),
-  ]);
+  const types = ["league", "team", "player"] as const;
+  const api = goalApi();
+  const results = await Promise.allSettled(
+    types.map((type) => api.exploreFootballCatalog({ limit: 12, types: type })),
+  );
   const initial = results.flatMap((result) =>
     result.status === "fulfilled" ? result.value.data : [],
   );
@@ -24,6 +24,7 @@ export default async function ExplorePage() {
     <ExploreCatalog
       initial={initial}
       initialError={results.every((result) => result.status === "rejected")}
+      failedTypes={types.filter((_, index) => results[index]?.status === "rejected")}
     />
   );
 }

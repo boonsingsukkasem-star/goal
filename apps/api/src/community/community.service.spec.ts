@@ -3,7 +3,6 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { AuthPrincipal } from "../auth/auth-principal";
 import type { SupabaseAdminService } from "../auth/supabase-admin.service";
-import type { SupabasePublicService } from "../auth/supabase-public.service";
 import type { SupabaseUserService } from "../auth/supabase-user.service";
 import type { FootballProviderEntityService } from "../football/football-provider-entity.service";
 import type { FootballReadService } from "../football/football-read.service";
@@ -20,7 +19,6 @@ const principal: AuthPrincipal = {
 
 function service(
   rpc: ReturnType<typeof vi.fn>,
-  publicRows: unknown[] = [],
   userRows: unknown[] = [],
   entityGet: (entityType: string, entityId: number) => Promise<unknown> = vi
     .fn()
@@ -34,10 +32,6 @@ function service(
     }),
   scheduleFollowReminder = vi.fn(),
 ) {
-  const query = {
-    eq: vi.fn().mockResolvedValue({ data: publicRows, error: null }),
-    select: vi.fn(() => query),
-  };
   const userQuery = {
     eq: vi.fn(() => userQuery),
     order: vi.fn().mockResolvedValue({ data: userRows, error: null }),
@@ -49,9 +43,6 @@ function service(
   const adminData = {
     getClient: () => ({ rpc }),
   } as unknown as SupabaseAdminService;
-  const publicData = {
-    getClient: () => ({ from: vi.fn(() => query) }),
-  } as unknown as SupabasePublicService;
   const football = {
     getFixture: vi.fn().mockResolvedValue({
       participants: [
@@ -96,7 +87,7 @@ function service(
       return result;
     }),
   } as unknown as FootballProviderEntityService;
-  return new CommunityService(userData, adminData, publicData, entities, football, {
+  return new CommunityService(userData, adminData, entities, football, {
     scheduleFollowReminder,
   } as unknown as NotificationsService);
 }
@@ -116,7 +107,7 @@ describe("CommunityService", () => {
     };
     const rpc = vi.fn().mockResolvedValue({ data: active ? [row] : [], error: null });
     const schedule = vi.fn();
-    await service(rpc, [], [], undefined, schedule).setFollow(
+    await service(rpc, [], undefined, schedule).setFollow(
       42,
       active,
       { notificationsEnabled: enabled },
@@ -127,17 +118,13 @@ describe("CommunityService", () => {
   });
 
   it("hydrates favorite display fields from the football catalog", async () => {
-    const result = await service(
-      vi.fn(),
-      [],
-      [
-        {
-          created_at: "2026-09-07T10:00:00.000Z",
-          entity_id: 999,
-          entity_type: "team",
-        },
-      ],
-    ).listFavorites(principal);
+    const result = await service(vi.fn(), [
+      {
+        created_at: "2026-09-07T10:00:00.000Z",
+        entity_id: 999,
+        entity_type: "team",
+      },
+    ]).listFavorites(principal);
 
     expect(result.data).toEqual([
       {
@@ -151,10 +138,15 @@ describe("CommunityService", () => {
   });
 
   it("maps only anonymous aggregate supporter totals", async () => {
-    const result = await service(vi.fn(), [
-      { supporters: 6, team_id: 101, updated_at: "2026-08-16T04:00:00.000Z" },
-      { supporters: 4, team_id: 102, updated_at: "2026-08-16T04:00:00.000Z" },
-    ]).getFanHeatmap(42);
+    const rpc = vi.fn().mockResolvedValue({
+      error: null,
+      data: [
+        { supporters: 6, team_id: 101, updated_at: "2026-08-16T04:00:00.000Z" },
+        { supporters: 4, team_id: 102, updated_at: "2026-08-16T04:00:00.000Z" },
+      ],
+    });
+    const result = await service(rpc).getFanHeatmap(42);
+    expect(rpc).toHaveBeenCalledWith("get_active_fixture_fan_totals", { p_fixture_id: 42 });
     expect(result).toMatchObject({
       totalSupporters: 10,
       teams: [{ percentage: 60 }, { percentage: 40 }],
@@ -162,11 +154,28 @@ describe("CommunityService", () => {
     expect(result.teams[0]).not.toHaveProperty("userId");
   });
 
+  it("clears the totals after the last five-minute presence expires", async () => {
+    const rpc = vi.fn().mockResolvedValue({ data: [], error: null });
+    expect(await service(rpc).getFanHeatmap(42)).toMatchObject({
+      totalSupporters: 0,
+      teams: [
+        { supporters: 0, percentage: 0 },
+        { supporters: 0, percentage: 0 },
+      ],
+      updatedAt: null,
+    });
+  });
+
+  it("does not report empty stands when the aggregate query fails", async () => {
+    const rpc = vi.fn().mockResolvedValue({ data: null, error: { code: "P0001" } });
+    await expect(service(rpc).getFanHeatmap(42)).rejects.toMatchObject({ status: 503 });
+  });
+
   it("turns provider-entity validation failures into a stable 404", async () => {
     const rpc = vi.fn();
     const entityGet = vi.fn().mockRejectedValue(new NotFoundException("Football entity not found"));
     await expect(
-      service(rpc, [], [], entityGet).setFavorite("team", 999, true, principal),
+      service(rpc, [], entityGet).setFavorite("team", 999, true, principal),
     ).rejects.toBeInstanceOf(NotFoundException);
     expect(rpc).not.toHaveBeenCalled();
   });
@@ -189,7 +198,7 @@ describe("CommunityService", () => {
       shortCode: null,
     });
 
-    await service(rpc, [], [], entityGet).setFavorite("team", 999, true, principal);
+    await service(rpc, [], entityGet).setFavorite("team", 999, true, principal);
 
     expect(entityGet).toHaveBeenCalledWith("team", 999);
     expect(rpc).toHaveBeenCalledWith("set_user_favorite", {
@@ -204,7 +213,7 @@ describe("CommunityService", () => {
     const rpc = vi.fn().mockResolvedValue({ data: false, error: null });
     const entityGet = vi.fn();
 
-    await service(rpc, [], [], entityGet).setFavorite("team", 999, false, principal);
+    await service(rpc, [], entityGet).setFavorite("team", 999, false, principal);
 
     expect(entityGet).not.toHaveBeenCalled();
     expect(rpc).toHaveBeenCalledWith(
@@ -214,19 +223,15 @@ describe("CommunityService", () => {
   });
 
   it("hydrates followed matches with fixture data required by the clients", async () => {
-    const result = await service(
-      vi.fn(),
-      [],
-      [
-        {
-          created_at: "2026-08-21T10:00:00.000Z",
-          fixture_id: 42,
-          live_alerts_during_quiet_hours: false,
-          notifications_enabled: true,
-          updated_at: "2026-08-21T10:00:00.000Z",
-        },
-      ],
-    ).listFollows(principal);
+    const result = await service(vi.fn(), [
+      {
+        created_at: "2026-08-21T10:00:00.000Z",
+        fixture_id: 42,
+        live_alerts_during_quiet_hours: false,
+        notifications_enabled: true,
+        updated_at: "2026-08-21T10:00:00.000Z",
+      },
+    ]).listFollows(principal);
 
     expect(result.data[0]).toMatchObject({
       fixture: { id: 42, name: "Home vs Away" },

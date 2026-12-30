@@ -15,6 +15,16 @@ function setup() {
 
 describe("CommunityController match follows", () => {
   it.each([0, -1, Number.MAX_SAFE_INTEGER + 1])(
+    "rejects invalid fixture or team ID %s on fan endpoints",
+    (id) => {
+      const { controller } = setup();
+      expect(() => controller.getHeatmap(id)).toThrow(BadRequestException);
+      expect(() => controller.cheer(id, { teamId: 101 }, principal)).toThrow(BadRequestException);
+      expect(() => controller.cheer(42, { teamId: id }, principal)).toThrow(BadRequestException);
+    },
+  );
+
+  it.each([0, -1, Number.MAX_SAFE_INTEGER + 1])(
     "rejects fixture %s before either follow mutation",
     (id) => {
       const { controller, setFollow } = setup();

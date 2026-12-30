@@ -1,0 +1,127 @@
+// @vitest-environment jsdom
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { AccountDashboard } from "./account-dashboard";
+
+const api = vi.hoisted(() => ({ read: vi.fn(), save: vi.fn(), favorites: vi.fn() }));
+vi.mock("@/lib/auth/actions", () => ({
+  deleteAccount: vi.fn(),
+  linkProvider: vi.fn(),
+  signOut: vi.fn(),
+  updateProfile: vi.fn(),
+}));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+vi.mock("@/lib/api-browser", () => ({ configureGoalBrowserApi: vi.fn() }));
+vi.mock("@goal-app/api-client", async (original) => ({
+  ...(await original<Record<string, unknown>>()),
+  listMyFavorites: api.favorites,
+  listMyMatchFollows: async () => ({ data: [] }),
+  getNotificationPreferences: api.read,
+  updateNotificationPreferences: api.save,
+}));
+const prefs = {
+  goal: true,
+  redCard: true,
+  yellowCard: false,
+  aiContext: false,
+  allowLiveDuringQuietHours: false,
+  halftimeFulltime: true,
+  lineup: true,
+  kickoffReminder: true,
+  newsBreaking: false,
+  quietHoursEnabled: true,
+  quietHoursStart: "22:00",
+  quietHoursEnd: "07:00",
+  substitution: false,
+  timezone: "Asia/Bangkok",
+  trendingNews: false,
+};
+let root: Root;
+let container: HTMLDivElement;
+
+beforeEach(() => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  vi.resetAllMocks();
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  api.read.mockResolvedValue(prefs);
+  api.favorites.mockResolvedValue({ data: [] });
+  api.save.mockResolvedValue({ ...prefs, goal: false, redCard: false });
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  container.remove();
+  vi.unstubAllGlobals();
+});
+async function renderAccount() {
+  await act(async () => {
+    root.render(
+      <AccountDashboard
+        user={{
+          avatarUrl: null,
+          createdAt: "2026-01-01T00:00:00Z",
+          displayName: "Fan",
+          email: "fan@example.invalid",
+          locale: "th",
+          providers: ["email"],
+          timezone: "Asia/Bangkok",
+        }}
+        feedback={{ updated: false, linked: false }}
+        enabledProviders={[]}
+        profileAvailable
+      />,
+    );
+  });
+}
+function switchFor(name: string) {
+  const label = [...container.querySelectorAll("label")].find((item) => item.textContent === name)!;
+  return document.getElementById(label.htmlFor) as HTMLButtonElement;
+}
+function button(name: string) {
+  return [...container.querySelectorAll("button")].find(
+    (item) => item.textContent?.trim() === name,
+  )!;
+}
+async function click(element: HTMLElement) {
+  await act(async () => element.click());
+}
+
+describe("Account alerts", () => {
+  it("keeps edits through a failed save and sends only changed settings on retry", async () => {
+    api.save.mockRejectedValueOnce(new Error("offline"));
+    await renderAccount();
+    await click(switchFor("Goals"));
+    await click(button("Save alerts"));
+    expect(api.save).toHaveBeenCalledWith({ goal: false });
+    expect(switchFor("Goals").getAttribute("aria-checked")).toBe("false");
+    await click(button("Save preferences"));
+    expect(api.save).toHaveBeenCalledTimes(2);
+    expect(switchFor("Red Cards").getAttribute("aria-checked")).toBe("false");
+    expect(button("Save alerts").disabled).toBe(true);
+  });
+  it("applies new values to untouched fields after retrying a failed section", async () => {
+    api.favorites.mockRejectedValueOnce(new Error("offline"));
+    await renderAccount();
+    await click(switchFor("Red Cards"));
+    await click(switchFor("Red Cards"));
+    expect(button("Save alerts").disabled).toBe(true);
+    await click(switchFor("Goals"));
+    api.read.mockResolvedValue({ ...prefs, redCard: false });
+    await click(button("ลองใหม่"));
+    expect(switchFor("Red Cards").getAttribute("aria-checked")).toBe("false");
+    expect(switchFor("Goals").getAttribute("aria-checked")).toBe("false");
+    await click(button("Save alerts"));
+    expect(api.save).toHaveBeenCalledWith({ goal: false });
+  });
+});

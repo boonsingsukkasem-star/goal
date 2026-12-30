@@ -1,17 +1,18 @@
 "use client";
 
-import type { FootballFixturePage } from "@goal-app/api-client";
-import { getDateKey } from "@goal-app/config";
+import { listFootballFixtures, type FootballFixturePage } from "@goal-app/api-client";
+import { getBangkokDayWindow, getDateKey } from "@goal-app/config";
 import { NavArrowLeft, NavArrowRight } from "iconoir-react";
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 
 import { FootballEntityAvatar } from "@/components/football/entity-avatar";
 import { getFixtureTeams } from "@/components/score/score-components";
 import { Button } from "@/components/ui/button";
 import { StatePanel } from "@/components/shared/state-panel";
-import { goalApi } from "@/lib/api";
+import { configureGoalBrowserApi } from "@/lib/api-browser";
 import { feedIssueMessage, fixtureStatus, isFixtureUpcoming } from "@/lib/fixture-status";
+import { LatestResultsButton, SavedResultsDate, useLatestResultDate } from "./home-latest-results";
 import {
   groupHomeFixtures,
   homeDateLabel,
@@ -26,17 +27,20 @@ const filters: { value: HomeFixtureFilter; label: string }[] = [
   { value: "finished", label: "จบแล้ว" },
   { value: "upcoming", label: "โปรแกรมถัดไป" },
 ];
-type Selection = { date: string; filter: HomeFixtureFilter };
+type Selection = { date: string; filter: HomeFixtureFilter; saved?: boolean };
+export type FixtureBoardActions = { showLatest: () => void };
 
 export function HomeFixtureBoard({
   initial,
   initialError = false,
   initialFilter = "all",
+  ref,
   todayKey,
 }: {
   initial: FootballFixturePage;
   initialError?: boolean;
   initialFilter?: HomeFixtureFilter;
+  ref?: Ref<FixtureBoardActions>;
   todayKey: string;
 }) {
   const [today, setToday] = useState(todayKey);
@@ -45,6 +49,8 @@ export function HomeFixtureBoard({
   const [failure, setFailure] = useState<{ cursor?: string } | null>(initialError ? {} : null);
   const [loading, setLoading] = useState(false);
   const pending = useRef<AbortController | null>(null);
+  const board = useRef<HTMLElement | null>(null);
+  const { findLatest, finding, notice, resetLatest } = useLatestResultDate(pending);
   const pages = useRef(1);
 
   const load = useCallback(
@@ -63,9 +69,17 @@ export function HomeFixtureBoard({
         const rows: FootballFixturePage["data"] = [];
         let nextCursor: string | null = null;
         let feed: FootballFixturePage["feed"];
-        const query = homeFixtureQuery(target.date, target.filter);
+        const query = target.saved
+          ? {
+              ...getBangkokDayWindow(target.date),
+              order: "desc" as const,
+              status: "finished" as const,
+              limit: 50,
+            }
+          : homeFixtureQuery(target.date, target.filter);
         for (let index = 0; index < count; index += 1) {
-          const result = await goalApi().listFootballFixtures(
+          configureGoalBrowserApi({ optionalAuth: true });
+          const result = await listFootballFixtures(
             { ...query, cursor },
             { signal: controller.signal },
           );
@@ -86,9 +100,10 @@ export function HomeFixtureBoard({
             ).values(),
           ],
           nextCursor,
-          feed,
+          feed: target.saved && !feed?.issueCode ? previous.feed : feed,
         }));
         if (options.cursor) pages.current += 1;
+        if (options.background && (rows.length > 0 || !feed?.issueCode)) resetLatest();
         setFailure(null);
       } catch {
         if (!controller.signal.aborted) setFailure({ cursor: options.cursor });
@@ -99,19 +114,37 @@ export function HomeFixtureBoard({
         }
       }
     },
-    [],
+    [resetLatest],
   );
 
   const select = useCallback(
     (next: Selection) => {
+      resetLatest();
       setSelection(next);
-      setPage({ data: [], nextCursor: null });
+      setPage((current) => ({
+        data: [],
+        nextCursor: null,
+        feed: next.saved ? current.feed : null,
+      }));
       setFailure(null);
       pages.current = 1;
       void load(next, { reset: true });
     },
-    [load],
+    [load, resetLatest],
   );
+
+  function showLatest() {
+    if (finding) return;
+    setLoading(false);
+    void findLatest((date) => select({ date, filter: "finished", saved: true }));
+  }
+
+  useImperativeHandle(ref, () => ({
+    showLatest() {
+      board.current?.scrollIntoView?.({ block: "start" });
+      showLatest();
+    },
+  }));
 
   function selectDate(date: string) {
     const filter = selection.filter;
@@ -137,12 +170,13 @@ export function HomeFixtureBoard({
       const currentDay = getDateKey();
       if (currentDay !== today) {
         setToday(currentDay);
-        if (selection.date === today) {
+        if (!selection.saved && !finding && selection.date === today) {
           select({ ...selection, date: currentDay });
           return;
         }
       }
-      void load(selection, { background: true, cursor: failure?.cursor });
+      if (!selection.saved && !finding)
+        void load(selection, { background: true, cursor: failure?.cursor });
     };
     const timer = window.setInterval(refresh, 15_000);
     document.addEventListener("visibilitychange", refresh);
@@ -150,7 +184,7 @@ export function HomeFixtureBoard({
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", refresh);
     };
-  }, [failure?.cursor, load, select, selection, today]);
+  }, [failure?.cursor, finding, load, select, selection, today]);
 
   useEffect(
     () => () => {
@@ -161,11 +195,11 @@ export function HomeFixtureBoard({
   );
 
   const feedIssue = feedIssueMessage(page.feed?.issueCode);
-  const groups = groupHomeFixtures(page.data);
+  const groups = groupHomeFixtures(page.data, selection.saved ? "desc" : "asc");
   const tomorrow = shiftHomeDate(selection.date, 1);
 
   return (
-    <section aria-label="ผลบอลและโปรแกรมการแข่งขัน" className="space-y-5">
+    <section ref={board} aria-label="ผลบอลและโปรแกรมการแข่งขัน" className="scroll-mt-20 space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <p className="font-label text-xs font-bold tracking-[0.16em] text-primary uppercase">
@@ -241,6 +275,7 @@ export function HomeFixtureBoard({
           โปรแกรมถัดไปตามช่วงวันที่ที่ผู้ให้บริการเปิดให้เข้าถึง แยกตามวัน รายการ และรอบ
         </p>
       )}
+      {selection.saved && <SavedResultsDate date={selection.date} />}
       {page.feed && (
         <p className="text-xs leading-relaxed text-muted-foreground" role="status">
           API-Football ·{" "}
@@ -279,13 +314,23 @@ export function HomeFixtureBoard({
           </Button>
         </div>
       )}
-      <div aria-busy={loading} aria-live="polite" className="space-y-6">
-        {loading && page.data.length === 0 ? (
+      {notice && (
+        <p className="text-sm text-muted-foreground" role="status">
+          {notice}
+        </p>
+      )}
+      <div aria-busy={loading || finding} aria-live="polite" className="space-y-6">
+        {finding ? (
+          <p className="py-12 text-center text-muted-foreground" role="status">
+            กำลังค้นหาผลการแข่งขันล่าสุด…
+          </p>
+        ) : loading && page.data.length === 0 ? (
           <p className="py-12 text-center text-muted-foreground" role="status">
             กำลังโหลดการแข่งขัน…
           </p>
         ) : !failure && groups.length === 0 ? (
           <StatePanel
+            action={feedIssue ? <LatestResultsButton onClick={showLatest} /> : undefined}
             title={
               feedIssue
                 ? "ยังยืนยันข้อมูลการแข่งขันไม่ได้"
@@ -297,7 +342,7 @@ export function HomeFixtureBoard({
             }
             description={
               feedIssue
-                ? "ขณะนี้ไม่มีข้อมูลที่บันทึกไว้สำหรับช่วงนี้ ระบบจะลองเชื่อมต่อใหม่อัตโนมัติ"
+                ? "ขณะนี้ไม่มีข้อมูลที่บันทึกไว้สำหรับช่วงนี้"
                 : page.feed?.plan === "free"
                   ? "แพ็กเกจปัจจุบันดึงข้อมูลใหม่ได้เฉพาะเมื่อวาน วันนี้ และพรุ่งนี้ วันที่อื่นอาจยังไม่เคยถูกบันทึก"
                   : "อาจไม่มีคู่แข่งในช่วงที่เลือก หรือข้อมูลยังไม่ถูกซิงก์ ลองเลือกวันอื่นหรือเปลี่ยนตัวกรอง"

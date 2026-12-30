@@ -45,13 +45,13 @@ describe("FixturesScreen", () => {
     expect(screen.queryByText("ไม่มีการแข่งขันในช่วงนี้")).toBeNull();
     await fireEvent.press(screen.getByText("RESULTS"));
     await waitFor(() =>
-      expect(goalApi.listFootballFixtures).toHaveBeenLastCalledWith(
+      expect(jest.mocked(goalApi.listFootballFixtures).mock.lastCall?.[0]).toEqual(
         expect.objectContaining({ status: "finished", order: "desc" }),
       ),
     );
     await fireEvent.press(screen.getByText("UPCOMING"));
     await waitFor(() =>
-      expect(goalApi.listFootballFixtures).toHaveBeenLastCalledWith(
+      expect(jest.mocked(goalApi.listFootballFixtures).mock.lastCall?.[0]).toEqual(
         expect.objectContaining({ status: "upcoming", order: "asc" }),
       ),
     );

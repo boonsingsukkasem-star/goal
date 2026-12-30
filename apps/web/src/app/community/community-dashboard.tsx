@@ -7,6 +7,7 @@ import {
   listMyFavorites,
   listMyMatchFollows,
   listMyNotifications,
+  preferenceChanges,
   removeMyFavorite,
   unfollowMatch,
   updateNotificationPreferences,
@@ -15,6 +16,7 @@ import {
   type NotificationHistoryResponse,
   type NotificationPreferences,
   type PersonalizedFeedResponse,
+  type UpdateNotificationPreferencesDto,
 } from "@goal-app/api-client";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
@@ -84,7 +86,11 @@ function PersonalDashboard() {
     data: [],
     nextCursor: null,
   });
-  const [preferences, setPreferences] = useState<NotificationPreferences | null>(null);
+  const [savedPreferences, setSavedPreferences] = useState<NotificationPreferences | null>(null);
+  const [edits, setEdits] = useState<UpdateNotificationPreferencesDto>({});
+  const preferences = savedPreferences && { ...savedPreferences, ...edits };
+  const changes = savedPreferences ? preferenceChanges(savedPreferences, edits) : {};
+  const hasChanges = Object.keys(changes).length > 0;
   const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string[]>([]);
@@ -103,8 +109,10 @@ function PersonalDashboard() {
     if (favoriteResult.status === "fulfilled") setFavorites(favoriteResult.value.data);
     if (followResult.status === "fulfilled") setFollows(followResult.value.data);
     if (feedResult.status === "fulfilled") setFeed(feedResult.value.data);
-    if (preferenceResult.status === "fulfilled")
-      setPreferences((draft) => draft ?? preferenceResult.value);
+    if (preferenceResult.status === "fulfilled") {
+      setSavedPreferences(preferenceResult.value);
+      setEdits((current) => preferenceChanges(preferenceResult.value, current));
+    }
     if (historyResult.status === "fulfilled") setHistory(historyResult.value);
     const names = [
       "รายการโปรด",
@@ -155,16 +163,31 @@ function PersonalDashboard() {
     }, "บันทึกการแจ้งเตือนของแมตช์ไม่สำเร็จ");
   }
 
+  function editPreference<Key extends keyof NotificationPreferences>(
+    key: Key,
+    value: NotificationPreferences[Key],
+  ) {
+    setMessage(null);
+    setEdits((current) => {
+      const next = { ...current, [key]: value };
+      if ((key === "timezone" ? String(value).trim() : value) === savedPreferences?.[key]) {
+        delete next[key];
+      }
+      return next;
+    });
+  }
+
   async function savePreferences() {
-    if (!preferences) return;
+    if (!preferences || !hasChanges) return;
     try {
-      new Intl.DateTimeFormat("th-TH", { timeZone: preferences.timezone });
+      new Intl.DateTimeFormat("th-TH", { timeZone: preferences.timezone.trim() });
     } catch {
       setMessage({ text: "กรุณาระบุเขตเวลาให้ถูกต้อง เช่น Asia/Bangkok", error: true });
       return;
     }
     await run(async () => {
-      setPreferences(await updateNotificationPreferences(preferences));
+      setSavedPreferences(await updateNotificationPreferences(changes));
+      setEdits({});
       setMessage({ text: "บันทึกการแจ้งเตือนแล้ว" });
     }, "บันทึกการแจ้งเตือนไม่สำเร็จ");
   }
@@ -354,11 +377,7 @@ function PersonalDashboard() {
                     <Checkbox
                       checked={Boolean(preferences[key])}
                       id={`community-pref-${key}`}
-                      onCheckedChange={(checked) =>
-                        setPreferences((current) =>
-                          current ? { ...current, [key]: Boolean(checked) } : current,
-                        )
-                      }
+                      onCheckedChange={(checked) => editPreference(key, Boolean(checked))}
                     />
                     <FieldLabel
                       className="font-body text-sm normal-case tracking-normal"
@@ -381,9 +400,7 @@ function PersonalDashboard() {
                 <Switch
                   checked={preferences.quietHoursEnabled}
                   id="community-quiet-hours"
-                  onCheckedChange={(checked) =>
-                    setPreferences({ ...preferences, quietHoursEnabled: checked })
-                  }
+                  onCheckedChange={(checked) => editPreference("quietHoursEnabled", checked)}
                 />
               </Field>
               <div className="mt-3 flex gap-3">
@@ -391,9 +408,7 @@ function PersonalDashboard() {
                   <FieldLabel htmlFor="community-quiet-hours-start">เริ่ม</FieldLabel>
                   <Input
                     id="community-quiet-hours-start"
-                    onChange={(event) =>
-                      setPreferences({ ...preferences, quietHoursStart: event.target.value })
-                    }
+                    onChange={(event) => editPreference("quietHoursStart", event.target.value)}
                     type="time"
                     value={preferences.quietHoursStart}
                   />
@@ -402,9 +417,7 @@ function PersonalDashboard() {
                   <FieldLabel htmlFor="community-quiet-hours-end">สิ้นสุด</FieldLabel>
                   <Input
                     id="community-quiet-hours-end"
-                    onChange={(event) =>
-                      setPreferences({ ...preferences, quietHoursEnd: event.target.value })
-                    }
+                    onChange={(event) => editPreference("quietHoursEnd", event.target.value)}
                     type="time"
                     value={preferences.quietHoursEnd}
                   />
@@ -416,9 +429,7 @@ function PersonalDashboard() {
                   id="community-timezone"
                   value={preferences.timezone}
                   maxLength={64}
-                  onChange={(event) =>
-                    setPreferences({ ...preferences, timezone: event.target.value })
-                  }
+                  onChange={(event) => editPreference("timezone", event.target.value)}
                   placeholder="Asia/Bangkok"
                 />
               </Field>
@@ -426,7 +437,7 @@ function PersonalDashboard() {
                 <Switch
                   checked={preferences.allowLiveDuringQuietHours}
                   onCheckedChange={(checked) =>
-                    setPreferences({ ...preferences, allowLiveDuringQuietHours: checked })
+                    editPreference("allowLiveDuringQuietHours", checked)
                   }
                 />
                 อนุญาตการแจ้งเตือนสดทุกแมตช์ในเวลาเงียบ
@@ -436,6 +447,7 @@ function PersonalDashboard() {
               className="mt-5"
               disabled={
                 busy ||
+                !hasChanges ||
                 !preferences.quietHoursStart ||
                 !preferences.quietHoursEnd ||
                 !preferences.timezone.trim()

@@ -5,7 +5,7 @@ import {
   type FootballFixturePage,
   type FootballFixturePageDataItem,
 } from "@goal-app/api-client";
-import { getDateKey, getFixtureRange } from "@goal-app/config";
+import { getBangkokDayWindow, getDateKey, getFixtureRange } from "@goal-app/config";
 import {
   Calendar as CalendarDays,
   NavArrowDown,
@@ -21,9 +21,15 @@ import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { feedIssueMessage } from "@/lib/fixture-status";
 import { configureGoalBrowserApi } from "@/lib/api-browser";
+import { LatestResultsButton, SavedResultsDate, useLatestResultDate } from "../home-latest-results";
 
 type RangeMode = "results" | "today" | "upcoming";
-type FixtureView = { mode: RangeMode; day: string; range: { from: string; to: string } };
+type FixtureView = {
+  mode: RangeMode;
+  day: string;
+  range: { from: string; to: string };
+  saved?: boolean;
+};
 
 function fixtureView(mode: RangeMode, now = new Date()): FixtureView {
   const range = getFixtureRange(mode, now);
@@ -69,51 +75,58 @@ export function FixturesBrowser({
   const [error, setError] = useState(initialError);
   const [feedIssue, setFeedIssue] = useState(feedIssueMessage(initial.feed?.issueCode));
   const pending = useRef<AbortController | null>(null);
+  const { findLatest, finding, notice, resetLatest } = useLatestResultDate(pending);
 
-  const load = useCallback(async (target: FixtureView, nextCursor?: string) => {
-    pending.current?.abort();
-    const request = new AbortController();
-    pending.current = request;
-    setLoading(true);
-    setError(false);
-    if (!nextCursor) {
-      setView(target);
-      setFixtures([]);
-      setCursor(null);
-      setFeedIssue(null);
-    }
-    try {
-      configureGoalBrowserApi({ optionalAuth: true });
-      const result = await listFootballFixtures(
-        {
-          cursor: nextCursor,
-          ...target.range,
-          limit: 50,
-          order: target.mode === "results" ? "desc" : "asc",
-          status:
-            target.mode === "results"
-              ? "finished"
-              : target.mode === "upcoming"
-                ? "upcoming"
-                : undefined,
-        },
-        { signal: request.signal },
-      );
-      if (request.signal.aborted) return;
-      setFixtures((current) => (nextCursor ? [...current, ...result.data] : result.data));
-      setCursor(result.nextCursor);
-      setFeedIssue(feedIssueMessage(result.feed?.issueCode));
-    } catch {
-      if (!request.signal.aborted) setError(true);
-    } finally {
-      if (pending.current === request) {
-        pending.current = null;
-        setLoading(false);
+  const load = useCallback(
+    async (target: FixtureView, nextCursor?: string) => {
+      resetLatest();
+      pending.current?.abort();
+      const request = new AbortController();
+      pending.current = request;
+      setLoading(true);
+      setError(false);
+      if (!nextCursor) {
+        setView(target);
+        setFixtures([]);
+        setCursor(null);
+        if (!target.saved) setFeedIssue(null);
       }
-    }
-  }, []);
+      try {
+        configureGoalBrowserApi({ optionalAuth: true });
+        const result = await listFootballFixtures(
+          {
+            cursor: nextCursor,
+            ...target.range,
+            limit: 50,
+            order: target.mode === "results" ? "desc" : "asc",
+            status:
+              target.mode === "results"
+                ? "finished"
+                : target.mode === "upcoming"
+                  ? "upcoming"
+                  : undefined,
+          },
+          { signal: request.signal },
+        );
+        if (request.signal.aborted) return;
+        setFixtures((current) => (nextCursor ? [...current, ...result.data] : result.data));
+        setCursor(result.nextCursor);
+        if (!target.saved || result.feed?.issueCode)
+          setFeedIssue(feedIssueMessage(result.feed?.issueCode));
+      } catch {
+        if (!request.signal.aborted) setError(true);
+      } finally {
+        if (pending.current === request) {
+          pending.current = null;
+          setLoading(false);
+        }
+      }
+    },
+    [resetLatest],
+  );
 
   useEffect(() => {
+    if (view.saved || finding) return;
     const checkDay = () => {
       if (document.visibilityState !== "hidden" && getDateKey() !== view.day) {
         void load(fixtureView(view.mode));
@@ -125,7 +138,7 @@ export function FixturesBrowser({
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", checkDay);
     };
-  }, [load, view]);
+  }, [finding, load, view]);
 
   useEffect(
     () => () => {
@@ -151,12 +164,13 @@ export function FixturesBrowser({
             className="mt-6"
             itemClassName="min-w-0 px-2 sm:w-40 sm:px-4"
             items={rangeFilters}
-            onValueChange={(mode) => void load(fixtureView(mode))}
-            value={view.mode}
+            onValueChange={(mode) => mode && void load(fixtureView(mode))}
+            value={view.saved ? "" : view.mode}
           />
         </header>
 
-        <section aria-busy={loading} aria-live="polite" className="mt-7">
+        <section aria-busy={loading || finding} aria-live="polite" className="mt-7">
+          {view.saved && <SavedResultsDate date={view.day} />}
           {feedIssue && (
             <p role="status" className="mb-4 text-sm text-muted-foreground">
               {feedIssue} · แสดงเฉพาะข้อมูลที่บันทึกไว้
@@ -182,12 +196,33 @@ export function FixturesBrowser({
               </div>
             </Alert>
           )}
-          {loading && fixtures.length === 0 ? (
+          {notice && (
+            <p className="mb-3 text-sm text-muted-foreground" role="status">
+              {notice}
+            </p>
+          )}
+          {(loading || finding) && fixtures.length === 0 ? (
             <div className="flex min-h-56 items-center justify-center gap-3 border border-border bg-surface/90 font-label text-sm text-muted-foreground">
               <Spinner className="size-5 text-primary" /> กำลังโหลดการแข่งขัน…
             </div>
           ) : error && fixtures.length === 0 ? null : fixtures.length === 0 ? (
             <StatePanel
+              action={
+                feedIssue ? (
+                  <LatestResultsButton
+                    onClick={() =>
+                      void findLatest((day) => {
+                        void load({
+                          mode: "results",
+                          day,
+                          range: getBangkokDayWindow(day),
+                          saved: true,
+                        });
+                      })
+                    }
+                  />
+                ) : undefined
+              }
               className="min-h-56 border border-border bg-surface/90"
               description="ลองเลือกช่วงเวลาอื่นเพื่อดูผลการแข่งขันหรือโปรแกรมล่วงหน้า"
               icon={CalendarDays}
