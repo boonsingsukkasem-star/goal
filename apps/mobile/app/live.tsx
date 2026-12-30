@@ -1,11 +1,12 @@
 import type { FootballFixturePageDataItem } from "@goal-app/api-client";
 import { StatusBar } from "expo-status-bar";
-import { Link } from "expo-router";
+import { Link, useIsFocused } from "expo-router";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { goalApi } from "@/lib/api";
+import { feedWarning } from "@/lib/fixture-status";
 
 export default function LiveScreen() {
   const [fixtures, setFixtures] = useState<FootballFixturePageDataItem[]>([]);
@@ -13,26 +14,53 @@ export default function LiveScreen() {
   const [error, setError] = useState(false);
   const [retryKey, setRetryKey] = useState(0);
 
+  const focused = useIsFocused();
+  const [pages, setPages] = useState(1);
+  const [more, setMore] = useState(false);
+  const [warning, setWarning] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+
   useEffect(() => {
+    if (!focused) return;
     let active = true;
-    const refresh = () => {
-      void goalApi
-        .listFootballFixtures({ limit: 50, liveOnly: true, order: "asc" })
-        .then((page) => {
+    let timer: ReturnType<typeof setTimeout>;
+    const refresh = async () => {
+      setRefreshing(true);
+      let cursor: string | undefined;
+      const rows = new Map<number, FootballFixturePageDataItem>();
+      try {
+        for (let i = 0; i < pages; i++) {
+          const page = await goalApi.listFootballFixtures({
+            cursor,
+            limit: 50,
+            liveOnly: true,
+            order: "asc",
+          });
           if (!active) return;
-          setFixtures(page.data);
-          setError(false);
-        })
-        .catch(() => active && setError(true))
-        .finally(() => active && setLoading(false));
+          if (i === 0) setWarning(feedWarning(page.feed, true));
+          for (const fixture of page.data) rows.set(fixture.id, fixture);
+          cursor = page.nextCursor ?? undefined;
+          if (!cursor) break;
+        }
+        setFixtures([...rows.values()]);
+        setMore(Boolean(cursor));
+        setError(false);
+      } catch {
+        if (active) setError(true);
+      } finally {
+        if (active) {
+          setLoading(false);
+          setRefreshing(false);
+          timer = setTimeout(refresh, 10_000);
+        }
+      }
     };
-    refresh();
-    const interval = setInterval(refresh, 10_000);
+    void refresh();
     return () => {
       active = false;
-      clearInterval(interval);
+      clearTimeout(timer);
     };
-  }, [retryKey]);
+  }, [focused, pages, retryKey]);
 
   return (
     <SafeAreaView className="flex-1 bg-background">
@@ -50,6 +78,7 @@ export default function LiveScreen() {
         <Text className="mt-2 font-headline-thai text-5xl text-foreground">ฟุตบอลวันนี้</Text>
         <Text className="mt-2 font-body-thai text-[#D9CFAC]">ผลสด โปรแกรม และเหตุการณ์สำคัญ</Text>
 
+        {warning && <Text className="mt-5 font-body-thai text-primary">{warning}</Text>}
         {error && fixtures.length > 0 && (
           <View className="mt-6 flex-row items-center justify-between rounded-2xl border border-primary/40 bg-surface px-4 py-3">
             <Text className="flex-1 font-body-thai text-sm text-foreground">
@@ -82,7 +111,7 @@ export default function LiveScreen() {
               <Text className="font-label text-sm text-black">ลองใหม่</Text>
             </Pressable>
           </View>
-        ) : fixtures.length === 0 ? (
+        ) : fixtures.length === 0 && !warning ? (
           <View className="mt-8 rounded-[28px] border border-border bg-surface p-7">
             <Text className="text-center font-headline-thai text-2xl text-foreground">
               ยังไม่มีการแข่งขันสด
@@ -143,6 +172,17 @@ export default function LiveScreen() {
               );
             })}
           </View>
+        )}
+        {more && !error && (
+          <Pressable
+            className="mt-6 items-center rounded-full border border-primary p-3"
+            disabled={refreshing}
+            onPress={() => setPages((n) => n + 1)}
+          >
+            <Text className="font-body-thai text-primary">
+              {refreshing ? "กำลังโหลด…" : "ดูเพิ่มเติม"}
+            </Text>
+          </Pressable>
         )}
       </ScrollView>
     </SafeAreaView>

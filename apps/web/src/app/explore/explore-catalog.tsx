@@ -12,10 +12,7 @@ import {
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 
-import {
-  FootballEntityAvatar,
-  FootballEntityWatermark,
-} from "@/components/football/entity-avatar";
+import { FootballEntityAvatar, FootballEntityWatermark } from "@/components/football/entity-avatar";
 import { SearchField } from "@/components/shared/search-field";
 import { SectionHeading } from "@/components/shared/section-heading";
 import { StatePanel } from "@/components/shared/state-panel";
@@ -42,13 +39,7 @@ const sourceMeta = (
   </span>
 );
 
-function CatalogSectionAction({
-  label,
-  onViewAll,
-}: {
-  label: string;
-  onViewAll: () => void;
-}) {
+function CatalogSectionAction({ label, onViewAll }: { label: string; onViewAll: () => void }) {
   return (
     <div className="flex items-center gap-3">
       {sourceMeta}
@@ -218,13 +209,20 @@ export function ExploreCatalog({
   initial: CatalogItem[];
   initialError?: boolean;
 }) {
-  const [items, setItems] = useState(initial);
   const [query, setQuery] = useState("");
   const [types, setTypes] = useState(allTypes);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(initialError);
+  const [attempt, setAttempt] = useState(0);
+  const [result, setResult] = useState<{
+    key: string;
+    items: CatalogItem[];
+    error: boolean;
+  } | null>(null);
   const normalizedQuery = query.trim();
   const defaultView = normalizedQuery.length === 0 && types === allTypes;
+  const requestKey = JSON.stringify([types, normalizedQuery, attempt]);
+  const loading = !defaultView && normalizedQuery.length !== 1 && result?.key !== requestKey;
+  const error = defaultView ? initialError : result?.key === requestKey && result.error;
+  const items = result?.key === requestKey ? result.items : [];
 
   useEffect(() => {
     if (defaultView) return;
@@ -234,7 +232,6 @@ export function ExploreCatalog({
     const controller = new AbortController();
     let active = true;
     const timer = window.setTimeout(() => {
-      setLoading(true);
       configureGoalBrowserApi({ optionalAuth: true });
       void exploreFootballCatalog(
         { limit: 30, q: normalizedQuery || undefined, types },
@@ -242,16 +239,12 @@ export function ExploreCatalog({
       )
         .then((result) => {
           if (!active) return;
-          setItems(result.data);
-          setError(false);
+          setResult({ key: requestKey, items: result.data, error: false });
         })
         .catch((cause: unknown) => {
           if (active && !(cause instanceof DOMException && cause.name === "AbortError")) {
-            setError(true);
+            setResult({ key: requestKey, items: [], error: true });
           }
-        })
-        .finally(() => {
-          if (active) setLoading(false);
         });
     }, 300);
     return () => {
@@ -259,7 +252,7 @@ export function ExploreCatalog({
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [defaultView, initial, normalizedQuery, types]);
+  }, [defaultView, normalizedQuery, types, requestKey]);
 
   const leagues = useMemo(
     () => initial.filter((item): item is LeagueItem => item.entityType === "league").slice(0, 3),
@@ -334,8 +327,17 @@ export function ExploreCatalog({
               <Card className="border-dashed p-6 text-muted-foreground">
                 พิมพ์อย่างน้อย 2 ตัวอักษรเพื่อค้นหา
               </Card>
+            ) : loading ? (
+              <p role="status" className="py-6 text-sm text-muted-foreground">
+                กำลังค้นหา…
+              </p>
             ) : error ? (
               <StatePanel
+                action={
+                  <Button onClick={() => setAttempt((count) => count + 1)} variant="outline">
+                    ลองใหม่
+                  </Button>
+                }
                 className="border-destructive/60"
                 description="กรุณาเปลี่ยนคำค้นหาหรือลองใหม่อีกครั้ง"
                 icon={TriangleAlert}
@@ -355,9 +357,7 @@ export function ExploreCatalog({
           <>
             <section className="space-y-5">
               <SectionHeading
-                action={
-                  <CatalogSectionAction label="ลีก" onViewAll={() => setTypes("league")} />
-                }
+                action={<CatalogSectionAction label="ลีก" onViewAll={() => setTypes("league")} />}
               >
                 รายการลีก
               </SectionHeading>
@@ -374,9 +374,7 @@ export function ExploreCatalog({
 
             <section className="space-y-5">
               <SectionHeading
-                action={
-                  <CatalogSectionAction label="สโมสร" onViewAll={() => setTypes("team")} />
-                }
+                action={<CatalogSectionAction label="สโมสร" onViewAll={() => setTypes("team")} />}
               >
                 รายการสโมสร
               </SectionHeading>

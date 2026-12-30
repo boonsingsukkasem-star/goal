@@ -1,9 +1,10 @@
-type JoseModule = typeof import("jose");
+import type * as jose from "jose";
 
-const nativeImport = new Function(
-  "specifier",
-  "return import(specifier)",
-) as (specifier: string) => Promise<JoseModule>;
+type JoseModule = typeof jose;
+
+const nativeImport = new Function("specifier", "return import(specifier)") as (
+  specifier: string,
+) => Promise<JoseModule>;
 
 let josePromise: Promise<JoseModule> | undefined;
 

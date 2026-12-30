@@ -22,6 +22,7 @@ import {
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 
+import { pollAiResult } from "@/components/ai/poll-ai-result";
 import { FootballEntityAvatar } from "@/components/football/entity-avatar";
 import { SearchCombobox } from "@/components/shared/search-combobox";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -50,7 +51,7 @@ function itemMeta(item: ComparableItem) {
 }
 
 function configureClient() {
-  return configureGoalBrowserApi();
+  return configureGoalBrowserApi({ optionalAuth: true });
 }
 
 function isPlayerProfile(profile: EntityProfile): profile is FootballPlayerProfile {
@@ -76,75 +77,78 @@ export function AiComparePanel({
   const [signedIn, setSignedIn] = useState(false);
   const [comparisonId, setComparisonId] = useState<string | null>(null);
   const [comparison, setComparison] = useState<AiComparisonResponse | null>(null);
-  const [status, setStatus] = useState<AiComparisonResponse["status"] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [requesting, setRequesting] = useState(false);
-  const pollingDeadline = useRef<number | null>(null);
+  const selectionVersion = useRef(0);
+  const profiles = useRef<{ left?: AbortController; right?: AbortController }>({});
+  const emptyTeams = useMemo<ComparableItem[]>(() => [], []);
 
   useEffect(() => {
-    try {
-      const supabase = configureClient();
-      void supabase.auth.getSession().then(({ data }) => {
-        setSignedIn(Boolean(data.session));
-      });
-    } catch {
-      void Promise.resolve().then(() => {
-        setError("ยังไม่ได้ตั้งค่า API สำหรับเบราว์เซอร์");
-      });
-    }
+    const supabase = configureClient();
+    const current = profiles.current;
+    const listener = supabase?.auth.onAuthStateChange((_event, session) => {
+      setSignedIn(Boolean(session));
+      if (!session) {
+        selectionVersion.current += 1;
+        setComparison(null);
+        setComparisonId(null);
+        setRequesting(false);
+      }
+    });
+    return () => {
+      listener?.data.subscription.unsubscribe();
+      current.left?.abort();
+      current.right?.abort();
+    };
   }, []);
 
   useEffect(() => {
-    if (!comparisonId || (status !== "queued" && status !== "running")) {
-      pollingDeadline.current = null;
-      return;
-    }
-    pollingDeadline.current ??= Date.now() + 3 * 60_000;
-
-    const poll = () => {
-      if (pollingDeadline.current && Date.now() >= pollingDeadline.current) {
-        setError("การเปรียบเทียบใช้เวลานานกว่าปกติ กรุณาลองส่งคำขอใหม่");
-        return;
-      }
-      configureClient();
-      void getAiComparison(comparisonId)
-        .then((value) => {
-          setComparison(value);
-          setStatus(value.status);
-          if (value.status === "failed") {
-            setError("AI ไม่สามารถสร้างผลเปรียบเทียบจากข้อมูลชุดนี้ได้");
-          }
-        })
-        .catch(() => setError("อัปเดตผลเปรียบเทียบไม่ได้ชั่วคราว"));
-    };
-
-    const initialPoll = window.setTimeout(poll, 750);
-    const interval = window.setInterval(poll, 5_000);
-    return () => {
-      window.clearTimeout(initialPoll);
-      window.clearInterval(interval);
-    };
-  }, [comparisonId, status]);
+    if (!comparisonId) return;
+    const version = selectionVersion.current;
+    return pollAiResult(
+      (signal) => getAiComparison(comparisonId, { signal }),
+      (value) => {
+        if (version !== selectionVersion.current) return;
+        setComparisonId(null);
+        setComparison(value);
+        setError(
+          value.status === "failed" ? "AI ไม่สามารถสร้างผลเปรียบเทียบจากข้อมูลชุดนี้ได้" : null,
+        );
+      },
+      () => {
+        if (version !== selectionVersion.current) return;
+        setComparisonId(null);
+        setError("การเปรียบเทียบใช้เวลานานกว่าปกติ กรุณาลองอีกครั้ง");
+      },
+    );
+  }, [comparisonId]);
 
   const loadProfile = useCallback(async (side: "left" | "right", item: ComparableItem) => {
+    profiles.current[side]?.abort();
+    const controller = new AbortController();
+    profiles.current[side] = controller;
+    const { signal } = controller;
     try {
       configureClient();
       const profile =
         item.entityType === "player"
-          ? await getFootballPlayer(item.id)
-          : await getFootballTeam(item.id);
+          ? await getFootballPlayer(item.id, { signal })
+          : await getFootballTeam(item.id, { signal });
+      if (signal.aborted) return;
       if (side === "left") setLeftProfile(profile);
       else setRightProfile(profile);
     } catch {
+      if (signal.aborted) return;
       if (side === "left") setLeftProfile(null);
       else setRightProfile(null);
     }
   }, []);
 
-  const selectEntity = (side: "left" | "right", item: ComparableItem) => {
+  const selectEntity = (side: "left" | "right", item: ComparableItem | null) => {
     setComparison(null);
     setComparisonId(null);
-    setStatus(null);
+    selectionVersion.current += 1;
+    setRequesting(false);
     setError(null);
     if (side === "left") {
       setLeft(item);
@@ -153,10 +157,13 @@ export function AiComparePanel({
       setRight(item);
       setRightProfile(null);
     }
-    void loadProfile(side, item);
+    if (item) void loadProfile(side, item);
+    else profiles.current[side]?.abort();
   };
 
   const changeEntityType = (nextType: EntityType) => {
+    profiles.current.left?.abort();
+    profiles.current.right?.abort();
     setEntityType(nextType);
     setLeft(null);
     setRight(null);
@@ -164,12 +171,14 @@ export function AiComparePanel({
     setRightProfile(null);
     setComparison(null);
     setComparisonId(null);
-    setStatus(null);
+    selectionVersion.current += 1;
+    setRequesting(false);
     setError(null);
   };
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (requesting || comparisonId) return;
     setError(null);
     if (!left || !right) {
       setError(`กรุณาเลือก${entityType === "player" ? "นักเตะ" : "ทีม"}ทั้งสองฝั่ง`);
@@ -184,20 +193,20 @@ export function AiComparePanel({
       return;
     }
 
+    const version = selectionVersion.current;
     setRequesting(true);
     setComparison(null);
     try {
       configureClient();
-      pollingDeadline.current = Date.now() + 3 * 60_000;
       const queued = await requestAiComparison({
         entityType,
         language: "th",
         leftId: left.id,
         rightId: right.id,
       });
-      setComparisonId(queued.comparisonId);
-      setStatus(queued.status);
+      if (version === selectionVersion.current) setComparisonId(queued.comparisonId);
     } catch (requestError) {
+      if (version !== selectionVersion.current) return;
       setError(
         requestError instanceof ApiRequestError && requestError.status === 429
           ? "ใช้สิทธิ์ AI ครบสำหรับวันนี้แล้ว"
@@ -206,12 +215,12 @@ export function AiComparePanel({
             : "ส่งคำขอเปรียบเทียบไม่ได้ กรุณาตรวจสอบข้อมูลแล้วลองอีกครั้ง",
       );
     } finally {
-      setRequesting(false);
+      if (version === selectionVersion.current) setRequesting(false);
     }
   };
 
   const result = comparison?.result ?? null;
-  const isWorking = requesting || status === "queued" || status === "running";
+  const isWorking = requesting || comparisonId !== null;
 
   return (
     <main className="min-h-screen bg-[#0d0e12]">
@@ -263,7 +272,7 @@ export function AiComparePanel({
             entityType={entityType}
             excludedId={right?.id ?? null}
             initialHasMore={entityType === "player" && initialHasMore}
-            initialItems={entityType === "player" ? initialPlayers : []}
+            initialItems={entityType === "player" ? initialPlayers : emptyTeams}
             item={left}
             label="A"
             onSelect={(item) => selectEntity("left", item)}
@@ -281,7 +290,7 @@ export function AiComparePanel({
             entityType={entityType}
             excludedId={left?.id ?? null}
             initialHasMore={entityType === "player" && initialHasMore}
-            initialItems={entityType === "player" ? initialPlayers : []}
+            initialItems={entityType === "player" ? initialPlayers : emptyTeams}
             item={right}
             label="B"
             onSelect={(item) => selectEntity("right", item)}
@@ -392,7 +401,7 @@ function ComparisonSide({
   initialItems: ComparableItem[];
   item: ComparableItem | null;
   label: "A" | "B";
-  onSelect: (item: ComparableItem) => void;
+  onSelect: (item: ComparableItem | null) => void;
 }) {
   return (
     <div className="flex min-w-0 flex-col gap-4">
@@ -426,7 +435,7 @@ function EntitySearch({
   initialItems: ComparableItem[];
   item: ComparableItem | null;
   label: "A" | "B";
-  onSelect: (item: ComparableItem) => void;
+  onSelect: (item: ComparableItem | null) => void;
 }) {
   const [query, setQuery] = useState(item ? itemName(item) : "");
   const [items, setItems] = useState(initialItems);
@@ -441,7 +450,7 @@ function EntitySearch({
 
   useEffect(() => {
     const normalized = query.trim();
-    if (normalized.length === 1 || (!normalized && initialItems.length > 0)) return;
+    if (!open || normalized.length === 1 || (!normalized && initialItems.length > 0)) return;
     latestQueryRef.current = normalized;
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
@@ -453,6 +462,7 @@ function EntitySearch({
         { signal: controller.signal },
       )
         .then((result) => {
+          if (controller.signal.aborted) return;
           setItems(
             result.data.filter(
               (candidate): candidate is ComparableItem => candidate.entityType === entityType,
@@ -462,8 +472,8 @@ function EntitySearch({
           setPage(result.page);
           setError(false);
         })
-        .catch((cause: unknown) => {
-          if (!(cause instanceof DOMException && cause.name === "AbortError")) setError(true);
+        .catch(() => {
+          if (!controller.signal.aborted) setError(true);
         })
         .finally(() => {
           if (!controller.signal.aborted) setLoading(false);
@@ -473,7 +483,7 @@ function EntitySearch({
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [entityType, initialHasMore, initialItems, query]);
+  }, [entityType, initialItems, open, query]);
 
   const loadMore = useCallback(() => {
     const normalized = query.trim();
@@ -542,8 +552,12 @@ function EntitySearch({
         onChange={(event) => {
           const nextQuery = event.target.value;
           const normalized = nextQuery.trim();
+          if (item && nextQuery !== itemName(item)) onSelect(null);
           latestQueryRef.current = normalized;
           setQuery(nextQuery);
+          setLoading(false);
+          setItems([]);
+          setError(false);
           setOpen(true);
           setHasMore(false);
           if (!normalized && initialItems.length > 0) {
@@ -559,6 +573,7 @@ function EntitySearch({
           latestQueryRef.current = selectedName.trim();
           setQuery(selectedName);
           setOpen(false);
+          setLoading(false);
           onSelect(candidate);
         }}
         onLoadMore={loadMore}

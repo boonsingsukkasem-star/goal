@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 
 import { goalApi } from "@/lib/api";
+import { hasSupabasePublicEnvironment } from "@/lib/supabase/env";
+import { getAuthProviders } from "@/lib/supabase/providers";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 import { AccountDashboard } from "./account-dashboard";
@@ -16,25 +18,28 @@ export default async function AccountPage({
 }: {
   searchParams: Promise<{ error?: string; linked?: string; updated?: string }>;
 }) {
+  if (!hasSupabasePublicEnvironment()) redirect("/login");
   const params = await searchParams;
   const supabase = await createSupabaseServerClient();
   const { data: userData } = await supabase.auth.getUser();
   if (!userData.user) redirect("/login");
 
   const { data: sessionData } = await supabase.auth.getSession();
-  const apiProfile = sessionData.session
-    ? await goalApi()
-        .getMyProfile({
-          headers: { authorization: `Bearer ${sessionData.session.access_token}` },
-        })
-        .catch(() => null)
-    : null;
-
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("avatar_url,created_at,display_name,locale,timezone")
-    .eq("user_id", userData.user.id)
-    .single();
+  const [apiProfile, { data: profile }, authProviders] = await Promise.all([
+    sessionData.session
+      ? goalApi()
+          .getMyProfile({
+            headers: { authorization: `Bearer ${sessionData.session.access_token}` },
+          })
+          .catch(() => null)
+      : null,
+    supabase
+      .from("profiles")
+      .select("avatar_url,created_at,display_name,locale,timezone")
+      .eq("user_id", userData.user.id)
+      .single(),
+    getAuthProviders().catch(() => ({ providers: [] })),
+  ]);
   const providers = (userData.user.app_metadata.providers as string[] | undefined) ?? [];
   const metadata = userData.user.user_metadata as Record<string, unknown>;
   const metadataName = [metadata.display_name, metadata.full_name, metadata.name].find(
@@ -48,6 +53,9 @@ export default async function AccountPage({
 
   return (
     <AccountDashboard
+      key={userData.user.id}
+      enabledProviders={authProviders.providers}
+      profileAvailable={Boolean(apiProfile || profile)}
       feedback={{
         error: params.error,
         linked: Boolean(params.linked),

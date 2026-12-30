@@ -1,7 +1,7 @@
 import { describe, expect, it, jest } from "@jest/globals";
 import { render, waitFor } from "@testing-library/react-native";
 
-import ExploreScreen from "./explore";
+import ExploreScreen from "../app/explore";
 
 jest.mock("@/lib/api", () => ({
   goalApi: {

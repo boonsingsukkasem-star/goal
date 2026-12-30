@@ -8,6 +8,8 @@ import { ReadinessService } from "./readiness.service";
 function freshnessQuery(data: unknown, error: unknown = null) {
   const query = {
     eq: vi.fn(() => query),
+    gte: vi.fn(() => query),
+    lte: vi.fn(() => query),
     limit: vi.fn().mockResolvedValue({ data, error }),
     order: vi.fn(() => query),
     select: vi.fn(() => query),
@@ -40,5 +42,7 @@ describe("ReadinessService", () => {
     } as SupabaseAdminService;
 
     await expect(new ReadinessService(admin).assertReady()).resolves.toBeUndefined();
+    expect(fixtures.gte).toHaveBeenCalledWith("starts_at", expect.any(String));
+    expect(fixtures.lte).toHaveBeenCalledWith("starts_at", expect.any(String));
   });
 });

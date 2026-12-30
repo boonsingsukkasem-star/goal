@@ -1,4 +1,4 @@
-import { router } from "expo-router";
+import { router, useIsFocused } from "expo-router";
 import { useEffect, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 
@@ -13,12 +13,19 @@ export function FavoriteButton({
   entityType: "league" | "player" | "team";
 }) {
   const { loading, session } = useAuth();
+  const focused = useIsFocused();
+  const [fetching, setFetching] = useState(true);
+  const [retry, setRetry] = useState(0);
   const [active, setActive] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
+    if (!focused) return;
+    setActive(false);
+    setFailed(false);
     if (!session) return;
+    setFetching(true);
     let mounted = true;
     void goalApi
       .listMyFavorites()
@@ -30,15 +37,20 @@ export function FavoriteButton({
             ),
           );
       })
-      .catch(() => mounted && setFailed(true));
+      .catch(() => mounted && setFailed(true))
+      .finally(() => mounted && setFetching(false));
     return () => {
       mounted = false;
     };
-  }, [entityId, entityType, session]);
+  }, [entityId, entityType, session, focused, retry]);
 
   const toggle = async () => {
     if (!session) {
       router.push("/auth");
+      return;
+    }
+    if (failed) {
+      setRetry((n) => n + 1);
       return;
     }
     setBusy(true);
@@ -54,26 +66,35 @@ export function FavoriteButton({
     }
   };
 
+  const disabled = busy || loading || Boolean(session && fetching);
   return (
     <View className="items-start">
       <Pressable
         accessibilityRole="button"
-        accessibilityState={{ disabled: busy || loading, selected: active }}
+        accessibilityState={{ disabled, selected: active }}
         className={
           active
             ? "rounded-full bg-primary px-5 py-3"
             : "rounded-full border border-primary px-5 py-3"
         }
-        disabled={busy || loading}
+        disabled={disabled}
         onPress={() => void toggle()}
       >
         <Text className={active ? "font-label text-black" : "font-label text-primary"}>
-          {busy ? "กำลังบันทึก…" : active ? "★ อยู่ในรายการโปรด" : "☆ เพิ่มในรายการโปรด"}
+          {busy
+            ? "กำลังบันทึก…"
+            : disabled
+              ? "กำลังโหลด…"
+              : failed
+                ? "ลองใหม่"
+                : active
+                  ? "★ อยู่ในรายการโปรด"
+                  : "☆ เพิ่มในรายการโปรด"}
         </Text>
       </Pressable>
       {failed && (
         <Text className="mt-2 font-body-thai text-sm text-[#FF5D73]">
-          บันทึกไม่สำเร็จ กรุณาลองใหม่
+          ตรวจสอบรายการโปรดไม่สำเร็จ กรุณาลองใหม่
         </Text>
       )}
     </View>

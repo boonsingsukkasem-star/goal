@@ -1,15 +1,6 @@
+import type { FootballFixturePageDataItem as Fixture } from "@goal-app/api-client";
 import { FixtureScoreRow } from "@/components/football/fixture-score-row";
 import { StatePanel } from "@/components/shared/state-panel";
-
-type Fixture = {
-  awayScore: number | null;
-  homeScore: number | null;
-  id: number;
-  league: { name: string };
-  participants: Array<{ location: "away" | "home"; team: { name: string } }>;
-  startsAt: string;
-  state: { name: string | null };
-};
 
 export function FixtureList({ fixtures }: { fixtures: Fixture[] }) {
   if (fixtures.length === 0)

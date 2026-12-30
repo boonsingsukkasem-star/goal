@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 import { formatKickoff, matchRefreshInterval } from "./match-presentation";
-import { MatchWorkspace } from "./match-workspace";
+import { MatchHero, MatchWorkspace } from "./match-workspace";
 
 const fixture: FootballFixtureDetail = {
   id: 42,
@@ -39,6 +39,25 @@ function renderMatch(value: FootballFixtureDetail) {
 }
 
 describe("match presentation", () => {
+  it("uses the provider clock even when no goal has been scored and respects half time", () => {
+    const live = {
+      ...fixture,
+      isLive: true,
+      elapsed: 72,
+      state: { id: 22, code: "2H", name: "Second half" },
+    };
+    expect(renderToStaticMarkup(createElement(MatchHero, { fixture: live }))).toContain(
+      "72&#x27; LIVE",
+    );
+    expect(
+      renderToStaticMarkup(
+        createElement(MatchHero, {
+          fixture: { ...live, state: { id: 3, code: "HT", name: "Half time" } },
+        }),
+      ),
+    ).toContain("HT");
+  });
+
   it("opens a pre-match overview rather than empty AI or live-data panels", () => {
     const html = renderMatch(fixture);
     expect(html).toContain("ก่อนการแข่งขัน");

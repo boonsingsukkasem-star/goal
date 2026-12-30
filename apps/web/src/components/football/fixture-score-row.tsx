@@ -1,17 +1,8 @@
+import type { FootballFixturePageDataItem as ScoreRowFixture } from "@goal-app/api-client";
 import Link from "next/link";
 
+import { fixtureStatus, isFixtureUpcoming } from "@/lib/fixture-status";
 import { cn } from "@/lib/utils";
-
-type ScoreRowFixture = {
-  awayScore: number | null;
-  homeScore: number | null;
-  id: number;
-  isLive?: boolean;
-  league: { name: string };
-  participants: Array<{ location: string; team: { name: string } }>;
-  startsAt: string;
-  state: { name: null | string };
-};
 
 function fixtureTeams(fixture: ScoreRowFixture) {
   return {
@@ -21,13 +12,13 @@ function fixtureTeams(fixture: ScoreRowFixture) {
 }
 
 function fixtureTime(fixture: ScoreRowFixture, includeDate: boolean) {
-  if (fixture.isLive) return fixture.state.name || "LIVE";
-  return new Intl.DateTimeFormat(
-    "th-TH",
-    includeDate
-      ? { dateStyle: "medium", timeStyle: "short" }
-      : { hour: "2-digit", minute: "2-digit" },
-  ).format(new Date(fixture.startsAt));
+  const status = fixtureStatus(fixture);
+  if (!includeDate) return status;
+  const date = new Intl.DateTimeFormat("th-TH", {
+    dateStyle: "medium",
+    timeZone: "Asia/Bangkok",
+  }).format(new Date(fixture.startsAt));
+  return `${date} · ${status}`;
 }
 
 export function FixtureScoreRow({
@@ -40,6 +31,7 @@ export function FixtureScoreRow({
   variant?: "compact" | "detailed";
 }) {
   const { away, home } = fixtureTeams(fixture);
+  const upcoming = isFixtureUpcoming(fixture);
   const liveClassName = fixture.isLive ? "text-accent" : undefined;
 
   if (variant === "compact") {
@@ -60,7 +52,8 @@ export function FixtureScoreRow({
           </p>
         </div>
         <div className="self-center font-headline text-xl font-bold text-primary">
-          {fixture.homeScore ?? "–"} : {fixture.awayScore ?? "–"}
+          {upcoming ? "–" : (fixture.homeScore ?? "–")} :{" "}
+          {upcoming ? "–" : (fixture.awayScore ?? "–")}
         </div>
       </Link>
     );
@@ -85,8 +78,8 @@ export function FixtureScoreRow({
         <p>{away}</p>
       </div>
       <div className="space-y-2 text-right font-headline text-2xl font-bold">
-        <p>{fixture.homeScore ?? "–"}</p>
-        <p>{fixture.awayScore ?? "–"}</p>
+        <p>{upcoming ? "–" : (fixture.homeScore ?? "–")}</p>
+        <p>{upcoming ? "–" : (fixture.awayScore ?? "–")}</p>
       </div>
     </Link>
   );

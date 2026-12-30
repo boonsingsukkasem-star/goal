@@ -554,6 +554,7 @@ export const notificationCategorySchema = z.enum([
   "trending_news",
 ]);
 export const notificationHistoryItemSchema = z.object({
+  articleId: z.uuid().optional(),
   body: z.string(),
   category: notificationCategorySchema,
   createdAt: z.iso.datetime(),
@@ -622,6 +623,7 @@ export const newsArticleSchema = z.object({
 });
 export const newsArticlePageSchema = z.object({
   data: z.array(newsArticleSchema),
+  feedStatus: z.enum(["current", "stale", "unavailable"]).optional(),
   nextCursor: z.string().nullable(),
 });
 export const personalizedNewsReasonSchema = z.enum([

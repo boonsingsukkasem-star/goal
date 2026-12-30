@@ -10,7 +10,7 @@ const legalLinks = [
 
 export function SiteFooter() {
   return (
-    <footer className="goal-template-footer border-t border-border bg-[#0d0e12]">
+    <footer className="goal-template-footer border-t border-border bg-[#0d0e12] pb-[calc(4rem+env(safe-area-inset-bottom))] lg:pb-0">
       <div className="mx-auto flex w-full max-w-7xl flex-col gap-6 px-4 py-16 text-sm text-muted-foreground sm:flex-row sm:items-center sm:justify-between md:px-8">
         <GoalLogo className="w-20" />
         <nav

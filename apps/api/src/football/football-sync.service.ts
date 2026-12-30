@@ -139,6 +139,8 @@ export class FootballSyncService {
             new Date(today.getTime() + offset * 86400000).toISOString().slice(0, 10),
           )
         : this.datesBetween(job.startDate, job.endDate);
+      const midnight = Date.parse(today.toISOString().slice(0, 10));
+      dates.sort((a, b) => Math.abs(Date.parse(a) - midnight) - Math.abs(Date.parse(b) - midnight));
       for (const date of dates) {
         await this.queue.publish(
           "football-sync",
@@ -175,9 +177,13 @@ export class FootballSyncService {
       const age = data.detail_checked_at
         ? Date.now() - new Date(data.detail_checked_at).getTime()
         : Infinity;
-      const minimumAge = plan.free ? 3600_000 : data.is_live ? 60_000 : 15 * 60_000;
-      if (age < minimumAge) return;
       const start = new Date(data.starts_at).getTime();
+      const nearKickoff =
+        ["NS", "TBD"].includes(data.state_code) &&
+        start < Date.now() + 3600_000 &&
+        start > Date.now() - 6 * 3600_000;
+      const minimumAge = plan.free ? 3600_000 : data.is_live || nearKickoff ? 60_000 : 15 * 60_000;
+      if (age < minimumAge) return;
       // Final results can be corrected; old completed data needs no repeated paid request on navigation.
       if (data.detail_checked_at && !data.is_live && start < Date.now() - 48 * 3600_000) return;
       if (plan.free && Math.abs(start - Date.now()) > 48 * 3600_000) return;
@@ -217,15 +223,40 @@ export class FootballSyncService {
     kind: "league" | "fixture",
     fetchedAt = new Date().toISOString(),
   ) {
-    for (let offset = 0; offset < items.length; offset += 100) {
+    let conflicts = 0;
+    const write = async (payload: unknown[]): Promise<void> => {
       const { error } = await this.supabase.getClient().rpc("ingest_api_football_batch", {
-        payload: items.slice(offset, offset + 100),
+        payload,
         p_fetched_at: fetchedAt,
         p_kind: kind,
       });
-      if (error)
+      if (!error) return;
+      if (error.code !== "23505" || conflicts >= 5) {
         throw new ServiceUnavailableException(`Football batch ingestion failed (${error.code})`);
+      }
+      // A single conflicting participant must not roll back hundreds of unrelated games.
+      // Limit retries on systemic failures, and still send conflicts to the queue's retry policy.
+      if (payload.length === 1) {
+        conflicts++;
+        this.logger.warn({
+          operation: "football_batch_conflict",
+          kind,
+          code: error.code,
+          providerId: (payload[0] as ApiFootballFixture)?.fixture?.id,
+        });
+        return;
+      }
+      const middle = Math.floor(payload.length / 2);
+      await write(payload.slice(0, middle));
+      await write(payload.slice(middle));
+    };
+    for (let offset = 0; offset < items.length; offset += 100) {
+      await write(items.slice(offset, offset + 100));
     }
+    if (conflicts)
+      throw new ServiceUnavailableException(
+        `Football batch ingestion failed (23505, ${conflicts} conflicts)`,
+      );
   }
 
   async recordFeed(fields: Record<string, unknown> = {}) {
@@ -373,7 +404,7 @@ export class FootballSyncService {
     }
     const fetchedAt = new Date().toISOString();
     const live = await this.provider.getInplayLivescores();
-    for (const fixture of live) await this.ingestFixture(fixture, false, fetchedAt);
+    await this.ingestBatch(live, "fixture", fetchedAt);
     // Durable reconciliation: recover final whistles after restarts, and collect post-match corrections.
     // Prioritize active matches, then reconcile the least recently checked completed matches.
     const { data: due, error } = await client

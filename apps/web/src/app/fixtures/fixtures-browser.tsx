@@ -5,7 +5,7 @@ import {
   type FootballFixturePage,
   type FootballFixturePageDataItem,
 } from "@goal-app/api-client";
-import { getFixtureRange } from "@goal-app/config";
+import { getDateKey, getFixtureRange } from "@goal-app/config";
 import {
   Calendar as CalendarDays,
   NavArrowDown,
@@ -19,6 +19,7 @@ import { UnderlineTabs, type UnderlineTabItem } from "@/components/shared/underl
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
+import { feedIssueMessage } from "@/lib/fixture-status";
 import { configureGoalBrowserApi } from "@/lib/api-browser";
 
 type RangeMode = "results" | "today" | "upcoming";
@@ -32,8 +33,7 @@ const rangeFilters: readonly UnderlineTabItem<RangeMode>[] = [
 function groupFixtures(fixtures: FootballFixturePageDataItem[]) {
   return Object.entries(
     fixtures.reduce<Record<string, FootballFixturePageDataItem[]>>((groups, fixture) => {
-      const day = new Date(fixture.startsAt);
-      const key = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`;
+      const key = getDateKey(new Date(fixture.startsAt));
       groups[key] = [...(groups[key] ?? []), fixture];
       return groups;
     }, {}),
@@ -55,6 +55,7 @@ export function FixturesBrowser({
   const [mode, setMode] = useState<RangeMode>("today");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(initialError);
+  const [feedIssue, setFeedIssue] = useState(feedIssueMessage(initial.feed?.issueCode));
 
   const load = async (
     nextRange: { from: string; to: string },
@@ -64,6 +65,7 @@ export function FixturesBrowser({
     setLoading(true);
     setError(false);
     if (!nextCursor) {
+      setRange(nextRange);
       setFixtures([]);
       setCursor(null);
     }
@@ -75,10 +77,16 @@ export function FixturesBrowser({
         limit: 50,
         order: selectedMode === "results" ? "desc" : "asc",
         to: nextRange.to,
+        status:
+          selectedMode === "results"
+            ? "finished"
+            : selectedMode === "upcoming"
+              ? "upcoming"
+              : undefined,
       });
       setFixtures((current) => (nextCursor ? [...current, ...result.data] : result.data));
       setCursor(result.nextCursor);
-      setRange(nextRange);
+      setFeedIssue(feedIssueMessage(result.feed?.issueCode));
     } catch {
       setError(true);
     } finally {
@@ -113,6 +121,11 @@ export function FixturesBrowser({
         </header>
 
         <section aria-busy={loading} aria-live="polite" className="mt-7">
+          {feedIssue && (
+            <p role="status" className="mb-4 text-sm text-muted-foreground">
+              {feedIssue} · แสดงเฉพาะข้อมูลที่บันทึกไว้
+            </p>
+          )}
           {error && (
             <Alert className="mb-4 items-center" variant="destructive">
               <TriangleAlert className="size-5 text-primary" />
@@ -122,7 +135,8 @@ export function FixturesBrowser({
                 </AlertDescription>
                 <Button
                   className="text-current"
-                  onClick={() => void load(range)}
+                  disabled={loading}
+                  onClick={() => void load(range, cursor ?? undefined)}
                   size="sm"
                   type="button"
                   variant="ghost"
@@ -141,15 +155,16 @@ export function FixturesBrowser({
               className="min-h-56 border border-border bg-surface/90"
               description="ลองเลือกช่วงเวลาอื่นเพื่อดูผลการแข่งขันหรือโปรแกรมล่วงหน้า"
               icon={CalendarDays}
-              title="ไม่มีการแข่งขันในช่วงนี้"
+              title={feedIssue ? "ยังยืนยันข้อมูลการแข่งขันไม่ได้" : "ไม่มีการแข่งขันในช่วงนี้"}
             />
           ) : (
             <div className="space-y-8">
               {groupFixtures(fixtures).map(([date, rows]) => (
                 <section key={date}>
                   <h2 className="sticky top-16 z-20 border-l-4 border-primary bg-[#1a1b1f] px-4 py-2 font-label text-xs font-bold tracking-[0.08em] text-foreground shadow-md sm:text-sm">
-                    {new Date(`${date}T00:00:00`).toLocaleDateString("th-TH", {
+                    {new Date(`${date}T00:00:00+07:00`).toLocaleDateString("th-TH", {
                       dateStyle: "full",
+                      timeZone: "Asia/Bangkok",
                     })}
                   </h2>
                   <div className="divide-y divide-border border border-border bg-surface shadow-lg">

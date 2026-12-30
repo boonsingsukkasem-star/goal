@@ -1,12 +1,22 @@
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { Apple, ArrowLeft, Facebook, Google } from "iconoir-react-native";
 import { useState } from "react";
-import { ActivityIndicator, Alert, Platform, Pressable, Text, TextInput, View } from "react-native";
+import {
+  ActivityIndicator,
+  Platform,
+  Pressable,
+  ScrollView,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { continueWithApple } from "@/lib/auth/apple";
-import { continueWithOAuth } from "@/lib/auth/oauth";
+import { continueWithOAuth, redirectTo } from "@/lib/auth/oauth";
 import { getSupabaseClient } from "@/lib/auth/supabase";
+
+import { useAuthSettings } from "@/lib/auth/providers";
 
 const oauthProviders = [
   { icon: Google, label: "GOOGLE", provider: "google" },
@@ -14,6 +24,11 @@ const oauthProviders = [
 ] as const;
 
 export default function AuthScreen() {
+  const settings = useAuthSettings();
+  const enabled = oauthProviders.filter(({ provider }) => settings.external?.[provider]);
+  const { next } = useLocalSearchParams<{ next?: string }>();
+  const configured = Boolean(getSupabaseClient());
+  const [message, setMessage] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [displayName, setDisplayName] = useState("");
@@ -22,11 +37,16 @@ export default function AuthScreen() {
 
   async function run(action: () => Promise<boolean | void>) {
     setBusy(true);
+    setMessage("");
     try {
       const completed = await action();
-      if (completed !== false) router.replace("/account");
+      if (completed !== false) {
+        if (next === "community") router.replace("/community");
+        else if (next === "account" || !router.canGoBack()) router.replace("/account");
+        else router.back();
+      }
     } catch {
-      Alert.alert("เข้าสู่ระบบไม่สำเร็จ", "กรุณาตรวจสอบข้อมูลแล้วลองอีกครั้ง");
+      setMessage("ทำรายการไม่สำเร็จ กรุณาตรวจสอบข้อมูลแล้วลองอีกครั้ง");
     } finally {
       setBusy(false);
     }
@@ -37,110 +57,164 @@ export default function AuthScreen() {
     if (!supabase) throw new Error("Authentication is not configured");
     if (signUp) {
       const { data, error } = await supabase.auth.signUp({
-        email,
-        options: { data: { display_name: displayName } },
+        email: email.trim(),
+        options: { data: { display_name: displayName.trim() }, emailRedirectTo: redirectTo },
         password,
       });
       if (error) throw error;
       if (!data.session) {
-        Alert.alert("ยืนยันอีเมล", "กรุณาเปิดลิงก์ยืนยันที่ส่งไปทางอีเมล");
+        setMessage("กรุณาเปิดลิงก์ยืนยันที่ส่งไปทางอีเมลบนอุปกรณ์นี้");
         return false;
       }
     } else {
-      const { error } = await supabase.auth.signInWithPassword({ email, password });
+      const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
       if (error) throw error;
     }
     return true;
   }
 
   return (
-    <SafeAreaView className="flex-1 bg-background px-5 py-6">
-      <Pressable
-        accessibilityLabel="กลับ"
-        accessibilityRole="button"
-        className="flex-row items-center gap-2 self-start"
-        onPress={() => router.back()}
+    <SafeAreaView className="flex-1 bg-background">
+      <ScrollView
+        keyboardShouldPersistTaps="handled"
+        automaticallyAdjustKeyboardInsets
+        contentContainerClassName="px-5 py-6"
       >
-        <ArrowLeft color="#FFD700" height={18} width={18} />
-        <Text className="font-label text-lg text-primary">GOAL</Text>
-      </Pressable>
-      <View className="mt-8 rounded-[28px] border border-border bg-surface p-6">
-        <Text className="font-label text-sm tracking-[2px] text-accent">YOUR FOOTBALL</Text>
-        <Text className="mt-2 font-headline-thai text-5xl text-foreground">
-          {signUp ? "สร้างบัญชี" : "เข้าสู่ระบบ"}
-        </Text>
-        {signUp && (
-          <TextInput
-            autoCapitalize="words"
-            className="mt-6 rounded-xl border border-border bg-background px-4 py-4 font-body-thai text-foreground"
-            onChangeText={setDisplayName}
-            placeholder="ชื่อที่แสดง"
-            placeholderTextColor="#9A9381"
-            value={displayName}
-          />
-        )}
-        <TextInput
-          autoCapitalize="none"
-          autoComplete="email"
-          className="mt-4 rounded-xl border border-border bg-background px-4 py-4 font-body text-foreground"
-          keyboardType="email-address"
-          onChangeText={setEmail}
-          placeholder="Email"
-          placeholderTextColor="#9A9381"
-          value={email}
-        />
-        <TextInput
-          autoComplete={signUp ? "new-password" : "current-password"}
-          className="mt-4 rounded-xl border border-border bg-background px-4 py-4 font-body text-foreground"
-          onChangeText={setPassword}
-          placeholder="Password (8+ characters)"
-          placeholderTextColor="#9A9381"
-          secureTextEntry
-          value={password}
-        />
         <Pressable
-          className="mt-4 items-center rounded-xl bg-primary px-4 py-4"
-          disabled={busy || password.length < 8 || !email}
-          onPress={() => void run(passwordAuth)}
+          accessibilityLabel="กลับ"
+          accessibilityRole="button"
+          className="flex-row items-center gap-2 self-start"
+          onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))}
         >
-          <Text className="font-label text-base text-black">
-            {signUp ? "CREATE ACCOUNT" : "SIGN IN"}
-          </Text>
+          <ArrowLeft color="#FFD700" height={18} width={18} />
+          <Text className="font-label text-lg text-primary">GOAL</Text>
         </Pressable>
-        <View className="my-5 h-px bg-border" />
-        <View className="flex-row gap-3">
-          {oauthProviders.map(({ icon: ProviderIcon, label, provider }) => (
+        <View className="mt-8 rounded-[28px] border border-border bg-surface p-6">
+          <Text className="font-label text-sm tracking-[2px] text-accent">YOUR FOOTBALL</Text>
+          <Text className="mt-2 font-headline-thai text-5xl text-foreground">
+            {signUp ? "สร้างบัญชี" : "เข้าสู่ระบบ"}
+          </Text>
+          {!configured ? (
+            <Text className="mt-4 font-body-thai text-primary">ระบบบัญชียังไม่พร้อมให้บริการ</Text>
+          ) : (
+            settings.external?.email !== false && (
+              <>
+                {signUp && (
+                  <TextInput
+                    autoCapitalize="words"
+                    className="mt-6 rounded-xl border border-border bg-background px-4 py-4 font-body-thai text-foreground"
+                    onChangeText={setDisplayName}
+                    placeholder="ชื่อที่แสดง"
+                    placeholderTextColor="#9A9381"
+                    value={displayName}
+                  />
+                )}
+                <TextInput
+                  autoCapitalize="none"
+                  autoComplete="email"
+                  className="mt-4 rounded-xl border border-border bg-background px-4 py-4 font-body text-foreground"
+                  keyboardType="email-address"
+                  onChangeText={setEmail}
+                  placeholder="Email"
+                  placeholderTextColor="#9A9381"
+                  value={email}
+                />
+                <TextInput
+                  autoComplete={signUp ? "new-password" : "current-password"}
+                  className="mt-4 rounded-xl border border-border bg-background px-4 py-4 font-body text-foreground"
+                  onChangeText={setPassword}
+                  placeholder="Password (8+ characters)"
+                  placeholderTextColor="#9A9381"
+                  secureTextEntry
+                  value={password}
+                />
+                <Pressable
+                  className="mt-4 items-center rounded-xl bg-primary px-4 py-4"
+                  disabled={busy || !password || (signUp && password.length < 8) || !email.trim()}
+                  onPress={() => void run(passwordAuth)}
+                >
+                  <Text className="font-label text-base text-black">
+                    {signUp ? "CREATE ACCOUNT" : "SIGN IN"}
+                  </Text>
+                </Pressable>
+                {!signUp && (
+                  <Pressable
+                    className="mt-4 self-start"
+                    disabled={busy}
+                    onPress={() =>
+                      void run(async () => {
+                        if (!email.trim()) {
+                          setMessage("กรอกอีเมลเพื่อรับลิงก์ตั้งรหัสผ่านใหม่");
+                          return false;
+                        }
+                        const client = getSupabaseClient();
+                        if (!client) return false;
+                        const { error } = await client.auth.resetPasswordForEmail(email.trim(), {
+                          redirectTo,
+                        });
+                        if (error) throw error;
+                        setMessage(
+                          "หากมีบัญชีนี้ ให้เปิดลิงก์ในอีเมลบนอุปกรณ์นี้เพื่อตั้งรหัสผ่านใหม่",
+                        );
+                        return false;
+                      })
+                    }
+                  >
+                    <Text className="font-body-thai text-primary">ลืมรหัสผ่าน</Text>
+                  </Pressable>
+                )}
+              </>
+            )
+          )}
+          {message ? (
+            <Text accessibilityRole="alert" className="mt-4 font-body-thai text-primary">
+              {message}
+            </Text>
+          ) : null}
+          {enabled.length > 0 && <View className="my-5 h-px bg-border" />}
+          <View className="flex-row gap-3">
+            {enabled.map(({ icon: ProviderIcon, label, provider }) => (
+              <Pressable
+                accessibilityLabel={`Continue with ${label}`}
+                className="flex-1 flex-row items-center justify-center gap-2 rounded-xl border border-border bg-background px-3 py-4"
+                disabled={busy}
+                key={provider}
+                onPress={() => void run(() => continueWithOAuth(provider))}
+              >
+                <ProviderIcon color="#F7F7F7" height={18} width={18} />
+                <Text className="font-label text-foreground">{label}</Text>
+              </Pressable>
+            ))}
+          </View>
+          {Platform.OS === "ios" && settings.external?.apple && (
             <Pressable
-              accessibilityLabel={`Continue with ${label}`}
-              className="flex-1 flex-row items-center justify-center gap-2 rounded-xl border border-border bg-background px-3 py-4"
+              accessibilityLabel="Continue with Apple"
+              accessibilityRole="button"
+              className="mt-3 h-[52px] flex-row items-center justify-center gap-2 rounded-xl bg-white"
               disabled={busy}
-              key={provider}
-              onPress={() => void run(() => continueWithOAuth(provider))}
+              onPress={() => void run(continueWithApple)}
             >
-              <ProviderIcon color="#F7F7F7" height={18} width={18} />
-              <Text className="font-label text-foreground">{label}</Text>
+              <Apple color="#000000" fill="#000000" height={20} width={20} />
+              <Text className="font-label text-black">CONTINUE WITH APPLE</Text>
             </Pressable>
-          ))}
+          )}
+          {busy && <ActivityIndicator className="mt-4" color="#FFD700" />}
+          {configured && settings.external?.email !== false && !settings.disable_signup && (
+            <Pressable
+              disabled={busy}
+              className="mt-5 items-center"
+              onPress={() => {
+                setSignUp((value) => !value);
+                setMessage("");
+              }}
+            >
+              <Text className="font-body-thai text-accent">
+                {signUp ? "มีบัญชีแล้ว? เข้าสู่ระบบ" : "ยังไม่มีบัญชี? สร้างบัญชี"}
+              </Text>
+            </Pressable>
+          )}
         </View>
-        {Platform.OS === "ios" && (
-          <Pressable
-            accessibilityLabel="Continue with Apple"
-            accessibilityRole="button"
-            className="mt-3 h-[52px] flex-row items-center justify-center gap-2 rounded-xl bg-white"
-            disabled={busy}
-            onPress={() => void run(continueWithApple)}
-          >
-            <Apple color="#000000" fill="#000000" height={20} width={20} />
-            <Text className="font-label text-black">CONTINUE WITH APPLE</Text>
-          </Pressable>
-        )}
-        {busy && <ActivityIndicator className="mt-4" color="#FFD700" />}
-        <Pressable className="mt-5 items-center" onPress={() => setSignUp((value) => !value)}>
-          <Text className="font-body-thai text-accent">
-            {signUp ? "มีบัญชีแล้ว? เข้าสู่ระบบ" : "ยังไม่มีบัญชี? สร้างบัญชี"}
-          </Text>
-        </Pressable>
-      </View>
+      </ScrollView>
     </SafeAreaView>
   );
 }

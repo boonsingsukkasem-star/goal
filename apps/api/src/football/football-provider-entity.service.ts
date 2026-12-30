@@ -38,7 +38,16 @@ export class FootballProviderEntityService {
     kind: FootballCatalogEntityType,
     input: { page: number; perPage: number; query: string | null },
   ): Promise<FootballProviderEntityPage> {
-    if (input.query && input.query.length >= 3) return this.search(kind, input);
+    let searchFailed = false;
+    if (input.query && input.query.length >= 3) {
+      try {
+        return await this.search(kind, input);
+      } catch (error) {
+        // Never combine provider cursors with a differently ordered local page.
+        if (input.page !== 1 || error instanceof BadRequestException) throw error;
+        searchFailed = true;
+      }
+    }
     const client = this.supabase.getClient();
     const field = kind === "player" ? "display_name" : "name";
     let query = client
@@ -50,11 +59,12 @@ export class FootballProviderEntityService {
     if (input.query) query = query.ilike(field, `%${input.query.replace(/[\\%_]/g, "\\$&")}%`);
     const start = (input.page - 1) * input.perPage;
     const result = await query.range(start, start + input.perPage);
-    if (result.error) throw new ServiceUnavailableException("Football catalog is unavailable");
+    if (result.error || (searchFailed && !result.data?.length))
+      throw new ServiceUnavailableException("Football catalog is unavailable");
     return {
       data: (result.data ?? []).slice(0, input.perPage).map((row) => this.map(kind, row)),
-      hasMore: (result.data?.length ?? 0) > input.perPage,
-      message: null,
+      hasMore: !searchFailed && (result.data?.length ?? 0) > input.perPage,
+      message: searchFailed ? "แสดงผลจากข้อมูลที่บันทึกไว้" : null,
     };
   }
   private async search(

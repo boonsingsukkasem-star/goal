@@ -12,7 +12,7 @@ import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { isFixtureFinished, fixtureStatus } from "@/lib/fixture-status";
+import { isFixtureFinished, isFixtureUpcoming, fixtureStatus } from "@/lib/fixture-status";
 import type { MatchCardInsight } from "@/components/score/types";
 
 const FEATURED_IMAGE_URL = "/images/home-featured-football-4k.webp";
@@ -88,13 +88,14 @@ export function LiveMatchCard({
             <span className={insight ? "text-primary" : "text-muted-foreground"}>AI Momentum</span>
             <Zap className={insight ? "text-primary" : "text-muted-foreground"} />
           </div>
-          <div className="mt-2 flex h-1 bg-surface-elevated">
-            <div
-              className={insight ? "h-full bg-primary" : "h-full bg-muted-foreground"}
-              style={{ width: `${homeMomentum ?? 50}%` }}
-            />
-            <div className="h-full flex-1 border-l border-background bg-surface-elevated" />
-          </div>
+          {homeMomentum != null ? (
+            <div className="mt-2 flex h-1 bg-surface-elevated">
+              <div className="h-full bg-primary" style={{ width: `${homeMomentum}%` }} />
+              <div className="h-full flex-1 border-l border-background bg-surface-elevated" />
+            </div>
+          ) : (
+            <p className="mt-1 text-xs text-muted-foreground">ยังไม่มีข้อมูลโมเมนตัม</p>
+          )}
         </div>
       </Card>
     </Link>
@@ -155,30 +156,39 @@ export function LeagueFixtures({
 
 export function FeaturedNews({ article }: { article?: NewsArticlePageDataItem }) {
   return (
-    <Card className="group relative h-[25rem] overflow-hidden">
-      <div
-        aria-hidden="true"
-        className="absolute inset-0 bg-cover bg-center transition-transform duration-700 group-hover:scale-105"
-        style={{ backgroundImage: `url('${FEATURED_IMAGE_URL}')` }}
-      />
-      <div className="absolute inset-0 bg-gradient-to-t from-background via-background/80 to-transparent" />
-      <div className="relative flex h-full flex-col justify-end p-5 sm:p-6">
-        <Badge className="self-start">
-          {article?.isBreaking ? "Breaking" : "Breaking Analysis"}
-        </Badge>
-        <h2 className="mt-4 max-w-3xl font-headline text-[2rem] leading-9 tracking-[0.04em] uppercase md:text-[2.5rem] md:leading-11">
-          {article?.headline ?? "ทุกแมตช์มีเรื่องราวที่มากกว่าสกอร์"}
-        </h2>
-        <div className="mt-5 flex max-w-2xl gap-3 border border-white/10 bg-white/[0.045] p-4 backdrop-blur-xl">
-          <Sparkles className="mt-0.5 size-5 shrink-0 text-primary" />
-          <p className="text-sm leading-6 text-foreground-warm sm:text-base">
-            <strong className="text-foreground">AI Summary: </strong>
-            {article?.summary ??
-              "ติดตามแท็กติก โมเมนตัม และจุดเปลี่ยนของเกมจากข้อมูลการแข่งขันที่ตรวจสอบแล้ว"}
-          </p>
+    <Link href={article ? `/news?articleId=${encodeURIComponent(article.id)}` : "/news"}>
+      <Card className="group relative min-h-[25rem] overflow-hidden">
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 bg-cover bg-center transition-transform duration-700 group-hover:scale-105"
+          style={{ backgroundImage: `url('${FEATURED_IMAGE_URL}')` }}
+        />
+        <div className="absolute inset-0 bg-gradient-to-t from-background via-background/80 to-transparent" />
+        <div className="relative flex min-h-[25rem] flex-col justify-end p-5 sm:p-6">
+          <Badge className="self-start">{article?.isBreaking ? "Breaking" : "ข่าวฟุตบอล"}</Badge>
+          {article?.discoveredAt && (
+            <time className="mt-2 text-xs text-muted-foreground" dateTime={article.discoveredAt}>
+              {new Date(article.discoveredAt).toLocaleString("th-TH", {
+                dateStyle: "medium",
+                timeStyle: "short",
+                timeZone: "Asia/Bangkok",
+              })}
+            </time>
+          )}
+          <h2 className="mt-4 max-w-3xl font-headline text-[2rem] leading-9 tracking-[0.04em] uppercase md:text-[2.5rem] md:leading-11">
+            {article?.headline ?? "ทุกแมตช์มีเรื่องราวที่มากกว่าสกอร์"}
+          </h2>
+          <div className="mt-5 flex max-w-2xl gap-3 border border-white/10 bg-white/[0.045] p-4 backdrop-blur-xl">
+            <Sparkles className="mt-0.5 size-5 shrink-0 text-primary" />
+            <p className="text-sm leading-6 text-foreground-warm sm:text-base">
+              <strong className="text-foreground">AI Summary: </strong>
+              {article?.summary ??
+                "ติดตามแท็กติก โมเมนตัม และจุดเปลี่ยนของเกมจากข้อมูลการแข่งขันที่ตรวจสอบแล้ว"}
+            </p>
+          </div>
         </div>
-      </div>
-    </Card>
+      </Card>
+    </Link>
   );
 }
 
@@ -251,7 +261,9 @@ export function AiMatchSpotlight({
             </div>
             <div className="mt-5 grid grid-cols-3 divide-x divide-border border border-border text-center">
               <div className="p-3">
-                <p className="font-headline text-xl font-bold">{fixture.homeScore ?? "–"}</p>
+                <p className="font-headline text-xl font-bold">
+                  {isFixtureUpcoming(fixture) ? "–" : (fixture.homeScore ?? "–")}
+                </p>
                 <p className="font-label text-[0.6rem] text-muted-foreground uppercase">Home</p>
               </div>
               <div className="p-3">
@@ -261,7 +273,9 @@ export function AiMatchSpotlight({
                 <p className="font-label text-[0.6rem] text-muted-foreground uppercase">Status</p>
               </div>
               <div className="p-3">
-                <p className="font-headline text-xl font-bold">{fixture.awayScore ?? "–"}</p>
+                <p className="font-headline text-xl font-bold">
+                  {isFixtureUpcoming(fixture) ? "–" : (fixture.awayScore ?? "–")}
+                </p>
                 <p className="font-label text-[0.6rem] text-muted-foreground uppercase">Away</p>
               </div>
             </div>

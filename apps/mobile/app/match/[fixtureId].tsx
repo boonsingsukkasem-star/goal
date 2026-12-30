@@ -1,56 +1,63 @@
 import { ApiRequestError, type FootballFixtureDetail } from "@goal-app/api-client";
 import { StatusBar } from "expo-status-bar";
-import { Link, useLocalSearchParams } from "expo-router";
+import { Link, useLocalSearchParams, useIsFocused } from "expo-router";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { BackButton } from "@/components/back-button";
 import { goalApi } from "@/lib/api";
-import { AiMatchPanel } from "./ai-match-panel";
-import { MatchCommunityPanel } from "./match-community-panel";
-import { MatchData } from "./match-data";
-import { RelatedNews } from "./related-news";
+import { AiMatchPanel } from "@/components/match/ai-match-panel";
+import { MatchCommunityPanel } from "@/components/match/match-community-panel";
+import { MatchData } from "@/components/match/match-data";
+import { RelatedNews } from "@/components/match/related-news";
 
 export default function MatchScreen() {
   const { fixtureId } = useLocalSearchParams<{ fixtureId: string }>();
+  const focused = useIsFocused();
   const [fixture, setFixture] = useState<FootballFixtureDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<"not_found" | "unavailable" | null>(null);
   const [retryKey, setRetryKey] = useState(0);
 
   useEffect(() => {
+    if (!focused) return;
     const id = Number(fixtureId);
-    if (!Number.isInteger(id) || id <= 0) {
+    if (!Number.isSafeInteger(id) || id <= 0) {
+      setFixture(null);
       setError("not_found");
       setLoading(false);
       return;
     }
     let active = true;
-    const refresh = () => {
-      void goalApi
-        .getFootballFixture(id)
-        .then((value) => {
-          if (!active) return;
-          setFixture(value);
-          setError(null);
-        })
-        .catch((requestError: unknown) => {
-          if (!active) return;
-          setError(
-            requestError instanceof ApiRequestError && requestError.status === 404
-              ? "not_found"
-              : "unavailable",
-          );
-        })
-        .finally(() => active && setLoading(false));
+    let timer: ReturnType<typeof setTimeout>;
+    const refresh = async () => {
+      try {
+        const value = await goalApi.getFootballFixture(id);
+        if (!active) return;
+        setFixture(value);
+        setError(null);
+        if (value.isLive) timer = setTimeout(refresh, 10_000);
+        else if (["NS", "TBD"].includes(value.state.code ?? ""))
+          timer = setTimeout(refresh, 60_000);
+      } catch (reason) {
+        if (!active) return;
+        if (reason instanceof ApiRequestError && reason.status === 404) {
+          setError("not_found");
+          setFixture(null);
+        } else {
+          setError("unavailable");
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
     };
-    refresh();
-    const interval = setInterval(refresh, 10_000);
+    void refresh();
     return () => {
       active = false;
-      clearInterval(interval);
+      clearTimeout(timer);
     };
-  }, [fixtureId, retryKey]);
+  }, [fixtureId, focused, retryKey]);
 
   const home = fixture?.participants.find((item) => item.location === "home")?.team;
   const away = fixture?.participants.find((item) => item.location === "away")?.team;
@@ -59,9 +66,7 @@ export default function MatchScreen() {
     <SafeAreaView className="flex-1 bg-background">
       <StatusBar style="light" />
       <ScrollView contentContainerClassName="px-5 pb-10 pt-4">
-        <Link href="/live" className="font-label text-sm text-muted">
-          ← กลับไปหน้าผลสด
-        </Link>
+        <BackButton fallback="/fixtures" />
         {loading ? (
           <ActivityIndicator className="mt-20" color="#FFD700" />
         ) : error === "unavailable" && !fixture ? (
@@ -89,6 +94,11 @@ export default function MatchScreen() {
           </Text>
         ) : (
           <>
+            {error === "unavailable" && (
+              <Pressable className="mt-4" onPress={() => setRetryKey((n) => n + 1)}>
+                <Text className="font-body-thai text-primary">อัปเดตข้อมูลไม่ได้ · ลองใหม่</Text>
+              </Pressable>
+            )}
             <View className="mt-6 rounded-[28px] border border-border bg-surface p-6">
               <Link
                 className="text-center font-label text-xs tracking-[2px] text-muted"
@@ -133,6 +143,7 @@ export default function MatchScreen() {
             </View>
             <MatchData fixture={fixture} />
             <MatchCommunityPanel
+              key={fixture.id}
               fixtureId={fixture.id}
               teams={fixture.participants.map(({ team }) => ({ id: team.id, name: team.name }))}
             />

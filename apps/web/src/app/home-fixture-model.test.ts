@@ -43,6 +43,10 @@ describe("Home match calendar", () => {
     const query = liveHomeQuery(new Date("2026-09-17T17:05:00Z"));
     expect(Date.parse(query.from!)).toBeLessThan(Date.parse("2026-09-17T16:00:00Z"));
     expect(query.liveOnly).toBe(true);
+    expect(homeFixtureQuery("2026-09-18", "live", new Date("2026-09-17T17:05:00Z"))).toMatchObject({
+      ...query,
+      limit: 50,
+    });
   });
   it("handles month and year boundaries", () => {
     expect(shiftHomeDate("2026-12-31", 1)).toBe("2027-01-01");

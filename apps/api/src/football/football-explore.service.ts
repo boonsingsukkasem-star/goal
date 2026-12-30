@@ -36,14 +36,14 @@ export class FootballExploreService {
     }
 
     const types = requestedTypes as FootballCatalogEntityType[];
-    const pages = await Promise.all(
+    const pages = await Promise.allSettled(
       types.map((entityType) => this.entities.list(entityType, { page: 1, perPage: limit, query })),
     );
+    const groups = pages.flatMap((page) => (page.status === "fulfilled" ? [page.value.data] : []));
+    const failure = pages.find((page) => page.status === "rejected");
+    if (failure && !groups.some((group) => group.length)) throw failure.reason;
     const response = footballCatalogResponseSchema.parse({
-      data: this.roundRobin(
-        pages.map((page) => page.data),
-        limit,
-      ),
+      data: this.roundRobin(groups, limit),
       generatedAt: new Date().toISOString(),
       query,
     });

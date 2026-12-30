@@ -11,6 +11,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { configureGoalBrowserApi } from "@/lib/api-browser";
 
 export const NEWS_IMAGES = [
   "https://lh3.googleusercontent.com/aida-public/AB6AXuBHT1lW5scY9j-p0k7k3v4YNJ8iSMFqdQ8QwUnyDcDgvADPG55qEpVmnsUwtpc57NQ4SOULv8D-avLC_MV58g1GjL8f9BHK90SQ8TlTYkbzTW3GbvsBJl9ewUtUZ2mi1JMi_GaW2gfK2qdByuSiqzS4dPnc3bN8S5RLYa4paEj2eD8dfhzImMWwKOKvKuNCTdhQVLTpIZr6VPO_HNAoqv5avxg56mxSVBWyy_KShWA_Ks-mxhKlY4SBIA",
@@ -28,8 +29,13 @@ export const newsCategoryLabels: Record<NewsCategory, string> = {
   transfer: "Transfer",
 };
 
-export function recordNewsOpen(articleId: string, signedIn: boolean) {
-  if (signedIn) void recordNewsEngagement(articleId).catch(() => undefined);
+export function recordNewsOpen(articleId: string, signedIn?: boolean) {
+  if (signedIn === false) return;
+  const supabase = configureGoalBrowserApi({ optionalAuth: true });
+  void supabase?.auth
+    .getSession()
+    .then(({ data }) => (data.session ? recordNewsEngagement(articleId) : undefined))
+    .catch(() => undefined);
 }
 
 function formatNewsDate(value: string) {
@@ -43,11 +49,13 @@ function formatNewsDate(value: string) {
 
 export function NewsCard({
   article,
+  expanded = false,
   imageIndex = 1,
   reasons = [],
-  signedIn = false,
+  signedIn,
 }: {
   article: NewsArticle;
+  expanded?: boolean;
   imageIndex?: number;
   reasons?: string[];
   signedIn?: boolean;
@@ -90,12 +98,17 @@ export function NewsCard({
             {article.headline}
           </a>
         </h2>
-        <p className="line-clamp-3 text-sm leading-6 text-muted-foreground">{article.summary}</p>
+        <p className={`text-sm leading-6 text-muted-foreground ${expanded ? "" : "line-clamp-3"}`}>
+          {article.summary}
+        </p>
         {reasons.length > 0 ? (
           <p className="font-label text-[0.65rem] leading-5 text-primary">{reasons.join(" · ")}</p>
         ) : null}
 
-        <Collapsible className="group goal-news-ai-glow mt-auto border border-white/10 bg-background/80 p-3">
+        <Collapsible
+          defaultOpen={expanded}
+          className="group goal-news-ai-glow mt-auto border border-white/10 bg-background/80 p-3"
+        >
           <CollapsibleTrigger asChild>
             <Button
               className="h-auto w-full justify-between p-0 text-[0.65rem] tracking-[0.12em] hover:bg-transparent"
@@ -115,7 +128,7 @@ export function NewsCard({
             </ul>
             <div className="mt-4 border-t border-border pt-3">
               <p className="font-label text-[0.6rem] tracking-[0.12em] text-muted-foreground uppercase">
-                แหล่งข่าว
+                {article.language === "en" ? "Sources" : "แหล่งข่าว"}
               </p>
               <div className="mt-2 flex flex-wrap gap-2">
                 {article.sources.map((source) => (
@@ -133,7 +146,9 @@ export function NewsCard({
                 ))}
               </div>
               <p className="mt-3 text-xs leading-5 text-muted-foreground">
-                สรุปโดย AI จากแหล่งข่าวที่ระบุ โปรดตรวจสอบต้นฉบับก่อนตัดสินใจ
+                {article.language === "en"
+                  ? "AI-generated summary. Check the original sources for details."
+                  : "สรุปโดย AI จากแหล่งข่าวที่ระบุ โปรดตรวจสอบต้นฉบับก่อนตัดสินใจ"}
               </p>
             </div>
           </CollapsibleContent>

@@ -5,6 +5,8 @@ import { describe, expect, it } from "vitest";
 
 import { NewsCard } from "@/components/news/news-card";
 
+import { NewsFeed } from "./news-feed";
+
 const article: NewsArticle = {
   category: "general",
   confidence: 0.9,
@@ -36,5 +38,28 @@ describe("NewsCard", () => {
     expect(html).toContain("bbc.com");
     expect(html).toContain('href="https://bbc.com/sport/football/story"');
     expect(html).toContain('rel="noopener noreferrer"');
+  });
+});
+
+describe("NewsFeed", () => {
+  it("warns about delayed updates, dates the lead story and hides its breaking badge", () => {
+    const html = renderToStaticMarkup(
+      createElement(NewsFeed, {
+        feedStatus: "stale",
+        initialLatest: [{ ...article, isBreaking: true }],
+      }),
+    );
+    expect(html).toContain("ข่าวใหม่อัปเดตล่าช้า");
+    expect(html).toContain(article.discoveredAt);
+    expect(html).not.toContain("● Breaking");
+    expect(html).toContain("สรุปโดย AI");
+    expect(html).toContain("/news?language=en");
+  });
+
+  it("distinguishes an unavailable feed from an empty category", () => {
+    const html = renderToStaticMarkup(createElement(NewsFeed, { feedStatus: "unavailable" }));
+    expect(html).toContain("ระบบอัปเดตข่าวไม่พร้อมใช้งานชั่วคราว");
+    expect(html).toContain("ลองใหม่");
+    expect(html).not.toContain("ยังไม่มีข่าวในหมวดนี้");
   });
 });

@@ -5,6 +5,7 @@ import { aiAnalysisJobSchema } from "@goal-app/jobs";
 import { QueueClient } from "@vercel/queue";
 
 import { AiAnalysisService } from "../src/ai/ai-analysis.service";
+import { sanitizeAiJobError } from "../src/ai/ai-job-error";
 import { createApplication } from "../src/app-factory";
 
 let applicationPromise: Promise<INestApplication> | undefined;
@@ -31,8 +32,9 @@ export default queue.handleNodeCallback(
     try {
       await service.process(parsed.data, metadata);
     } catch (error) {
-      if (metadata.deliveryCount < 8) throw error;
-      await service.recordDeadLetter(payload, metadata, error);
+      const failure = sanitizeAiJobError(error);
+      if (failure.retryable && metadata.deliveryCount < 8) throw failure;
+      await service.recordDeadLetter(payload, metadata, failure);
     }
   },
   {

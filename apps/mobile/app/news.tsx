@@ -1,6 +1,6 @@
-import type { PersonalizedNewsResponse } from "@goal-app/api-client";
-import { Link } from "expo-router";
-import { useCallback, useEffect, useState } from "react";
+import type { ListFootballNewsCategory, ListFootballNewsParams } from "@goal-app/api-client";
+import { Link, useLocalSearchParams } from "expo-router";
+import { useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
@@ -12,63 +12,81 @@ import type { NewsArticle } from "@goal-app/contracts";
 
 type Mode = "latest" | "trending" | "personalized";
 
-export default function NewsScreen() {
-  const { session } = useAuth();
-  const [mode, setMode] = useState<Mode>("latest");
-  const [latest, setLatest] = useState<NewsArticle[]>([]);
-  const [trending, setTrending] = useState<NewsArticle[]>([]);
-  const [personalized, setPersonalized] = useState<PersonalizedNewsResponse["data"]>([]);
-  const [nextCursor, setNextCursor] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [error, setError] = useState(false);
+type NewsItem = { article: NewsArticle; reasons: string[] };
+const categories = [
+  ["all", "ทุกหมวด"],
+  ["breaking", "ข่าวด่วน"],
+  ["transfer", "ซื้อขาย"],
+  ["match", "ผลแข่ง"],
+  ["injury", "บาดเจ็บ"],
+  ["lineup", "รายชื่อ"],
+  ["interview", "สัมภาษณ์"],
+  ["general", "ทั่วไป"],
+] as const;
 
-  const load = useCallback(async () => {
+export default function NewsScreen() {
+  const { articleId } = useLocalSearchParams<{ articleId?: string }>();
+  return <NewsFeed key={articleId} initialArticleId={articleId} />;
+}
+
+function NewsFeed({ initialArticleId }: { initialArticleId?: string }) {
+  const { session, loading: authLoading } = useAuth();
+  const [mode, setMode] = useState<Mode>("latest");
+  const [articleId, setArticleId] = useState(initialArticleId);
+  const [language, setLanguage] = useState<"th" | "en">("th");
+  const [category, setCategory] = useState<ListFootballNewsCategory | "all">("all");
+  const [items, setItems] = useState<NewsItem[]>([]);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [cursor, setCursor] = useState<string>();
+  const [retry, setRetry] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [feedStatus, setFeedStatus] = useState<"current" | "stale" | "unavailable">();
+  const [error, setError] = useState(false);
+  const userId = mode === "personalized" ? session?.user.id : undefined;
+  const reset = () => {
+    setArticleId(undefined);
+    setFeedStatus(undefined);
+    setCursor(undefined);
+    setNextCursor(null);
+    setItems([]);
+    setLoading(true);
+    setRetry((key) => key + 1);
+  };
+
+  useEffect(() => {
+    let active = true;
     setLoading(true);
     setError(false);
-    try {
-      const [latestResult, trendingResult, personalizedResult] = await Promise.all([
-        goalApi.listFootballNews({ language: "th", limit: 20 }),
-        goalApi.listTrendingFootballNews({ language: "th", limit: 10 }),
-        session
-          ? goalApi.listMyFootballNews({ language: "th", limit: 20 })
-          : Promise.resolve({ data: [], generatedAt: new Date().toISOString() }),
-      ]);
-      setLatest(latestResult.data);
-      setNextCursor(latestResult.nextCursor ?? null);
-      setTrending(trendingResult.data);
-      setPersonalized(personalizedResult.data);
-    } catch {
-      setError(true);
-    } finally {
-      setLoading(false);
+    async function load() {
+      if (mode === "personalized") {
+        return userId ? (await goalApi.listMyFootballNews({ language, limit: 20 })).data : [];
+      }
+      const params: ListFootballNewsParams = articleId
+        ? { articleId, limit: 1 }
+        : {
+            cursor,
+            language,
+            limit: 20,
+            category: category === "all" ? undefined : category,
+          };
+      const page =
+        mode === "trending"
+          ? await goalApi.listTrendingFootballNews({ language, limit: 10 })
+          : await goalApi.listFootballNews(params);
+      if (active && !cursor) setFeedStatus(page.feedStatus);
+      if (active) setNextCursor(mode === "latest" && !articleId ? page.nextCursor : null);
+      return page.data.map((article) => ({ article, reasons: [] as string[] }));
     }
-  }, [session]);
-
-  useEffect(() => void load(), [load]);
-
-  const items =
-    mode === "latest"
-      ? latest.map((article) => ({ article, reasons: [] as string[] }))
-      : mode === "trending"
-        ? trending.map((article) => ({ article, reasons: ["กำลังเป็นที่สนใจ"] }))
-        : personalized;
-
-  const loadMore = async () => {
-    if (!nextCursor) return;
-    setLoadingMore(true);
-    try {
-      const page = await goalApi.listFootballNews({
-        cursor: nextCursor,
-        language: "th",
-        limit: 20,
-      });
-      setLatest((current) => [...current, ...page.data]);
-      setNextCursor(page.nextCursor ?? null);
-    } finally {
-      setLoadingMore(false);
-    }
-  };
+    void load()
+      .then((data) => {
+        if (active) setItems((previous) => (cursor ? [...previous, ...data] : data));
+      })
+      .catch(() => active && setError(true))
+      .finally(() => active && setLoading(false));
+    return () => {
+      active = false;
+    };
+  }, [articleId, category, cursor, language, mode, retry, userId]);
 
   return (
     <SafeAreaView className="flex-1 bg-background">
@@ -102,7 +120,10 @@ export default function NewsScreen() {
                   : "rounded-full border border-border bg-surface px-5 py-2"
               }
               key={value}
-              onPress={() => setMode(value)}
+              onPress={() => {
+                reset();
+                setMode(value);
+              }}
             >
               <Text className={mode === value ? "font-label text-black" : "font-label text-muted"}>
                 {label}
@@ -111,16 +132,77 @@ export default function NewsScreen() {
           ))}
         </View>
 
-        {loading ? (
+        {articleId ? (
+          <Pressable className="mt-4 self-start p-2" onPress={reset}>
+            <Text className="font-body-thai text-primary">← ดูข่าวทั้งหมด</Text>
+          </Pressable>
+        ) : (
+          <View className="mt-4 gap-3">
+            <View className="flex-row gap-2">
+              {(["th", "en"] as const).map((value) => (
+                <Pressable
+                  key={value}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: value === language }}
+                  className="rounded-xl border border-border px-4 py-2"
+                  onPress={() => {
+                    reset();
+                    setLanguage(value);
+                  }}
+                >
+                  <Text
+                    className={
+                      value === language ? "font-label text-primary" : "font-label text-muted"
+                    }
+                  >
+                    {value === "th" ? "ไทย" : "English"}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+            {mode === "latest" && (
+              <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                {categories.map(([value, label]) => (
+                  <Pressable
+                    key={value}
+                    className="mr-3 py-2"
+                    onPress={() => {
+                      reset();
+                      setCategory(value);
+                    }}
+                  >
+                    <Text
+                      className={
+                        category === value
+                          ? "font-body-thai text-primary"
+                          : "font-body-thai text-muted"
+                      }
+                    >
+                      {label}
+                    </Text>
+                  </Pressable>
+                ))}
+              </ScrollView>
+            )}
+          </View>
+        )}
+        {(feedStatus === "stale" || feedStatus === "unavailable") && (
+          <Text className="mt-4 font-body-thai text-primary">
+            {items.length
+              ? "ข่าวล่าสุดยังไม่อัปเดต กำลังแสดงข่าวที่บันทึกไว้"
+              : "ข่าวล่าสุดไม่พร้อมให้บริการชั่วคราว"}
+          </Text>
+        )}
+        {(loading && !cursor) || (mode === "personalized" && authLoading) ? (
           <ActivityIndicator className="mt-16" color="#FFD700" />
-        ) : error ? (
+        ) : error && !cursor ? (
           <View className="mt-8 rounded-[28px] border border-primary/30 bg-surface p-7">
             <Text className="text-center font-body-thai text-foreground">
               โหลดข่าวไม่ได้ชั่วคราว
             </Text>
             <Pressable
               className="mx-auto mt-4 rounded-full bg-primary px-5 py-3"
-              onPress={() => void load()}
+              onPress={() => setRetry((key) => key + 1)}
             >
               <Text className="font-label text-black">ลองใหม่</Text>
             </Pressable>
@@ -139,9 +221,13 @@ export default function NewsScreen() {
               </Pressable>
             </Link>
           </View>
+        ) : !items.length && (feedStatus === "unavailable" || feedStatus === "stale") ? (
+          <Pressable className="mt-3" onPress={reset}>
+            <Text className="font-body-thai text-primary">ลองใหม่</Text>
+          </Pressable>
         ) : items.length === 0 ? (
           <Text className="mt-10 rounded-[28px] border border-border bg-surface p-7 text-center font-body-thai text-muted">
-            ยังไม่มีข่าวในหมวดนี้
+            {articleId ? "ไม่พบข่าวนี้" : "ยังไม่มีข่าวในหมวดนี้"}
           </Text>
         ) : (
           <View className="mt-6 gap-4">
@@ -156,14 +242,17 @@ export default function NewsScreen() {
           </View>
         )}
 
-        {mode === "latest" && nextCursor && !loading && (
+        {mode === "latest" && nextCursor && (
           <Pressable
             className="mx-auto mt-7 rounded-full border border-primary px-6 py-3"
-            disabled={loadingMore}
-            onPress={() => void loadMore()}
+            disabled={loading}
+            onPress={() => {
+              setCursor(nextCursor);
+              setRetry((key) => key + 1);
+            }}
           >
             <Text className="font-label text-primary">
-              {loadingMore ? "กำลังโหลด…" : "โหลดเพิ่มเติม"}
+              {loading ? "กำลังโหลด…" : error ? "โหลดไม่สำเร็จ · ลองใหม่" : "โหลดเพิ่มเติม"}
             </Text>
           </Pressable>
         )}

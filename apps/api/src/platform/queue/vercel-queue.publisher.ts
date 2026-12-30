@@ -1,7 +1,8 @@
-import { Injectable } from "@nestjs/common";
+import { Injectable, type OnModuleDestroy } from "@nestjs/common";
 import { queueJobSchemas, type QueueJobData, type QueueName } from "@goal-app/jobs";
 import { send, type SendResult } from "@vercel/queue";
 import { z } from "zod";
+import { LocalWorkerQueue, type LocalWorkers } from "./local-worker-queue";
 
 const maximumRetentionSeconds = 7 * 24 * 60 * 60;
 
@@ -24,7 +25,19 @@ const publishOptionsSchema = z
 export type PublishOptions = z.input<typeof publishOptionsSchema>;
 
 @Injectable()
-export class VercelQueuePublisher {
+export class VercelQueuePublisher implements OnModuleDestroy {
+  private local?: LocalWorkerQueue;
+
+  configureLocalWorkers(nodeEnv: string, appEnv: string, resolve: () => LocalWorkers) {
+    if (!process.env.VERCEL && nodeEnv === "development" && appEnv === "nonprod") {
+      this.local ??= new LocalWorkerQueue(resolve());
+    }
+  }
+
+  async onModuleDestroy() {
+    await this.local?.close();
+  }
+
   async publish<Name extends QueueName>(
     topic: Name,
     payload: QueueJobData[Name],
@@ -33,6 +46,7 @@ export class VercelQueuePublisher {
     const parsedPayload = queueJobSchemas[topic].parse(payload) as QueueJobData[Name];
     const parsedOptions = publishOptionsSchema.parse(options);
 
+    if (this.local) return this.local.send(topic, parsedPayload, parsedOptions);
     return send(topic, parsedPayload, parsedOptions);
   }
 }

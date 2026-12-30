@@ -17,13 +17,7 @@ type PageTask = { date: string; page: number };
 // Requests use provider UTC dates; including yesterday covers the Bangkok boundary.
 export function localFixtureDates(now: Date, full: boolean): string[] {
   const offsets = full
-    ? [
-        0,
-        -1,
-        1,
-        ...Array.from({ length: 6 }, (_, index) => -index - 2),
-        ...Array.from({ length: 26 }, (_, index) => index + 2),
-      ]
+    ? [0, -1, 1, ...Array.from({ length: 30 }, (_, index) => [-(index + 2), index + 2]).flat()]
     : [0, -1, 1];
   return offsets.map((offset) => {
     const date = new Date(now);

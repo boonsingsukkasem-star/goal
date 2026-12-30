@@ -9,8 +9,10 @@ import {
   ServiceUnavailableException,
   UnauthorizedException,
 } from "@nestjs/common";
+import type { FootballFixturePage } from "@goal-app/contracts";
 import { ConfigService } from "@nestjs/config";
 
+import type { FixtureListQueryDto } from "./football.dto";
 import { ApiFootballService } from "./provider/api-football.service";
 import type { Environment } from "../config/environment";
 import { SupabaseAdminService } from "../auth/supabase-admin.service";
@@ -34,6 +36,80 @@ export class FootballCronService {
     @Optional() @Inject(ApiFootballService) private readonly provider?: ApiFootballService,
   ) {}
 
+  // Public reads can only request the same bounded jobs as the daily watchdog.
+  // Leave the DB lease in place until expiry, including on queue failures, so all
+  // visitors and serverless instances share one provider budget.
+  async refreshFeedIfDue(
+    query: FixtureListQueryDto,
+    feed: FootballFixturePage["feed"],
+  ): Promise<boolean> {
+    if (process.env.VERCEL_ENV !== "production" || query.cursor) return true;
+    const now = new Date();
+    const day = 86_400_000;
+    const age = (stamp?: string | null) => (stamp ? now.getTime() - Date.parse(stamp) : Infinity);
+    const blocked = feed?.issueCode === "plan" || feed?.issueCode === "quota";
+    const cadence =
+      blocked || feed?.plan === "free"
+        ? 3600
+        : Math.min(
+            300,
+            Math.max(
+              15,
+              this.config.get("FOOTBALL_LIVE_INTERVAL_SECONDS", { infer: true }) ??
+                feed?.refreshSeconds ??
+                60,
+            ),
+          );
+    const nearToday =
+      (!query.from || Date.parse(query.from) <= now.getTime() + 3600_000) &&
+      (!query.to || Date.parse(query.to) >= now.getTime() - day);
+    const jobs: Promise<unknown>[] = [];
+    if (nearToday && age(feed?.liveUpdatedAt) >= cadence * 1000) {
+      jobs.push(this.enqueueDue("live", cadence, () => this.publishLive(now, cadence)));
+    }
+    // Probe subscription recovery with one live job before fanning out calendar jobs.
+    if (!blocked && age(feed?.calendarUpdatedAt) >= day) {
+      jobs.push(this.enqueueDue("calendar", 3600, () => this.publishDailyWindow(now)));
+    }
+    const results = await Promise.allSettled(jobs);
+    for (const result of results) {
+      if (result.status === "rejected") {
+        this.logger.warn({
+          operation: "football_refresh_schedule",
+          error: result.reason instanceof Error ? result.reason.message : "Queue unavailable",
+        });
+        return false;
+      }
+    }
+    return true;
+  }
+
+  private async enqueueDue(key: "live" | "calendar", ttl: number, publish: () => Promise<unknown>) {
+    const { data: acquired, error } = await this.supabase.getClient().rpc("try_acquire_cron_lock", {
+      p_lock_key: `football:refresh:${key}`,
+      p_owner_token: randomUUID(),
+      p_ttl_seconds: ttl,
+    });
+    if (error) throw new ServiceUnavailableException("Football refresh lease unavailable");
+    if (acquired) await publish();
+  }
+
+  private async publishLive(now: Date, cadence: number) {
+    const bucket = Math.floor(now.getTime() / (cadence * 1000));
+    const result = await this.queue.publish(
+      "football-sync",
+      {
+        correlationId: randomUUID(),
+        mode: "scan",
+        requestedAt: now.toISOString(),
+        schemaVersion: 2,
+        type: "sync-live-updates",
+      },
+      { idempotencyKey: `football-sync:live:${cadence}:${bucket}`, retentionSeconds: 3600 },
+    );
+    return { enqueued: true, messageId: result.messageId };
+  }
+
   async enqueueLiveSync(
     authorization?: string,
   ): Promise<{ enqueued: boolean; messageId: string | null }> {
@@ -42,22 +118,11 @@ export class FootballCronService {
       "cron:football-live",
       55,
       { enqueued: false, messageId: null },
-      async () => {
-        const now = new Date();
-        const minute = now.toISOString().slice(0, 16);
-        const result = await this.queue.publish(
-          "football-sync",
-          {
-            correlationId: randomUUID(),
-            mode: "scan",
-            requestedAt: now.toISOString(),
-            schemaVersion: 2,
-            type: "sync-live-updates",
-          },
-          { idempotencyKey: `football-sync:live:${minute}`, retentionSeconds: 3600 },
-        );
-        return { enqueued: true, messageId: result.messageId };
-      },
+      () =>
+        this.publishLive(
+          new Date(),
+          this.config.get("FOOTBALL_LIVE_INTERVAL_SECONDS", { infer: true }) ?? 60,
+        ),
     );
   }
 
@@ -66,20 +131,22 @@ export class FootballCronService {
   ): Promise<{ enqueued: boolean; messageId: string | null }> {
     this.authorize(authorization);
     const now = new Date();
-    const start = new Date(now);
-    start.setUTCDate(start.getUTCDate() - 3);
-    const end = new Date(now);
-    end.setUTCDate(end.getUTCDate() + 27);
     return this.withLease<{ enqueued: boolean; messageId: string | null }>(
       "cron:football-fixtures",
       300,
       { enqueued: false, messageId: null },
-      () =>
-        this.publishFixtureWindow(
-          this.dateOnly(start),
-          this.dateOnly(end),
-          `football-sync:fixtures:${this.dateOnly(now)}`,
-        ),
+      () => this.publishDailyWindow(now),
+    );
+  }
+
+  private publishDailyWindow(now: Date) {
+    // Both 30-day calendar tabs use Bangkok dates while API-Football uses UTC.
+    const margin = 31 * 86_400_000;
+    return this.publishFixtureWindow(
+      this.dateOnly(new Date(now.getTime() - margin)),
+      this.dateOnly(new Date(now.getTime() + margin)),
+      `football-sync:fixtures:${this.dateOnly(now)}`,
+      63,
     );
   }
 
@@ -102,6 +169,7 @@ export class FootballCronService {
     startDate: string,
     endDate: string,
     idempotencyKey?: string,
+    maxDays = 31,
   ): Promise<{ enqueued: boolean; messageId: string | null }> {
     const datePattern = /^\d{4}-\d{2}-\d{2}$/;
     const start = new Date(`${startDate}T00:00:00.000Z`);
@@ -113,9 +181,13 @@ export class FootballCronService {
       Number.isNaN(start.getTime()) ||
       Number.isNaN(end.getTime()) ||
       days < 0 ||
-      days > 30
+      this.dateOnly(start) !== startDate ||
+      this.dateOnly(end) !== endDate ||
+      days >= maxDays
     ) {
-      throw new BadRequestException("Fixture window must be a valid range of at most 31 days");
+      throw new BadRequestException(
+        `Fixture window must be a valid range of at most ${maxDays} days`,
+      );
     }
     const now = new Date();
     const correlationId = randomUUID();

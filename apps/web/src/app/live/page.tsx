@@ -1,25 +1,32 @@
 import type { Metadata } from "next";
 import { connection } from "next/server";
 
-import { getHomeScoreData } from "../home-data";
-import { HomeScoreboard } from "../home-scoreboard";
+import { getDateKey } from "@goal-app/config";
+import { goalApi } from "@/lib/api";
+import { HomeFixtureBoard } from "../home-fixture-board";
+import { homeFixtureQuery } from "../home-fixture-model";
 
 export const metadata: Metadata = {
-  description: "ผลฟุตบอลสด โปรแกรมวันนี้ และบริบทการแข่งขันจาก AI แบบเรียลไทม์",
+  description: "ผลฟุตบอลสด โปรแกรมวันนี้ และผลการแข่งขันแยกตามลีก",
   title: "Live Scores",
 };
 
 export default async function LivePage() {
   await connection();
-  const data = await getHomeScoreData();
-
+  const now = new Date();
+  const todayKey = getDateKey(now);
+  const initial = await goalApi()
+    .listFootballFixtures(homeFixtureQuery(todayKey, "live", now))
+    .catch(() => null);
   return (
-    <HomeScoreboard
-      aiInsights={data.aiInsights}
-      initialError={data.fixturesError}
-      initialFixtures={data.fixtures}
-      news={data.news}
-      todayKey={data.todayKey}
-    />
+    <main className="mx-auto min-h-screen w-full max-w-5xl space-y-6 px-4 py-8 md:px-8 md:py-12">
+      <h1 className="font-headline text-4xl uppercase sm:text-6xl">ผลบอลสด</h1>
+      <HomeFixtureBoard
+        initial={initial ?? { data: [], nextCursor: null }}
+        initialError={!initial}
+        initialFilter="live"
+        todayKey={todayKey}
+      />
+    </main>
   );
 }

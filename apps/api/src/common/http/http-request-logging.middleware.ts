@@ -9,11 +9,12 @@ export class HttpRequestLoggingMiddleware implements NestMiddleware {
   use(request: Request, response: Response, next: NextFunction): void {
     const startedAt = performance.now();
     const requestWithContext = request as RequestWithContext;
+    const path = request.originalUrl?.split("?", 1)[0] || request.path;
 
     writeStructuredLog("info", "HTTP", {
       event: "request_started",
       method: request.method,
-      path: request.path,
+      path,
       requestId: requestWithContext.requestId,
     });
 
@@ -26,7 +27,7 @@ export class HttpRequestLoggingMiddleware implements NestMiddleware {
         durationMs: Math.round((performance.now() - startedAt) * 100) / 100,
         event: "request_completed",
         method: request.method,
-        path: request.path,
+        path,
         requestId: requestWithContext.requestId,
         route: request.route?.path,
         status,

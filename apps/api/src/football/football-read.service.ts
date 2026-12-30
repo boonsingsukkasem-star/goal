@@ -21,6 +21,11 @@ import { z } from "zod";
 import { SupabasePublicService } from "../auth/supabase-public.service";
 import { FootballProviderEntityService } from "./football-provider-entity.service";
 
+// If provider access stops, the persisted is_live flag can outlive the match.
+// Stale rows remain available as last-known scores, without a fabricated final result.
+const liveObservationTtlMs = 10 * 60_000;
+const liveKickoffTtlMs = 6 * 3600_000;
+
 const listQuerySchema = z.object({
   cursor: z.string().optional(),
   from: z.iso.datetime({ offset: true }).optional(),
@@ -77,7 +82,12 @@ export class FootballReadService {
       .order("id", { ascending: parsed.data.order === "asc" })
       .limit(parsed.data.limit + 1);
     if (parsed.data.leagueId) query = query.eq("league_id", parsed.data.leagueId);
-    if (parsed.data.liveOnly) query = query.eq("is_live", true);
+    if (parsed.data.liveOnly) {
+      query = query
+        .eq("is_live", true)
+        .gte("provider_last_processed_at", new Date(now - liveObservationTtlMs).toISOString())
+        .gte("starts_at", new Date(now - liveKickoffTtlMs).toISOString());
+    }
     if (parsed.data.status === "upcoming") query = query.in("state_code", ["NS", "TBD"]);
     if (parsed.data.status === "finished")
       query = query.in("state_code", ["FT", "AET", "PEN", "AWD", "WO"]);
@@ -319,6 +329,29 @@ export class FootballReadService {
     });
   }
 
+  private async profileFixtures(scope: { leagueId: number } | { teamId: number }) {
+    const now = Date.now();
+    const month = 30 * 86_400_000;
+    const [past, next] = await Promise.all([
+      this.listFixtures({
+        ...scope,
+        from: new Date(now - month).toISOString(),
+        to: new Date(now - 1).toISOString(),
+        order: "desc",
+        limit: 20,
+      }),
+      this.listFixtures({
+        ...scope,
+        from: new Date(now).toISOString(),
+        to: new Date(now + month).toISOString(),
+        order: "asc",
+        limit: 20,
+      }),
+    ]);
+    const recent = past.data.slice(0, Math.max(10, 20 - next.data.length)).reverse();
+    return [...recent, ...next.data.slice(0, 20 - recent.length)];
+  }
+
   async getLeague(leagueId: number) {
     const client = this.supabase.getClient();
     const [league, seasonResult] = await Promise.all([
@@ -327,27 +360,22 @@ export class FootballReadService {
         .from("football_seasons")
         .select("*")
         .eq("league_id", leagueId)
+        .not("year", "is", null)
         .order("is_current", { ascending: false })
-        .order("starts_on", { ascending: false, nullsFirst: false })
+        .order("year", { ascending: false })
         .limit(1)
         .maybeSingle(),
     ]);
     if (seasonResult.error) this.unavailable(seasonResult.error);
     if (league.entityType !== "league") throw new NotFoundException("League not found");
 
-    const now = Date.now();
-    const fixturesPromise = this.listFixtures({
-      from: new Date(now - 7 * 24 * 60 * 60 * 1000).toISOString(),
-      leagueId,
-      limit: 20,
-      to: new Date(now + 30 * 24 * 60 * 60 * 1000).toISOString(),
-    });
+    const fixturesPromise = this.profileFixtures({ leagueId });
     const standingsPromise = seasonResult.data
       ? this.getStandings(leagueId, Number(seasonResult.data.id))
       : Promise.resolve({ data: [], leagueId, seasonId: 0 });
     const [fixtures, standings] = await Promise.all([fixturesPromise, standingsPromise]);
     return footballLeagueProfileSchema.parse({
-      fixtures: fixtures.data,
+      fixtures,
       league: {
         id: league.id,
         imageUrl: league.imageUrl,
@@ -372,15 +400,9 @@ export class FootballReadService {
   async getTeam(teamId: number) {
     const team = await this.entities.get("team", teamId);
     if (team.entityType !== "team") throw new NotFoundException("Team not found");
-    const now = Date.now();
-    const page = await this.listFixtures({
-      from: new Date(now - 30 * 24 * 60 * 60 * 1000).toISOString(),
-      limit: 20,
-      teamId,
-      to: new Date(now + 30 * 24 * 60 * 60 * 1000).toISOString(),
-    });
+    const fixtures = await this.profileFixtures({ teamId });
     return footballTeamProfileSchema.parse({
-      fixtures: page.data,
+      fixtures,
       team: {
         founded: team.founded,
         id: team.id,
@@ -436,11 +458,17 @@ export class FootballReadService {
   private mapSummary(row: DataRow, participants: Map<number, DataRow[]>): FootballFixtureSummary {
     const id = Number(row.id);
     const league = row.league as DataRow;
+    const now = Date.now();
+    const live =
+      Boolean(row.is_live) &&
+      Date.parse(String(row.provider_last_processed_at)) >= now - liveObservationTtlMs &&
+      Date.parse(String(row.starts_at)) >= now - liveKickoffTtlMs;
+    const staleLive = Boolean(row.is_live) && !live;
     return {
       awayScore: row.away_score as number | null,
       homeScore: row.home_score as number | null,
       id,
-      isLive: Boolean(row.is_live),
+      isLive: live,
       league: {
         id: Number(league.id),
         imageUrl: league.image_url as string | null,
@@ -464,9 +492,9 @@ export class FootballReadService {
         : null,
       startsAt: new Date(String(row.starts_at)).toISOString(),
       state: {
-        code: row.state_code as string | null,
+        code: staleLive ? null : (row.state_code as string | null),
         id: Number(row.state_id),
-        name: row.state_name as string | null,
+        name: staleLive ? "รออัปเดตผล" : (row.state_name as string | null),
       },
     };
   }

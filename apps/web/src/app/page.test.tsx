@@ -3,6 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
+import { FixtureCalendarRow } from "@/components/football/fixture-calendar-row";
 import { HomeScoreboard } from "./home-scoreboard";
 
 const fixture: FootballFixturePageDataItem = {
@@ -30,6 +31,57 @@ const fixture: FootballFixturePageDataItem = {
 };
 
 describe("HomeScoreboard", () => {
+  it("distinguishes blocked upstream access from an empty schedule and links the featured article", () => {
+    const html = renderToStaticMarkup(
+      createElement(HomeScoreboard, {
+        initialFixtures: [],
+        todayKey: "2026-08-20",
+        initialFeed: {
+          plan: "paid",
+          refreshSeconds: 60,
+          calendarFrom: null,
+          calendarTo: null,
+          calendarUpdatedAt: null,
+          liveUpdatedAt: null,
+          issueCode: "plan",
+        },
+        news: [
+          {
+            id: "article-01",
+            headline: "Headline",
+            summary: "Story",
+            discoveredAt: "2026-08-20T12:00:00Z",
+          } as never,
+        ],
+      }),
+    );
+    expect(html).toContain("API-Football ปฏิเสธการเข้าถึง");
+    expect(html).not.toContain("ยังไม่มีการแข่งขันสด");
+    expect(html).toContain("/news?articleId=article-01");
+  });
+
+  it("uses the provider status on calendar rows and hides placeholder scores", () => {
+    const html = renderToStaticMarkup(
+      createElement(FixtureCalendarRow, {
+        fixture: {
+          ...fixture,
+          isLive: false,
+          state: { id: 1, code: "NS", name: "Not started" },
+          homeScore: 0,
+          awayScore: 0,
+        },
+      }),
+    );
+    expect(html).toContain("19:00");
+    expect(html).not.toContain("<span>0</span>");
+    const finished = renderToStaticMarkup(
+      createElement(FixtureCalendarRow, {
+        fixture: { ...fixture, isLive: false, state: { id: 5, code: "FT", name: "Full Time" } },
+      }),
+    );
+    expect(finished).toContain("FT");
+  });
+
   it("prioritizes live scores and keeps AI as supporting context", () => {
     const html = renderToStaticMarkup(
       createElement(HomeScoreboard, {

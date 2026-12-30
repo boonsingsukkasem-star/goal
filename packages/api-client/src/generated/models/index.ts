@@ -166,6 +166,7 @@ export * from "./newsArticlePageDataItemEntitiesItem";
 export * from "./newsArticlePageDataItemEntitiesItemEntityType";
 export * from "./newsArticlePageDataItemLanguage";
 export * from "./newsArticlePageDataItemSourcesItem";
+export * from "./newsArticlePageFeedStatus";
 export * from "./newsEngagementResponse";
 export * from "./newsFeedQueryDto";
 export * from "./newsFeedQueryDtoCategory";

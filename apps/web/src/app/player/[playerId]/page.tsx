@@ -28,7 +28,7 @@ export default async function PlayerPage({ params }: { params: Promise<{ playerI
         action={<FavoriteButton entityId={profile.player.id} entityType="player" />}
         description={
           profile.player.dateOfBirth
-            ? `เกิด ${new Date(profile.player.dateOfBirth).toLocaleDateString("th-TH", { dateStyle: "long" })}`
+            ? `เกิด ${new Date(profile.player.dateOfBirth).toLocaleDateString("th-TH", { dateStyle: "long", timeZone: "Asia/Bangkok" })}`
             : "Football player"
         }
         eyebrow="Player profile"
@@ -54,6 +54,7 @@ export default async function PlayerPage({ params }: { params: Promise<{ playerI
                 <p className="mt-1 font-label text-xs text-muted-foreground">
                   {new Date(fixture.startsAt).toLocaleString("th-TH", {
                     dateStyle: "medium",
+                    timeZone: "Asia/Bangkok",
                     timeStyle: "short",
                   })}
                   {fixture.jerseyNumber ? ` · หมายเลข ${fixture.jerseyNumber}` : ""}

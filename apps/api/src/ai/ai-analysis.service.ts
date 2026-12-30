@@ -28,6 +28,7 @@ import type { Environment } from "../config/environment";
 import { FootballReadService } from "../football/football-read.service";
 import { AiOutboxService } from "../platform/queue/ai-outbox.service";
 import { NotificationsService } from "../notifications/notifications.service";
+import { sanitizeAiJobError } from "./ai-job-error";
 import { OpenAiFootballService } from "./openai-football.service";
 
 export const AI_MATCH_PROMPT_VERSION = "match-companion-v1";
@@ -175,13 +176,14 @@ export class AiAnalysisService {
           }),
         );
     } catch (error) {
+      const failure = sanitizeAiJobError(error);
       await client
         .from("ai_match_analyses")
-        .update({ error_code: "GENERATION_FAILED", status: "failed" })
+        .update({ error_code: failure.message, status: "failed" })
         .eq("id", job.analysisId)
         .eq("generation_id", job.generationId)
         .eq("source_updated_at", job.sourceUpdatedAt);
-      throw error;
+      throw failure;
     }
   }
 
@@ -295,13 +297,14 @@ export class AiAnalysisService {
         .eq("source_fingerprint", job.sourceFingerprint);
       if (error) throw new ServiceUnavailableException("Unable to save AI comparison");
     } catch (error) {
+      const failure = sanitizeAiJobError(error);
       await client
         .from("ai_comparisons")
-        .update({ error_code: "GENERATION_FAILED", status: "failed" })
+        .update({ error_code: failure.message, status: "failed" })
         .eq("id", job.comparisonId)
         .eq("generation_id", job.generationId)
         .eq("source_fingerprint", job.sourceFingerprint);
-      throw error;
+      throw failure;
     }
   }
 
@@ -316,7 +319,7 @@ export class AiAnalysisService {
         ? `ai-analysis:${parsed.data.analysisId}:${parsed.data.generationId}`
         : `ai-comparison:${parsed.data.comparisonId}:${parsed.data.generationId}`
       : `invalid:${metadata.messageId}`;
-    const message = error instanceof Error ? error.message : "Unknown AI analysis error";
+    const message = parsed.success ? sanitizeAiJobError(error).message : "INVALID_JOB_PAYLOAD";
     const { error: writeError } = await this.supabase
       .getClient()
       .rpc("record_ai_analysis_dead_letter", {

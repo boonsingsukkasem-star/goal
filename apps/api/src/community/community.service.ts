@@ -159,14 +159,15 @@ export class CommunityService {
   }
 
   async getFanHeatmap(fixtureId: number) {
-    const [fixture, totals] = await Promise.all([
-      this.football.getFixture(fixtureId),
+    const [[fixture], totals] = await Promise.all([
+      this.football.getFixtureSummariesByIds([fixtureId]),
       this.publicData
         .getClient()
         .from("fixture_fan_heatmap_totals")
         .select("team_id,supporters,updated_at")
         .eq("fixture_id", fixtureId),
     ]);
+    if (!fixture) throw new NotFoundException("Fixture not found");
     if (totals.error) this.unavailable();
     const byTeam = new Map((totals.data ?? []).map((row) => [Number(row.team_id), row]));
     const supporters = fixture.participants.map(({ team }) =>

@@ -19,6 +19,7 @@ import {
   listMyFavorites,
   listMyMatchFollows,
   listMyNotifications,
+  listFootballComparisonOptions,
   listFootballFixtures,
   listFootballNews,
   listMatchRelatedNews,
@@ -37,7 +38,9 @@ import {
 import { getSupabaseClient } from "@/lib/auth/supabase";
 
 configureGoalApi({
-  baseUrl: process.env.EXPO_PUBLIC_API_URL ?? "http://127.0.0.1:4000",
+  baseUrl:
+    process.env.EXPO_PUBLIC_API_URL?.trim() ||
+    (__DEV__ ? "http://127.0.0.1:4000" : "https://api-two-indol-94.vercel.app"),
   getAccessToken: async () => {
     const client = getSupabaseClient();
     return client ? ((await client.auth.getSession()).data.session?.access_token ?? null) : null;
@@ -64,6 +67,7 @@ export const goalApi = {
   listMyFavorites,
   listMyMatchFollows,
   listMyNotifications,
+  listFootballComparisonOptions,
   listFootballFixtures,
   listFootballNews,
   listMatchRelatedNews,

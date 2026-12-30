@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  Brain as BrainCircuit,
+  Group,
   Calendar as CalendarDays,
   StatsUpSquare as ChartNoAxesCombined,
   UserCircle as CircleUserRound,
@@ -18,9 +18,12 @@ import { Button } from "@/components/ui/button";
 
 const desktopNavigation = [
   { href: "/", label: "Scores", section: "scores" },
+  { href: "/live", label: "Live", section: "live" },
+  { href: "/fixtures", label: "Fixtures", section: "fixtures" },
   { href: "/news", label: "News", section: "news" },
-  { href: "/compare", label: "Comparison", section: "comparison" },
-  { href: "/explore", label: "AI Insights", section: "insights" },
+  { href: "/compare", label: "Compare", section: "comparison" },
+  { href: "/explore", label: "Explore", section: "explore" },
+  { href: "/community", label: "Community", section: "community" },
 ] as const;
 
 const mobileNavigation = [
@@ -28,20 +31,16 @@ const mobileNavigation = [
   { href: "/fixtures", icon: CalendarDays, label: "โปรแกรม", section: "fixtures" },
   { href: "/news", icon: Newspaper, label: "ข่าว", section: "news" },
   { href: "/compare", icon: ChartNoAxesCombined, label: "เทียบ", section: "comparison" },
-  { href: "/explore", icon: BrainCircuit, label: "AI", section: "insights" },
+  { href: "/community", icon: Group, label: "ชุมชน", section: "community" },
 ] as const;
 
-type SiteSection = "account" | "comparison" | "fixtures" | "insights" | "news" | "scores";
+type SiteSection = "account" | (typeof desktopNavigation)[number]["section"];
 
 function sectionFromPathname(pathname: string): SiteSection | null {
-  if (pathname === "/fixtures") return "fixtures";
-  if (pathname.startsWith("/news")) return "news";
-  if (pathname.startsWith("/compare")) return "comparison";
-  if (pathname.startsWith("/explore")) return "insights";
-  if (pathname.startsWith("/account") || pathname.startsWith("/community")) return "account";
+  const selected = desktopNavigation.find((item) => item.href === pathname);
+  if (selected) return selected.section;
+  if (pathname === "/account" || pathname === "/login") return "account";
   if (
-    pathname === "/" ||
-    pathname.startsWith("/live") ||
     pathname.startsWith("/match/") ||
     pathname.startsWith("/league/") ||
     pathname.startsWith("/team/") ||
@@ -56,26 +55,18 @@ function SiteHeader({ active }: { active: SiteSection | null }) {
   return (
     <header className="sticky top-0 z-40 border-b-2 border-border bg-[#0d0e12]/95 backdrop-blur-xl">
       <div className="relative flex h-16 w-full items-center px-5 md:px-7">
-        <Link
-          aria-label="Goal home"
-          className="shrink-0"
-          href="/"
-        >
+        <Link aria-label="Goal home" className="shrink-0" href="/">
           <GoalLogo className="w-[5.75rem]" priority />
         </Link>
 
         <nav
           aria-label="เมนูหลัก"
-          className="absolute left-1/2 hidden h-full -translate-x-1/2 items-center gap-5 md:flex lg:gap-7"
+          className="absolute left-1/2 hidden h-full -translate-x-1/2 items-center gap-4 lg:flex xl:gap-7"
         >
           {desktopNavigation.map((item) => (
             <Link
-              aria-current={
-                item.section === active || (item.section === "scores" && active === "fixtures")
-                  ? "page"
-                  : undefined
-              }
-              className={`relative flex h-full items-center px-1.5 font-headline text-sm tracking-[0.08em] uppercase transition-colors ${item.section === active || (item.section === "scores" && active === "fixtures") ? "text-foreground after:absolute after:inset-x-0 after:bottom-[-2px] after:h-0.5 after:bg-primary" : "text-muted-foreground hover:text-foreground"}`}
+              aria-current={item.section === active ? "page" : undefined}
+              className={`relative flex h-full items-center px-1.5 font-headline text-sm tracking-[0.08em] uppercase transition-colors ${item.section === active ? "text-foreground after:absolute after:inset-x-0 after:bottom-[-2px] after:h-0.5 after:bg-primary" : "text-muted-foreground hover:text-foreground"}`}
               href={item.href}
               key={item.href}
             >
@@ -85,8 +76,24 @@ function SiteHeader({ active }: { active: SiteSection | null }) {
         </nav>
 
         <div className="ml-auto flex items-center gap-2">
-          <Button asChild aria-label="ค้นหา" size="icon" variant="ghost">
-            <Link href="/explore">
+          <Button
+            asChild
+            className="lg:hidden"
+            size="sm"
+            variant={active === "live" ? "default" : "outline"}
+          >
+            <Link href="/live" aria-current={active === "live" ? "page" : undefined}>
+              LIVE
+            </Link>
+          </Button>
+          <Button
+            asChild
+            aria-label="ค้นหาทีม ลีก และนักเตะ"
+            size="icon"
+            variant="ghost"
+            className={active === "explore" ? "text-primary" : undefined}
+          >
+            <Link href="/explore" aria-current={active === "explore" ? "page" : undefined}>
               <Search />
             </Link>
           </Button>
@@ -112,7 +119,7 @@ function MobileNavigation({ active }: { active: SiteSection | null }) {
     <>
       <nav
         aria-label="เมนูมือถือ"
-        className="fixed inset-x-0 bottom-0 z-50 grid grid-cols-5 border-t border-border bg-[#0d0e12]/95 px-1 pt-1.5 pb-[max(0.35rem,env(safe-area-inset-bottom))] backdrop-blur-xl md:hidden"
+        className="fixed inset-x-0 bottom-0 z-50 grid grid-cols-5 border-t border-border bg-[#0d0e12]/95 px-1 pt-1.5 pb-[max(0.35rem,env(safe-area-inset-bottom))] backdrop-blur-xl lg:hidden"
       >
         {mobileNavigation.map((item) => (
           <Link
@@ -126,7 +133,6 @@ function MobileNavigation({ active }: { active: SiteSection | null }) {
           </Link>
         ))}
       </nav>
-      <div aria-hidden="true" className="h-16 md:hidden" />
     </>
   );
 }

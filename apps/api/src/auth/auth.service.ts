@@ -38,14 +38,14 @@ export class AuthService {
 
     return {
       avatarUrl: data.avatar_url,
-      createdAt: data.created_at,
+      createdAt: new Date(data.created_at).toISOString(),
       displayName: data.display_name,
       email: principal.email,
       id: data.user_id,
       locale: data.locale,
       providers: principal.providers,
       timezone: data.timezone,
-      updatedAt: data.updated_at,
+      updatedAt: new Date(data.updated_at).toISOString(),
     };
   }
 

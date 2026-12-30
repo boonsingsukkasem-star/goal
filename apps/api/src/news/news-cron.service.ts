@@ -62,17 +62,19 @@ export class NewsCronService {
 
     try {
       const maxTopics = this.config.get("NEWS_MAX_TOPICS_PER_RUN", { infer: true });
-      const globalTopics = this.config.get("NEWS_GLOBAL_TOPICS", { infer: true }).map((query) => ({
-        query,
-        topicKey: `global:${createHash("sha256").update(query).digest("hex").slice(0, 16)}`,
-      }));
+      const globalTopics = this.config
+        .get("NEWS_GLOBAL_TOPICS", { infer: true })
+        .slice(0, maxTopics)
+        .map((query) => ({
+          query,
+          topicKey: `global:${createHash("sha256").update(query).digest("hex").slice(0, 16)}`,
+        }));
       const remaining = Math.max(0, maxTopics - globalTopics.length);
-      const { data, error } = await client.rpc("get_news_ingestion_topics", {
-        p_limit: Math.max(remaining, 1),
-      });
+      const { data, error } = remaining
+        ? await client.rpc("get_news_ingestion_topics", { p_limit: remaining })
+        : { data: [], error: null };
       if (error) this.unavailable();
-      const entityTopicRows =
-        remaining === 0 ? [] : ((data ?? []) as DataRow[]).slice(0, remaining);
+      const entityTopicRows = ((data ?? []) as DataRow[]).slice(0, remaining);
       const resolvedEntities = await this.footballEntities.getMany(
         entityTopicRows.map((row) => ({
           entityId: Number(row.entity_id),

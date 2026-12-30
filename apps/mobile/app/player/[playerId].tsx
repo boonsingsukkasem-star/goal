@@ -1,38 +1,52 @@
-import type { FootballPlayerProfile } from "@goal-app/api-client";
+import { ApiRequestError, type FootballPlayerProfile } from "@goal-app/api-client";
 import { Link, useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, Image, Pressable, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { BackButton } from "@/components/back-button";
 import { goalApi } from "@/lib/api";
 import { FavoriteButton } from "@/components/favorite-button";
 
 export default function PlayerScreen() {
   const { playerId } = useLocalSearchParams<{ playerId: string }>();
   const [profile, setProfile] = useState<FootballPlayerProfile | null>(null);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<"absent" | "unavailable" | null>(null);
+  const [retry, setRetry] = useState(0);
   useEffect(() => {
     const id = Number(playerId);
     if (!Number.isInteger(id) || id <= 0) {
-      setError(true);
+      setError("absent");
       return;
     }
+    setError(null);
+    setProfile(null);
     let active = true;
     void goalApi
       .getFootballPlayer(id)
       .then((value) => active && setProfile(value))
-      .catch(() => active && setError(true));
+      .catch(
+        (reason: unknown) =>
+          active &&
+          setError(
+            reason instanceof ApiRequestError && reason.status === 404 ? "absent" : "unavailable",
+          ),
+      );
     return () => {
       active = false;
     };
-  }, [playerId]);
+  }, [playerId, retry]);
   return (
     <SafeAreaView className="flex-1 bg-background">
       <ScrollView contentContainerClassName="px-5 pb-10 pt-4">
-        <Link href="/explore" className="font-label text-sm text-muted">
-          ← EXPLORE
-        </Link>
-        {error ? (
+        <BackButton fallback="/explore" />
+        {error === "unavailable" ? (
+          <Pressable className="mt-10 p-4" onPress={() => setRetry((n) => n + 1)}>
+            <Text className="text-center font-body-thai text-primary">
+              โหลดข้อมูลไม่ได้ · ลองใหม่
+            </Text>
+          </Pressable>
+        ) : error ? (
           <Text className="mt-10 text-center font-headline-thai text-2xl text-foreground">
             ไม่พบข้อมูลนักเตะ
           </Text>

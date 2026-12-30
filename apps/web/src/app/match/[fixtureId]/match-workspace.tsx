@@ -19,8 +19,9 @@ import {
   Flash as Zap,
 } from "iconoir-react";
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 
+import { pollAiResult } from "@/components/ai/poll-ai-result";
 import { StatePanel } from "@/components/shared/state-panel";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -29,6 +30,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Spinner } from "@/components/ui/spinner";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { fixtureStatus } from "@/lib/fixture-status";
 import { configureGoalBrowserApi } from "@/lib/api-browser";
 
 import { formatKickoff, isPreMatch } from "./match-presentation";
@@ -44,7 +46,7 @@ const tabs: ReadonlyArray<{ icon: typeof Activity; label: string; value: MatchTa
 ];
 
 function configureClient() {
-  return configureGoalBrowserApi();
+  return configureGoalBrowserApi({ optionalAuth: true });
 }
 
 function getTeams(fixture: FootballFixtureDetail) {
@@ -61,21 +63,23 @@ function findFormation(fixture: FootballFixtureDetail, teamId?: number) {
 function findExpectedGoals(fixture: FootballFixtureDetail, teamId?: number) {
   if (!teamId) return null;
   const statistic = fixture.statistics.find((item) => {
-    const identity = `${item.typeCode ?? ""} ${item.typeName ?? ""}`.toLowerCase();
+    const identity = `${item.typeCode ?? ""} ${item.typeName ?? ""}`
+      .replaceAll("_", " ")
+      .toLowerCase();
     return item.teamId === teamId && /(^|\s)xg($|\s)|expected goals/.test(identity);
   });
   return statistic?.value ?? null;
 }
 
 function formatStatus(fixture: FootballFixtureDetail) {
-  if (fixture.isLive) {
-    const latestMinute = Math.max(0, ...fixture.events.map((event) => event.minute ?? 0));
-    return latestMinute > 0 ? `${latestMinute}' LIVE` : `${fixture.state.name ?? "LIVE"}`;
+  if (
+    fixture.isLive &&
+    !["HT", "BT", "P", "INT", "SUSP"].includes(fixture.state.code ?? "") &&
+    fixture.elapsed != null
+  ) {
+    return `${fixture.elapsed}' LIVE`;
   }
-  if (fixture.homeScore !== null && fixture.awayScore !== null) {
-    return fixture.state.code ?? fixture.state.name ?? "FT";
-  }
-  return isPreMatch(fixture) ? "ยังไม่เริ่มแข่งขัน" : (fixture.state.name ?? fixture.state.code);
+  return fixture.state.code === "NS" ? "ยังไม่เริ่มแข่งขัน" : fixtureStatus(fixture);
 }
 
 function eventText(event: FootballFixtureDetail["events"][number]) {
@@ -109,7 +113,9 @@ export function MatchHero({ fixture }: { fixture: FootballFixtureDetail }) {
         />
         <div className="flex flex-col items-center">
           <div className="whitespace-nowrap font-headline text-5xl leading-none tracking-[0.04em] tabular-nums sm:text-7xl">
-            {fixture.homeScore ?? "–"} - {fixture.awayScore ?? "–"}
+            {isPreMatch(fixture)
+              ? "VS"
+              : `${fixture.homeScore ?? "–"} - ${fixture.awayScore ?? "–"}`}
           </div>
           <p className="mt-3 text-xs text-muted-foreground">
             {formatKickoff(fixture.startsAt)} · เวลาไทย
@@ -202,51 +208,41 @@ export function MatchWorkspace({
   const [signedIn, setSignedIn] = useState(false);
   const [requesting, setRequesting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const pollingDeadline = useRef<number | null>(null);
+  const [polling, setPolling] = useState(
+    initialAi.status === "queued" || initialAi.status === "running",
+  );
 
   useEffect(() => {
-    try {
-      const supabase = configureClient();
-      void supabase.auth.getSession().then(({ data }) => setSignedIn(Boolean(data.session)));
-    } catch {
-      void Promise.resolve().then(() => setError("ยังไม่ได้ตั้งค่า API สำหรับเบราว์เซอร์"));
-    }
+    const supabase = configureClient();
+    const listener = supabase?.auth.onAuthStateChange((_event, session) =>
+      setSignedIn(Boolean(session)),
+    );
+    return () => listener?.data.subscription.unsubscribe();
   }, []);
 
   useEffect(() => {
-    if (ai.status !== "queued" && ai.status !== "running") {
-      pollingDeadline.current = null;
-      return;
-    }
-    pollingDeadline.current ??= Date.now() + 3 * 60_000;
-
-    const poll = () => {
-      if (pollingDeadline.current && Date.now() >= pollingDeadline.current) {
-        setError("การวิเคราะห์ใช้เวลานานกว่าปกติ กรุณาลองส่งคำขอใหม่");
-        return;
-      }
-      configureClient();
-      void getAiMatchAnalysis(fixture.id, { language: "th" })
-        .then(setAi)
-        .catch(() => setError("อัปเดตผลวิเคราะห์ไม่ได้ชั่วคราว"));
-    };
-
-    const initialPoll = window.setTimeout(poll, 750);
-    const interval = window.setInterval(poll, 5_000);
-    return () => {
-      window.clearTimeout(initialPoll);
-      window.clearInterval(interval);
-    };
-  }, [ai.status, fixture.id]);
+    if (!polling) return;
+    return pollAiResult(
+      (signal) => getAiMatchAnalysis(fixture.id, { language: "th" }, { signal }),
+      (result) => {
+        setAi(result);
+        setPolling(false);
+      },
+      () => {
+        setPolling(false);
+        setError("การวิเคราะห์ใช้เวลานานกว่าปกติ กรุณาลองอีกครั้ง");
+      },
+    );
+  }, [polling, fixture.id]);
 
   const requestAnalysis = async () => {
     setRequesting(true);
     setError(null);
     try {
       configureClient();
-      pollingDeadline.current = Date.now() + 3 * 60_000;
       const queued = await requestAiMatchAnalysis(fixture.id, { language: "th" });
       setAi((current) => ({ ...current, status: queued.status }));
+      setPolling(true);
     } catch (requestError) {
       setError(
         requestError instanceof ApiRequestError && requestError.status === 429
@@ -290,9 +286,14 @@ export function MatchWorkspace({
       <TabsContent value="ai">
         <AiTacticsPanel
           analysis={ai.analysis}
-          error={error}
+          error={
+            error ??
+            (ai.status === "failed" && !requesting
+              ? "วิเคราะห์แมตช์ไม่สำเร็จ กรุณาลองอีกครั้ง"
+              : null)
+          }
           fixture={fixture}
-          isWorking={requesting || ai.status === "queued" || ai.status === "running"}
+          isWorking={requesting || polling}
           onRequest={() => void requestAnalysis()}
           signedIn={signedIn}
         />
@@ -341,6 +342,7 @@ function OverviewPanel({ fixture }: { fixture: FootballFixtureDetail }) {
       </Card>
     );
   }
+  const scores = fixture.scores.filter((score) => score.goals != null);
   const events = [...fixture.events].sort(
     (left, right) => (right.minute ?? 0) - (left.minute ?? 0),
   );
@@ -384,9 +386,9 @@ function OverviewPanel({ fixture }: { fixture: FootballFixtureDetail }) {
           <CardTitle className="tracking-[0.04em]">Score Detail</CardTitle>
         </CardHeader>
         <CardContent>
-          {fixture.scores.length > 0 ? (
+          {scores.length > 0 ? (
             <div className="divide-y divide-border">
-              {fixture.scores.map((score, index) => (
+              {scores.map((score, index) => (
                 <div
                   className="flex items-center justify-between gap-4 py-4"
                   key={`${score.description}-${score.teamId ?? score.location}-${index}`}
@@ -425,6 +427,9 @@ function LineupsPanel({ fixture }: { fixture: FootballFixtureDetail }) {
           .sort(
             (left, right) =>
               (left.formationPosition ?? 999) - (right.formationPosition ?? 999) ||
+              (left.formationField ?? "99").localeCompare(right.formationField ?? "99", "en", {
+                numeric: true,
+              }) ||
               (left.jerseyNumber ?? 999) - (right.jerseyNumber ?? 999),
           );
         return (
@@ -440,35 +445,63 @@ function LineupsPanel({ fixture }: { fixture: FootballFixtureDetail }) {
             </CardHeader>
             <CardContent>
               {players.length > 0 ? (
-                <div className="grid gap-2 sm:grid-cols-2">
-                  {players.map((player) => (
-                    <Link
-                      className="flex min-w-0 items-center gap-3 border border-border bg-background px-3 py-2 hover:border-primary"
-                      href={`/player/${player.playerId}`}
-                      key={player.id}
-                    >
-                      <span className="w-7 shrink-0 font-headline text-xl text-primary">
-                        {player.jerseyNumber ?? "–"}
-                      </span>
-                      <span className="min-w-0 flex-1 truncate text-sm font-semibold">
-                        {player.playerName}
-                      </span>
-                      {player.formationField ? (
-                        <span className="font-label text-[0.6rem] text-muted-foreground">
-                          {player.formationField}
-                        </span>
-                      ) : null}
-                    </Link>
-                  ))}
+                <div className="space-y-4">
+                  {[
+                    {
+                      title: "ผู้เล่นตัวจริง",
+                      players: players.filter((player) => player.typeId === 11),
+                    },
+                    {
+                      title: "ตัวสำรอง",
+                      players: players.filter((player) => player.typeId === 12),
+                    },
+                    {
+                      title: "ผู้เล่นอื่น ๆ",
+                      players: players.filter(
+                        (player) => player.typeId !== 11 && player.typeId !== 12,
+                      ),
+                    },
+                  ]
+                    .filter((group) => group.players.length)
+                    .map((group) => (
+                      <section key={group.title}>
+                        <h3 className="mb-2 text-sm font-semibold">{group.title}</h3>
+                        <div className="grid gap-2 sm:grid-cols-2">
+                          {group.players.map((player) => (
+                            <Link
+                              className="flex min-w-0 items-center gap-3 border border-border bg-background px-3 py-2 hover:border-primary"
+                              href={`/player/${player.playerId}`}
+                              key={player.id}
+                            >
+                              <span className="w-7 shrink-0 font-headline text-xl text-primary">
+                                {player.jerseyNumber ?? "–"}
+                              </span>
+                              <span className="min-w-0 flex-1 truncate text-sm font-semibold">
+                                {player.playerName}
+                              </span>
+                              {player.formationField ? (
+                                <span className="font-label text-[0.6rem] text-muted-foreground">
+                                  {player.formationField}
+                                </span>
+                              ) : null}
+                            </Link>
+                          ))}
+                        </div>
+                      </section>
+                    ))}
                 </div>
               ) : (
                 <StatePanel
                   className="min-h-32 border-0"
                   icon={Zap}
                   title={
-                    isPreMatch(fixture)
-                      ? "รอประกาศรายชื่อก่อนเริ่มเกม"
-                      : "ยังไม่มีรายชื่อผู้เล่นสำหรับแมตช์นี้"
+                    fixture.dataStatus?.lineups?.state === "unsupported"
+                      ? "ผู้ให้บริการไม่ครอบคลุมรายชื่อผู้เล่นสำหรับรายการนี้"
+                      : fixture.dataStatus?.lineups?.state === "error"
+                        ? "โหลดรายชื่อผู้เล่นไม่สำเร็จ"
+                        : isPreMatch(fixture)
+                          ? "รอประกาศรายชื่อก่อนเริ่มเกม"
+                          : "ยังไม่มีรายชื่อผู้เล่นสำหรับแมตช์นี้"
                   }
                 />
               )}

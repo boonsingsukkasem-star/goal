@@ -1,8 +1,17 @@
 import { Type } from "class-transformer";
 import { ApiPropertyOptional } from "@nestjs/swagger";
-import { IsIn, IsInt, IsOptional, IsString, Max, Min } from "class-validator";
+import { IsIn, IsInt, IsOptional, IsString, IsUUID, Max, Min } from "class-validator";
 
 export class NewsFeedQueryDto {
+  @ApiPropertyOptional({
+    description: "Published article from a notification",
+    format: "uuid",
+    type: String,
+  })
+  @IsOptional()
+  @IsUUID()
+  articleId?: string;
+
   @ApiPropertyOptional({
     description: "Opaque cursor returned by the previous page",
     example: "eyJkaXNjb3ZlcmVkQXQiOiIyMDI2LTA4LTE3VDAwOjAwOjAwLjAwMFoiLCJpZCI6Ii4uLiJ9",

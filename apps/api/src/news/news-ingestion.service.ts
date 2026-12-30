@@ -2,6 +2,7 @@ import { Inject, Injectable, ServiceUnavailableException } from "@nestjs/common"
 import { ConfigService } from "@nestjs/config";
 import { newsIngestionJobSchema, type QueueJobData } from "@goal-app/jobs";
 
+import { sanitizeAiJobError } from "../ai/ai-job-error";
 import { SupabaseAdminService } from "../auth/supabase-admin.service";
 import type { Environment } from "../config/environment";
 import { NotificationsService } from "../notifications/notifications.service";
@@ -124,20 +125,22 @@ export class NewsIngestionService {
         topicKey: job.topicKey,
       });
     } catch (cause) {
+      const failure = sanitizeAiJobError(cause);
       await client.rpc("fail_news_ingestion", {
         p_correlation_id: job.correlationId,
-        p_error_code: cause instanceof Error ? cause.message : "UNKNOWN_ERROR",
+        p_error_code: failure.message,
       });
       writeStructuredLog("error", "NewsIngestion", {
         correlationId: job.correlationId,
         deliveryCount: metadata.deliveryCount,
         durationMs: Math.round((performance.now() - startedAt) * 100) / 100,
-        error: cause instanceof Error ? cause.message : "Unknown news ingestion error",
+        error: failure.message,
+        retryable: failure.retryable,
         event: "job_failed",
         messageId: metadata.messageId,
         topicKey: job.topicKey,
       });
-      throw cause;
+      throw failure;
     }
   }
 
@@ -152,7 +155,7 @@ export class NewsIngestionService {
       : `invalid:${metadata.messageId}`;
     const { error } = await this.supabase.getClient().rpc("record_news_ingestion_dead_letter", {
       p_delivery_count: metadata.deliveryCount,
-      p_error_message: cause instanceof Error ? cause.message : "Unknown news ingestion error",
+      p_error_message: parsed.success ? sanitizeAiJobError(cause).message : "INVALID_JOB_PAYLOAD",
       p_idempotency_key: idempotencyKey,
       p_message_id: metadata.messageId,
       p_payload: payload,

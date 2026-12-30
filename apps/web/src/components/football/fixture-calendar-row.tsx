@@ -1,17 +1,8 @@
+import type { FootballFixturePageDataItem as CalendarFixture } from "@goal-app/api-client";
 import Link from "next/link";
 
+import { fixtureStatus, isFixtureUpcoming } from "@/lib/fixture-status";
 import { cn } from "@/lib/utils";
-
-type CalendarFixture = {
-  awayScore: number | null;
-  homeScore: number | null;
-  id: number;
-  isLive?: boolean;
-  league: { name: string };
-  participants: Array<{ location: string; team: { name: string } }>;
-  startsAt: string;
-  state: { name: null | string };
-};
 
 function fixtureTeams(fixture: CalendarFixture) {
   return {
@@ -20,19 +11,13 @@ function fixtureTeams(fixture: CalendarFixture) {
   };
 }
 
-function fixtureTime(startsAt: string) {
-  return new Intl.DateTimeFormat("th-TH", {
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(new Date(startsAt));
-}
-
 export function FixtureCalendarRow({ fixture }: { fixture: CalendarFixture }) {
   const { away, home } = fixtureTeams(fixture);
+  const upcoming = isFixtureUpcoming(fixture);
 
   return (
     <Link
-      aria-label={`${home} พบ ${away}`}
+      aria-label={`${home} พบ ${away} · ${fixtureStatus(fixture)}`}
       className={cn(
         "group relative flex min-h-24 flex-col bg-surface transition-colors hover:bg-surface-elevated focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary sm:min-h-20 sm:flex-row",
         fixture.isLive &&
@@ -47,14 +32,14 @@ export function FixtureCalendarRow({ fixture }: { fixture: CalendarFixture }) {
         {fixture.isLive ? (
           <span className="inline-flex items-center gap-1.5 border border-destructive px-2 py-0.5 font-label text-[0.65rem] font-bold text-destructive uppercase">
             <span aria-hidden="true" className="size-1.5 animate-pulse bg-destructive" />
-            {fixture.state.name || "Live"}
+            {fixtureStatus(fixture)}
           </span>
         ) : (
           <time
             className="font-label text-xs font-bold text-foreground"
             dateTime={fixture.startsAt}
           >
-            {fixtureTime(fixture.startsAt)}
+            {fixtureStatus(fixture)}
           </time>
         )}
       </div>
@@ -67,9 +52,9 @@ export function FixtureCalendarRow({ fixture }: { fixture: CalendarFixture }) {
             fixture.isLive && "border-primary text-primary",
           )}
         >
-          <span>{fixture.homeScore ?? "–"}</span>
+          <span>{upcoming ? "–" : (fixture.homeScore ?? "–")}</span>
           <span className="px-1.5 text-muted-foreground">:</span>
-          <span>{fixture.awayScore ?? "–"}</span>
+          <span>{upcoming ? "–" : (fixture.awayScore ?? "–")}</span>
         </div>
         <p className="truncate font-headline text-lg uppercase sm:text-xl">{away}</p>
       </div>

@@ -1,10 +1,11 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
-import { getSupabasePublicEnvironment } from "@/lib/supabase/env";
+import { getSupabasePublicEnvironment, hasSupabasePublicEnvironment } from "@/lib/supabase/env";
 
 export async function proxy(request: NextRequest) {
   let response = NextResponse.next({ request });
+  if (!hasSupabasePublicEnvironment()) return response;
   const { key, url } = getSupabasePublicEnvironment();
   const supabase = createServerClient(url, key, {
     cookieOptions: {

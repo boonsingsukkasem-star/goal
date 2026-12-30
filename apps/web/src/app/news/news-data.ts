@@ -1,4 +1,4 @@
-import type { FootballFixturePageDataItem, NewsArticlePageDataItem } from "@goal-app/api-client";
+import type { NewsArticlePageDataItem } from "@goal-app/api-client";
 
 import { getFixtureTeams } from "@/components/score/score-components";
 import { goalApi } from "@/lib/api";
@@ -18,36 +18,30 @@ export type NewsAiContext = {
 export type NewsPageData = {
   aiContext: NewsAiContext | null;
   initialError: boolean;
+  feedStatus?: "current" | "stale" | "unavailable";
+  trendingError: boolean;
   latest: NewsArticlePageDataItem[];
   nextCursor: string | null;
   trending: NewsArticlePageDataItem[];
 };
 
-function selectAiFixture(fixtures: FootballFixturePageDataItem[]) {
-  return (
-    fixtures.find((fixture) => fixture.isLive) ??
-    fixtures.find((fixture) => fixture.homeScore === null && fixture.awayScore === null) ??
-    fixtures[0]
-  );
-}
-
-export async function getNewsPageData(): Promise<NewsPageData> {
+export async function getNewsPageData(language: "th" | "en" = "th"): Promise<NewsPageData> {
   const api = goalApi();
-  const [latestResult, trendingResult, fixturesResult] = await Promise.allSettled([
-    api.listFootballNews({ language: "th", limit: 20 }),
-    api.listTrendingFootballNews({ language: "th", limit: 10 }),
-    api.listFootballFixtures({ limit: 20, order: "asc" }),
+  const [latestResult, trendingResult, liveResult, upcomingResult] = await Promise.allSettled([
+    api.listFootballNews({ language, limit: 20 }),
+    api.listTrendingFootballNews({ language, limit: 20 }),
+    api.listFootballFixtures({ limit: 1, liveOnly: true, order: "desc" }),
+    api.listFootballFixtures({ limit: 1, status: "upcoming", from: new Date().toISOString() }),
   ]);
 
-  const fixtures = fixturesResult.status === "fulfilled" ? fixturesResult.value.data : [];
-  const fixture = selectAiFixture(fixtures);
+  const fixture =
+    (liveResult.status === "fulfilled" ? liveResult.value.data[0] : null) ??
+    (upcomingResult.status === "fulfilled" ? upcomingResult.value.data[0] : null);
   let aiContext: NewsAiContext | null = null;
 
   if (fixture) {
     const { away, home } = getFixtureTeams(fixture);
-    const analysisResult = await api
-      .getAiMatchAnalysis(fixture.id, { language: "th" })
-      .catch(() => null);
+    const analysisResult = await api.getAiMatchAnalysis(fixture.id, { language }).catch(() => null);
     const analysis = analysisResult?.analysis ?? null;
     const momentum = analysis?.momentum.at(-1) ?? null;
     const momentumTeam = momentum
@@ -74,6 +68,8 @@ export async function getNewsPageData(): Promise<NewsPageData> {
   return {
     aiContext,
     initialError: latestResult.status === "rejected",
+    feedStatus: latestResult.status === "fulfilled" ? latestResult.value.feedStatus : undefined,
+    trendingError: trendingResult.status === "rejected",
     latest: latestResult.status === "fulfilled" ? latestResult.value.data : [],
     nextCursor:
       latestResult.status === "fulfilled" ? (latestResult.value.nextCursor ?? null) : null,

@@ -29,6 +29,7 @@ import {
   Trash as Trash2,
 } from "iconoir-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useId, useMemo, useState } from "react";
 
 import { FavoriteChip } from "@/components/community/favorite-chip";
@@ -143,85 +144,111 @@ function ToggleRow({
 }
 
 export function AccountDashboard({
+  enabledProviders,
   feedback,
+  profileAvailable,
   user,
 }: {
+  enabledProviders: ("facebook" | "google")[];
+  profileAvailable: boolean;
   feedback: { error?: string; linked: boolean; updated: boolean };
   user: AccountUser;
 }) {
+  const router = useRouter();
   const [editing, setEditing] = useState(false);
   const [favorites, setFavorites] = useState<FavoritesResponseDataItem[]>([]);
   const [follows, setFollows] = useState<MatchFollowsResponseDataItem[]>([]);
-  const [preferences, setPreferences] = useState<NotificationPreferences>({
+  const [savedPreferences, setSavedPreferences] = useState<NotificationPreferences>({
     ...defaultPreferences,
     timezone: user.timezone,
   });
+  const [failed, setFailed] = useState({ favorites: false, follows: false, preferences: false });
+  const [attempt, setAttempt] = useState(0);
+  const [searchError, setSearchError] = useState(false);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<FootballCatalogResponseDataItem[]>([]);
   const [searching, setSearching] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busyKey, setBusyKey] = useState<string | null>(null);
-  const [dirtyPreferences, setDirtyPreferences] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
+  const [draft, setDraft] = useState<NotificationPreferences | null>(null);
+  const preferences = draft ?? savedPreferences;
+  const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null);
+  const preferencesDisabled = loading || failed.preferences || busyKey !== null;
+  const favoritesDisabled = loading || failed.favorites || busyKey !== null;
+  const followsDisabled = loading || failed.follows || busyKey !== null;
+  const loadFailed = failed.favorites || failed.follows || failed.preferences;
+  const canSave =
+    !preferencesDisabled &&
+    draft &&
+    preferences.timezone.trim() &&
+    preferences.quietHoursStart &&
+    preferences.quietHoursEnd;
 
   const configure = useCallback(() => {
     configureGoalBrowserApi();
   }, []);
 
-  const loadPrivateData = useCallback(async () => {
-    configure();
-    const [favoriteResult, followResult, preferenceResult] = await Promise.allSettled([
-      listMyFavorites(),
-      listMyMatchFollows(),
-      getNotificationPreferences(),
-    ]);
-    if (favoriteResult.status === "fulfilled") setFavorites(favoriteResult.value.data);
-    if (followResult.status === "fulfilled") setFollows(followResult.value.data);
-    if (preferenceResult.status === "fulfilled") {
-      setPreferences(preferenceResult.value);
-      setDirtyPreferences(false);
-    }
-    if (
-      [favoriteResult, followResult, preferenceResult].some(
-        (result) => result.status === "rejected",
-      )
-    ) {
-      throw new Error("Some account data could not be loaded");
-    }
-  }, [configure]);
-
   useEffect(() => {
-    void Promise.resolve()
-      .then(loadPrivateData)
-      .catch(() => setMessage("โหลดข้อมูลการติดตามและการแจ้งเตือนไม่สำเร็จ กรุณาลองใหม่"))
-      .finally(() => setLoading(false));
-  }, [loadPrivateData]);
+    const controller = new AbortController();
+    const { signal } = controller;
+    async function loadPrivateData() {
+      try {
+        configure();
+        const [favoriteResult, followResult, preferenceResult] = await Promise.allSettled([
+          listMyFavorites({ signal }),
+          listMyMatchFollows({ signal }),
+          getNotificationPreferences({ signal }),
+        ]);
+        if (signal.aborted) return;
+        if (favoriteResult.status === "fulfilled") setFavorites(favoriteResult.value.data);
+        if (followResult.status === "fulfilled") setFollows(followResult.value.data);
+        if (preferenceResult.status === "fulfilled") {
+          // Retrying a different section must preserve unsaved edits.
+          setSavedPreferences(preferenceResult.value);
+        }
+        setFailed({
+          favorites: favoriteResult.status === "rejected",
+          follows: followResult.status === "rejected",
+          preferences: preferenceResult.status === "rejected",
+        });
+      } catch {
+        if (!signal.aborted) setFailed({ favorites: true, follows: true, preferences: true });
+      } finally {
+        if (!signal.aborted) setLoading(false);
+      }
+    }
+    void loadPrivateData();
+    return () => controller.abort();
+  }, [attempt, configure]);
 
   useEffect(() => {
     const normalized = query.trim();
-    if (normalized.length < 2) return;
+    if (!searchOpen || normalized.length < 2) return;
     const controller = new AbortController();
-    const timer = window.setTimeout(() => {
-      setSearching(true);
-      configure();
-      void exploreFootballCatalog(
-        { limit: 8, q: normalized, types: "team,player,league" },
-        { signal: controller.signal },
-      )
-        .then((result) => setResults(result.data))
-        .catch((cause: unknown) => {
-          if (!(cause instanceof DOMException && cause.name === "AbortError")) {
-            setMessage("ค้นหาทีม นักเตะ หรือลีกไม่ได้ในขณะนี้");
-          }
-        })
-        .finally(() => setSearching(false));
+    const { signal } = controller;
+    const timer = window.setTimeout(async () => {
+      try {
+        configure();
+        const result = await exploreFootballCatalog(
+          { limit: 8, q: normalized, types: "team,player,league" },
+          { signal },
+        );
+        if (!signal.aborted) {
+          setResults(result.data);
+          setSearchError(false);
+        }
+      } catch {
+        if (!signal.aborted) setSearchError(true);
+      } finally {
+        if (!signal.aborted) setSearching(false);
+      }
     }, 300);
     return () => {
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [configure, query]);
+  }, [configure, query, searchOpen]);
 
   const groupedFavorites = useMemo(
     () => ({
@@ -233,31 +260,33 @@ export function AccountDashboard({
   );
 
   const changePreference = (key: BooleanPreferenceKey, checked: boolean) => {
-    setPreferences((current) => ({ ...current, [key]: checked }));
-    setDirtyPreferences(true);
+    setDraft({ ...preferences, [key]: checked });
   };
 
   const addFavorite = async (item: FootballCatalogResponseDataItem) => {
+    if (favoritesDisabled) return;
     const key = `add-${item.entityType}-${item.id}`;
     setBusyKey(key);
     setMessage(null);
     try {
       configure();
       await addMyFavorite(item.entityType, item.id);
-      const favoriteResult = await listMyFavorites();
-      setFavorites(favoriteResult.data);
+      const favoriteResult = await listMyFavorites().catch(() => null);
+      if (favoriteResult) setFavorites(favoriteResult.data);
+      else setFailed((current) => ({ ...current, favorites: true }));
       setQuery("");
       setResults([]);
       setSearchOpen(false);
-      setMessage(`ติดตาม ${catalogName(item)} แล้ว`);
+      setMessage({ text: `ติดตาม ${catalogName(item)} แล้ว`, error: false });
     } catch {
-      setMessage("เพิ่มรายการติดตามไม่สำเร็จ");
+      setMessage({ text: "เพิ่มรายการติดตามไม่สำเร็จ", error: true });
     } finally {
       setBusyKey(null);
     }
   };
 
   const removeFavorite = async (favorite: FavoritesResponseDataItem) => {
+    if (favoritesDisabled) return;
     const key = `remove-${favorite.entityType}-${favorite.entityId}`;
     setBusyKey(key);
     setMessage(null);
@@ -269,40 +298,51 @@ export function AccountDashboard({
           (item) => item.entityId !== favorite.entityId || item.entityType !== favorite.entityType,
         ),
       );
-      setMessage(`เลิกติดตาม ${favorite.name} แล้ว`);
+      setMessage({ text: `เลิกติดตาม ${favorite.name} แล้ว`, error: false });
     } catch {
-      setMessage("ลบรายการติดตามไม่สำเร็จ");
+      setMessage({ text: "ลบรายการติดตามไม่สำเร็จ", error: true });
     } finally {
       setBusyKey(null);
     }
   };
 
   const removeFollow = async (fixtureId: number) => {
+    if (followsDisabled) return;
     setBusyKey(`follow-${fixtureId}`);
     setMessage(null);
     try {
       configure();
       await unfollowMatch(fixtureId);
       setFollows((current) => current.filter((follow) => follow.fixtureId !== fixtureId));
-      setMessage(`ยกเลิกติดตาม Match #${fixtureId} แล้ว`);
+      setMessage({ text: `ยกเลิกติดตาม Match #${fixtureId} แล้ว`, error: false });
     } catch {
-      setMessage("ยกเลิกติดตามแมตช์ไม่สำเร็จ");
+      setMessage({ text: "ยกเลิกติดตามแมตช์ไม่สำเร็จ", error: true });
     } finally {
       setBusyKey(null);
     }
   };
 
   const savePreferences = async () => {
+    if (!canSave) return;
+    try {
+      new Intl.DateTimeFormat("th-TH", { timeZone: preferences.timezone.trim() });
+    } catch {
+      setMessage({ text: "กรุณาระบุเขตเวลาที่ถูกต้อง เช่น Asia/Bangkok", error: true });
+      return;
+    }
     setBusyKey("preferences");
     setMessage(null);
     try {
       configure();
-      const saved = await updateNotificationPreferences(preferences);
-      setPreferences(saved);
-      setDirtyPreferences(false);
-      setMessage("บันทึกการแจ้งเตือนแล้ว");
+      const saved = await updateNotificationPreferences({
+        ...preferences,
+        timezone: preferences.timezone.trim(),
+      });
+      setSavedPreferences(saved);
+      setDraft(null);
+      setMessage({ text: "บันทึกการแจ้งเตือนแล้ว", error: false });
     } catch {
-      setMessage("บันทึกการแจ้งเตือนไม่สำเร็จ");
+      setMessage({ text: "บันทึกการแจ้งเตือนไม่สำเร็จ", error: true });
     } finally {
       setBusyKey(null);
     }
@@ -339,6 +379,7 @@ export function AccountDashboard({
           </p>
           <Button
             className="mt-5"
+            disabled={!profileAvailable}
             onClick={() => setEditing((current) => !current)}
             variant="outline"
           >
@@ -347,26 +388,76 @@ export function AccountDashboard({
         </div>
       </section>
 
-      {(feedback.updated || feedback.linked || feedback.error || message) && (
+      {(feedback.updated || feedback.linked || feedback.error) && (
         <Alert
-          aria-live="polite"
           className="mt-5"
           role={feedback.error ? "alert" : "status"}
           variant={feedback.error ? "destructive" : "success"}
         >
-          <AlertDescription className={feedback.error ? "text-current" : undefined}>
+          <AlertDescription className="text-current">
             {feedback.error
               ? "ดำเนินการไม่สำเร็จ กรุณาตรวจสอบข้อมูลแล้วลองใหม่"
               : feedback.updated
                 ? "อัปเดตโปรไฟล์แล้ว"
-                : feedback.linked
-                  ? "เชื่อมต่อบัญชีแล้ว"
-                  : message}
+                : "เชื่อมต่อบัญชีแล้ว"}
           </AlertDescription>
         </Alert>
       )}
 
-      {editing && (
+      {message && (
+        <Alert
+          className="mt-5"
+          role={message.error ? "alert" : "status"}
+          variant={message.error ? "destructive" : "success"}
+        >
+          <AlertDescription className="text-current">{message.text}</AlertDescription>
+        </Alert>
+      )}
+
+      {!profileAvailable && (
+        <Alert className="mt-5" variant="destructive">
+          <AlertDescription className="flex flex-wrap items-center gap-3 text-current">
+            โหลดโปรไฟล์ไม่สำเร็จ
+            <Button onClick={() => router.refresh()} size="sm" variant="outline">
+              ลองใหม่
+            </Button>
+          </AlertDescription>
+        </Alert>
+      )}
+
+      {loading ? (
+        <p className="mt-5 flex items-center gap-2 text-sm text-muted-foreground" role="status">
+          <Spinner /> กำลังโหลดข้อมูลการติดตามและการแจ้งเตือน…
+        </p>
+      ) : (
+        loadFailed && (
+          <Alert className="mt-5" variant="destructive">
+            <AlertDescription className="flex flex-wrap items-center gap-3 text-current">
+              โหลดข้อมูลไม่สำเร็จ{" "}
+              {[
+                failed.favorites && "รายการโปรด",
+                failed.follows && "แมตช์ที่ติดตาม",
+                failed.preferences && "การแจ้งเตือน",
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+              <Button
+                disabled={busyKey !== null}
+                onClick={() => {
+                  setLoading(true);
+                  setAttempt((value) => value + 1);
+                }}
+                size="sm"
+                variant="outline"
+              >
+                ลองใหม่
+              </Button>
+            </AlertDescription>
+          </Alert>
+        )
+      )}
+
+      {editing && profileAvailable && (
         <Card className="mt-6 shadow-[4px_4px_0_#000]">
           <CardHeader>
             <CardTitle>Edit Profile</CardTitle>
@@ -431,6 +522,7 @@ export function AccountDashboard({
                 <SearchCombobox
                   aria-label="ค้นหาทีม นักเตะ หรือลีกเพื่อติดตาม"
                   autoComplete="off"
+                  disabled={favoritesDisabled}
                   className="border-0 border-b-2 border-[#4c4546] bg-surface-elevated focus-within:ring-0"
                   getItemKey={(item) => `${item.entityType}-${item.id}`}
                   getItemValue={(item) => `${catalogName(item)} ${item.entityType}`}
@@ -449,7 +541,9 @@ export function AccountDashboard({
                     setQuery(nextQuery);
                     const ready = nextQuery.trim().length >= 2;
                     setSearchOpen(ready);
-                    if (!ready) setResults([]);
+                    setResults([]);
+                    setSearching(ready);
+                    setSearchError(false);
                   }}
                   onFocus={() => setSearchOpen(query.trim().length >= 2)}
                   onItemSelect={(item) => void addFavorite(item)}
@@ -484,6 +578,8 @@ export function AccountDashboard({
                   statusContent={
                     searching ? (
                       <span className="font-label text-xs text-primary uppercase">Searching…</span>
+                    ) : searchError ? (
+                      <span className="text-destructive">ค้นหาไม่สำเร็จ กรุณาลองใหม่</span>
                     ) : undefined
                   }
                   type="search"
@@ -506,14 +602,14 @@ export function AccountDashboard({
                     <div className="mt-3 flex min-h-9 flex-wrap gap-2">
                       {groupedFavorites[type].map((favorite) => (
                         <FavoriteChip
-                          busy={busyKey !== null}
+                          busy={favoritesDisabled}
                           href={`/${favorite.entityType}/${favorite.entityId}`}
                           key={`${favorite.entityType}-${favorite.entityId}`}
                           label={favorite.name}
                           onRemove={() => void removeFavorite(favorite)}
                         />
                       ))}
-                      {!loading && groupedFavorites[type].length === 0 && (
+                      {!loading && !failed.favorites && groupedFavorites[type].length === 0 && (
                         <p className="py-2 text-sm text-muted-foreground">
                           ยังไม่มีรายการที่ติดตาม
                         </p>
@@ -536,7 +632,7 @@ export function AccountDashboard({
               </Button>
             </CardHeader>
             <CardContent className="space-y-2">
-              {!loading && follows.length === 0 ? (
+              {!loading && !failed.follows && follows.length === 0 ? (
                 <p className="text-sm text-muted-foreground">ยังไม่มีแมตช์ที่ติดตาม</p>
               ) : (
                 follows.map((follow) => (
@@ -544,7 +640,7 @@ export function AccountDashboard({
                     action={
                       <Button
                         className="text-muted-foreground hover:text-destructive"
-                        disabled={busyKey !== null}
+                        disabled={followsDisabled}
                         onClick={() => void removeFollow(follow.fixtureId)}
                         size="sm"
                         type="button"
@@ -572,7 +668,7 @@ export function AccountDashboard({
                 Connected: {user.providers.length ? user.providers.join(" · ") : "email"}
               </p>
               <div className="mt-4 flex flex-wrap gap-2">
-                {(["google", "facebook"] as const)
+                {enabledProviders
                   .filter((provider) => !user.providers.includes(provider))
                   .map((provider) => {
                     const ProviderIcon = provider === "google" ? Google : Facebook;
@@ -635,7 +731,7 @@ export function AccountDashboard({
                 <ToggleRow
                   checked={Boolean(preferences[preference.key])}
                   description={preference.description}
-                  disabled={loading || busyKey === "preferences"}
+                  disabled={preferencesDisabled}
                   key={preference.key}
                   label={preference.label}
                   onCheckedChange={(checked) => changePreference(preference.key, checked)}
@@ -643,7 +739,7 @@ export function AccountDashboard({
               ))}
               <Button
                 className="mt-3 w-full"
-                disabled={loading || !dirtyPreferences || busyKey === "preferences"}
+                disabled={!canSave}
                 onClick={() => void savePreferences()}
               >
                 {busyKey === "preferences" && <Spinner />}
@@ -670,7 +766,7 @@ export function AccountDashboard({
               <ToggleRow
                 checked={preferences.quietHoursEnabled}
                 description="พักการแจ้งเตือนตามช่วงเวลาที่กำหนด"
-                disabled={loading || busyKey === "preferences"}
+                disabled={preferencesDisabled}
                 label="Quiet Hours"
                 onCheckedChange={(checked) => changePreference("quietHoursEnabled", checked)}
               />
@@ -683,14 +779,13 @@ export function AccountDashboard({
                     From
                   </FieldLabel>
                   <Input
-                    disabled={!preferences.quietHoursEnabled}
+                    disabled={preferencesDisabled || !preferences.quietHoursEnabled}
                     id="quiet-hours-start"
                     onChange={(event) => {
-                      setPreferences((current) => ({
-                        ...current,
+                      setDraft({
+                        ...preferences,
                         quietHoursStart: event.target.value,
-                      }));
-                      setDirtyPreferences(true);
+                      });
                     }}
                     type="time"
                     value={preferences.quietHoursStart}
@@ -704,14 +799,13 @@ export function AccountDashboard({
                     To
                   </FieldLabel>
                   <Input
-                    disabled={!preferences.quietHoursEnabled}
+                    disabled={preferencesDisabled || !preferences.quietHoursEnabled}
                     id="quiet-hours-end"
                     onChange={(event) => {
-                      setPreferences((current) => ({
-                        ...current,
+                      setDraft({
+                        ...preferences,
                         quietHoursEnd: event.target.value,
-                      }));
-                      setDirtyPreferences(true);
+                      });
                     }}
                     type="time"
                     value={preferences.quietHoursEnd}
@@ -726,11 +820,11 @@ export function AccountDashboard({
                   Notification timezone
                 </FieldLabel>
                 <Input
+                  disabled={preferencesDisabled}
                   id="notification-timezone"
                   maxLength={64}
                   onChange={(event) => {
-                    setPreferences((current) => ({ ...current, timezone: event.target.value }));
-                    setDirtyPreferences(true);
+                    setDraft({ ...preferences, timezone: event.target.value });
                   }}
                   placeholder="Asia/Bangkok"
                   value={preferences.timezone}
@@ -739,17 +833,13 @@ export function AccountDashboard({
               <ToggleRow
                 checked={preferences.allowLiveDuringQuietHours}
                 description="ให้ประตูและใบแดงผ่าน Quiet Hours"
-                disabled={loading || busyKey === "preferences"}
+                disabled={preferencesDisabled}
                 label="Critical live alerts"
                 onCheckedChange={(checked) =>
                   changePreference("allowLiveDuringQuietHours", checked)
                 }
               />
-              <Button
-                className="w-full"
-                disabled={loading || !dirtyPreferences || busyKey === "preferences"}
-                onClick={() => void savePreferences()}
-              >
+              <Button className="w-full" disabled={!canSave} onClick={() => void savePreferences()}>
                 Save preferences
               </Button>
             </CardContent>

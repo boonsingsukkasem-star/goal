@@ -27,7 +27,9 @@ import { FootballReadService } from "../football/football-read.service";
 import { RuntimeCacheService } from "../platform/cache/runtime-cache.service";
 
 type DataRow = Record<string, unknown>;
-const cursorSchema = z.object({ discoveredAt: z.iso.datetime(), id: z.uuid() });
+// PostgREST returns timestamptz with an offset and up to six fractional digits.
+// Keep the original precision so adjacent stories are not skipped.
+const cursorSchema = z.object({ discoveredAt: z.iso.datetime({ offset: true }), id: z.uuid() });
 
 @Injectable()
 export class NewsService {
@@ -40,23 +42,25 @@ export class NewsService {
   ) {}
 
   async listFeed(input: {
+    articleId?: string;
     category?: NewsCategory;
     cursor?: string;
     language?: NewsLanguage;
     limit?: number;
   }) {
-    const language = input.language ?? "th";
+    const language = input.language ?? (input.articleId ? undefined : "th");
     const limit = input.limit ?? 20;
     let query = this.supabase
       .getClient()
       .from("news_articles")
       .select("*")
-      .eq("language", language)
       .eq("status", "published")
       .gt("expires_at", new Date().toISOString())
       .order("discovered_at", { ascending: false })
       .order("id", { ascending: false })
       .limit(limit + 1);
+    if (language) query = query.eq("language", language);
+    if (input.articleId) query = query.eq("id", input.articleId);
     if (input.category) query = query.eq("category", input.category);
     if (input.cursor) {
       const cursor = this.decodeCursor(input.cursor);
@@ -69,13 +73,42 @@ export class NewsService {
     const rows = (data ?? []) as DataRow[];
     const hasMore = rows.length > limit;
     const page = rows.slice(0, limit);
-    const articles = await this.hydrateRows(page);
+    const [articles, feedStatus] = await Promise.all([
+      this.hydrateRows(page),
+      !input.cursor && !input.category && !input.articleId
+        ? this.feedStatus(page[0]?.discovered_at)
+        : undefined,
+    ]);
     const last = page.at(-1);
     return newsArticlePageSchema.parse({
       data: articles,
+      ...(feedStatus ? { feedStatus } : {}),
       nextCursor:
         hasMore && last ? this.encodeCursor(String(last.discovered_at), String(last.id)) : null,
     });
+  }
+
+  private async feedStatus(
+    newest: unknown,
+  ): Promise<"current" | "stale" | "unavailable" | undefined> {
+    // One job publishes both languages. A delayed daily run gets a 12-hour grace period.
+    const cutoff = Date.now() - 36 * 60 * 60_000;
+    if (newest && Date.parse(String(newest)) >= cutoff) return "current";
+    if (newest) return "stale";
+    // A successful job can find no verified news. Distinguish that from an outage.
+    try {
+      const { data, error } = await this.supabase
+        .getClient()
+        .from("news_ingestion_runs")
+        .select("updated_at")
+        .eq("status", "completed")
+        .gte("updated_at", new Date(cutoff).toISOString())
+        .limit(1);
+      if (error) return undefined;
+      return data?.length ? "current" : "unavailable";
+    } catch {
+      return undefined;
+    }
   }
 
   async getTrending(language: NewsLanguage = "th", limit = 20) {
@@ -129,7 +162,8 @@ export class NewsService {
   }
 
   async getRelated(fixtureId: number, language: NewsLanguage = "th", limit = 8) {
-    await this.football.getFixture(fixtureId);
+    const [fixture] = await this.football.getFixtureSummariesByIds([fixtureId]);
+    if (!fixture) throw new NotFoundException("Fixture not found");
     const { data, error } = await this.supabase.getClient().rpc("get_related_news_ids", {
       p_fixture_id: fixtureId,
       p_language: language,

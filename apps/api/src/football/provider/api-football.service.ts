@@ -34,8 +34,21 @@ export class ApiFootballService {
     limit: number;
     observed: number;
   };
+  private planCheck?: ReturnType<ApiFootballService["fetchSubscription"]>;
+  private accessBlockedUntil = 0;
+
   async subscription() {
     if (this.planCache && Date.now() - this.planCache.checkedAt < 300_000) return this.planCache;
+    if (Date.now() < this.accessBlockedUntil) {
+      throw new ApiFootballRequestError("API-Football subscription is unavailable", 403);
+    }
+    this.planCheck ??= this.fetchSubscription().finally(() => {
+      this.planCheck = undefined;
+    });
+    return this.planCheck;
+  }
+
+  private async fetchSubscription() {
     const key = this.config.get("API_FOOTBALL_API_KEY", { infer: true });
     if (!key) throw new ServiceUnavailableException("API-Football is not configured");
     const url = new URL(
@@ -53,12 +66,18 @@ export class ApiFootballService {
         requests?: { current?: number; limit_day?: number };
       };
     };
-    if (
-      !response.ok ||
-      Object.keys(result.errors ?? {}).length ||
-      !result.response?.subscription?.active
-    )
+    const fields = Object.keys(result.errors ?? {}).join(",");
+    if (response.status === 429 || /rateLimit|requests|limit/i.test(fields)) {
+      const retry = Number(response.headers.get("retry-after")) || 60;
+      this.blockedUntil = Date.now() + retry * 1000;
+      throw new ApiFootballRequestError("API-Football status rate limit", 429, retry);
+    }
+    if (response.status >= 500)
+      throw new ApiFootballRequestError("API-Football status unavailable", response.status);
+    if (!response.ok || fields || !result.response?.subscription?.active) {
+      this.accessBlockedUntil = Date.now() + 300_000;
       throw new ApiFootballRequestError("API-Football subscription is unavailable", 403);
+    }
     this.planCache = {
       free: result.response.subscription.plan === "Free",
       checkedAt: Date.now(),
@@ -154,7 +173,7 @@ export class ApiFootballService {
           ? 429
           : /token|key|authentication/i.test(fields)
             ? 401
-            : /plan/i.test(fields)
+            : /plan|access/i.test(fields)
               ? 403
               : 422,
         retry,

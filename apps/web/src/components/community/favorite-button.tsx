@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
-import { configureGoalBrowserApi } from "@/lib/api-browser";
+import { useCommunityUser } from "./use-community-user";
 
 export function FavoriteButton({
   entityId,
@@ -14,52 +14,82 @@ export function FavoriteButton({
   entityId: number;
   entityType: "league" | "player" | "team";
 }) {
-  const [signedIn, setSignedIn] = useState<boolean | null>(null);
-  const [active, setActive] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
-
-  useEffect(() => {
-    let mounted = true;
-    const supabase = configureGoalBrowserApi();
-    void supabase.auth.getSession().then(async ({ data }) => {
-      if (!mounted) return;
-      const authenticated = Boolean(data.session);
-      setSignedIn(authenticated);
-      if (!authenticated) return;
-      try {
-        const favorites = await listMyFavorites();
-        if (mounted) {
-          setActive(
-            favorites.data.some(
-              (favorite) => favorite.entityId === entityId && favorite.entityType === entityType,
-            ),
-          );
-        }
-      } catch {
-        if (mounted) setFailed(true);
-      }
-    });
-    return () => {
-      mounted = false;
-    };
-  }, [entityId, entityType]);
-
-  if (signedIn === false) {
+  const userId = useCommunityUser();
+  if (userId === null) {
     return (
       <Button asChild variant="outline">
         <Link href="/login">เข้าสู่ระบบเพื่อเพิ่มรายการโปรด</Link>
       </Button>
     );
   }
+  if (!userId)
+    return (
+      <Button disabled variant="outline">
+        กำลังโหลด…
+      </Button>
+    );
+  return (
+    <FavoriteToggle
+      key={`${userId}:${entityType}:${entityId}`}
+      entityId={entityId}
+      entityType={entityType}
+    />
+  );
+}
+
+function FavoriteToggle({
+  entityId,
+  entityType,
+}: {
+  entityId: number;
+  entityType: "league" | "player" | "team";
+}) {
+  const [active, setActive] = useState<boolean | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    void listMyFavorites({ signal })
+      .then(({ data }) => {
+        if (!signal.aborted)
+          setActive(
+            data.some(
+              (favorite) => favorite.entityId === entityId && favorite.entityType === entityType,
+            ),
+          );
+      })
+      .catch(() => {
+        if (!signal.aborted) setFailed(true);
+      });
+    return () => controller.abort();
+  }, [entityId, entityType, attempt]);
+
+  if (active === null)
+    return (
+      <Button
+        disabled={!failed}
+        onClick={() => {
+          setFailed(false);
+          setAttempt((value) => value + 1);
+        }}
+        type="button"
+        variant="outline"
+      >
+        {failed ? "โหลดรายการโปรดไม่สำเร็จ · ลองใหม่" : "กำลังโหลด…"}
+      </Button>
+    );
 
   const toggle = async () => {
     setBusy(true);
     setFailed(false);
     try {
-      if (active) await removeMyFavorite(entityType, entityId);
-      else await addMyFavorite(entityType, entityId);
-      setActive((current) => !current);
+      const result = active
+        ? await removeMyFavorite(entityType, entityId)
+        : await addMyFavorite(entityType, entityId);
+      setActive(result.active);
     } catch {
       setFailed(true);
     } finally {
@@ -71,7 +101,7 @@ export function FavoriteButton({
     <div className="flex flex-wrap items-center gap-3">
       <Button
         aria-pressed={active}
-        disabled={busy || signedIn === null}
+        disabled={busy}
         onClick={() => void toggle()}
         type="button"
         variant={active ? "default" : "outline"}

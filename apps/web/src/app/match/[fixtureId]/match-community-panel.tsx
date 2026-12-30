@@ -9,7 +9,9 @@ import {
   type FanHeatmapResponse,
 } from "@goal-app/api-client";
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+
+import { useCommunityUser } from "@/components/community/use-community-user";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -19,96 +21,161 @@ import { configureGoalBrowserApi } from "@/lib/api-browser";
 type Team = { id: number; name: string };
 
 export function MatchCommunityPanel({ fixtureId, teams }: { fixtureId: number; teams: Team[] }) {
+  const userId = useCommunityUser();
+  return (
+    <FanPanel
+      key={`${fixtureId}:${userId ?? "guest"}`}
+      fixtureId={fixtureId}
+      teams={teams}
+      signedIn={Boolean(userId)}
+    />
+  );
+}
+
+function FanPanel({
+  fixtureId,
+  teams,
+  signedIn,
+}: {
+  fixtureId: number;
+  teams: Team[];
+  signedIn: boolean;
+}) {
   const [heatmap, setHeatmap] = useState<FanHeatmapResponse | null>(null);
-  const [signedIn, setSignedIn] = useState(false);
-  const [following, setFollowing] = useState(false);
+  const [heatmapError, setHeatmapError] = useState(false);
+  const [following, setFollowing] = useState<boolean | null>(null);
+  const [followError, setFollowError] = useState(false);
+  const [followAttempt, setFollowAttempt] = useState(0);
+  const [busy, setBusy] = useState(false);
   const [selectedTeam, setSelectedTeam] = useState<number | null>(null);
   const [message, setMessage] = useState<string | null>(null);
-
-  const configure = useCallback(() => {
-    return configureGoalBrowserApi({ optionalAuth: true });
-  }, []);
-
-  const refresh = useCallback(async () => {
-    configure();
-    setHeatmap(await getMatchFanHeatmap(fixtureId));
-  }, [configure, fixtureId]);
+  const revision = useRef(0);
 
   useEffect(() => {
-    const supabase = configure();
-    void Promise.resolve()
-      .then(refresh)
-      .catch(() => setMessage("Fan Heatmap ไม่พร้อมใช้งานชั่วคราว"));
-    if (supabase) {
-      void supabase.auth.getSession().then(({ data }) => {
-        const authenticated = Boolean(data.session);
-        setSignedIn(authenticated);
-        if (authenticated) {
-          void listMyMatchFollows()
-            .then(({ data: follows }) =>
-              setFollowing(follows.some((follow) => follow.fixtureId === fixtureId)),
-            )
-            .catch(() => undefined);
-        }
+    if (!signedIn) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    void listMyMatchFollows({ signal })
+      .then(({ data }) => {
+        if (!signal.aborted) setFollowing(data.some((follow) => follow.fixtureId === fixtureId));
+      })
+      .catch(() => {
+        if (!signal.aborted) setFollowError(true);
       });
-      const channel = supabase
-        .channel(`fan-heatmap:${fixtureId}`)
-        .on(
-          "postgres_changes",
-          {
-            event: "*",
-            filter: `fixture_id=eq.${fixtureId}`,
-            schema: "public",
-            table: "fixture_fan_heatmap_totals",
-          },
-          () => void refresh().catch(() => undefined),
-        )
-        .subscribe();
-      const fallback = window.setInterval(() => void refresh().catch(() => undefined), 15_000);
-      return () => {
-        window.clearInterval(fallback);
-        void supabase.removeChannel(channel);
-      };
-    }
-    const fallback = window.setInterval(() => void refresh().catch(() => undefined), 15_000);
-    return () => window.clearInterval(fallback);
-  }, [configure, fixtureId, refresh]);
+    return () => controller.abort();
+  }, [fixtureId, signedIn, followAttempt]);
 
   useEffect(() => {
-    if (!selectedTeam) return;
+    const supabase = configureGoalBrowserApi({ optionalAuth: true });
+    const controller = new AbortController();
+    const { signal } = controller;
+    let reading = false;
+    const refresh = () => {
+      if (reading || signal.aborted || document.hidden) return;
+      reading = true;
+      const version = revision.current;
+      void getMatchFanHeatmap(fixtureId, { signal })
+        .then((data) => {
+          if (signal.aborted || version !== revision.current) return;
+          setHeatmap(data);
+          setHeatmapError(false);
+        })
+        .catch(() => {
+          if (!signal.aborted && version === revision.current) setHeatmapError(true);
+        })
+        .finally(() => {
+          reading = false;
+        });
+    };
+    refresh();
+    const channel = supabase
+      ?.channel(`fan-heatmap:${fixtureId}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          filter: `fixture_id=eq.${fixtureId}`,
+          schema: "public",
+          table: "fixture_fan_heatmap_totals",
+        },
+        refresh,
+      )
+      .subscribe();
+    const fallback = window.setInterval(refresh, 15_000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      controller.abort();
+      window.clearInterval(fallback);
+      document.removeEventListener("visibilitychange", refresh);
+      if (channel) void supabase?.removeChannel(channel);
+    };
+  }, [fixtureId]);
+
+  useEffect(() => {
+    if (!selectedTeam || !signedIn) return;
+    const controller = new AbortController();
+    const { signal } = controller;
     const heartbeat = window.setInterval(() => {
-      configure();
-      void cheerForMatchTeam(fixtureId, { teamId: selectedTeam })
-        .then(setHeatmap)
-        .catch(() => undefined);
+      if (document.hidden) return;
+      const version = revision.current;
+      void cheerForMatchTeam(fixtureId, { teamId: selectedTeam }, { signal })
+        .then((data) => {
+          if (signal.aborted || version !== revision.current) return;
+          setHeatmap(data);
+          setHeatmapError(false);
+        })
+        .catch(() => {
+          if (!signal.aborted && version === revision.current) {
+            setSelectedTeam(null);
+            setMessage("เชียร์ต่อเนื่องไม่สำเร็จ กรุณาเลือกทีมอีกครั้ง");
+          }
+        });
     }, 4 * 60_000);
-    return () => window.clearInterval(heartbeat);
-  }, [configure, fixtureId, selectedTeam]);
+    return () => {
+      controller.abort();
+      window.clearInterval(heartbeat);
+    };
+  }, [fixtureId, selectedTeam, signedIn]);
 
   const toggleFollow = async () => {
-    configure();
+    if (followError) {
+      setFollowError(false);
+      setFollowAttempt((value) => value + 1);
+      return;
+    }
+    if (busy || following === null) return;
+    setBusy(true);
     setMessage(null);
     try {
-      if (following) await unfollowMatch(fixtureId);
-      else
-        await followMatch(fixtureId, {
-          liveAlertsDuringQuietHours: false,
-          notificationsEnabled: true,
-        });
-      setFollowing(!following);
+      const result = following
+        ? await unfollowMatch(fixtureId)
+        : await followMatch(fixtureId, {
+            liveAlertsDuringQuietHours: false,
+            notificationsEnabled: true,
+          });
+      setFollowing(result.active);
     } catch {
       setMessage("อัปเดตการ Follow ไม่สำเร็จ");
+    } finally {
+      setBusy(false);
     }
   };
 
   const cheer = async (teamId: number) => {
-    configure();
+    if (busy) return;
+    setBusy(true);
     setMessage(null);
+    revision.current += 1;
     try {
-      setHeatmap(await cheerForMatchTeam(fixtureId, { teamId }));
+      const data = await cheerForMatchTeam(fixtureId, { teamId });
+      revision.current += 1;
+      setHeatmap(data);
+      setHeatmapError(false);
       setSelectedTeam(teamId);
     } catch {
       setMessage("ส่งแรงเชียร์ไม่สำเร็จ");
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -122,8 +189,19 @@ export function MatchCommunityPanel({ fixtureId, teams }: { fixtureId: number; t
           <h2 className="mt-1 font-headline text-3xl font-bold">Fan Heatmap</h2>
         </div>
         {signedIn ? (
-          <Button onClick={toggleFollow} type="button" variant={following ? "outline" : "default"}>
-            {following ? "Following ✓" : "Follow match"}
+          <Button
+            disabled={busy || (following === null && !followError)}
+            onClick={toggleFollow}
+            type="button"
+            variant={following ? "outline" : "default"}
+          >
+            {followError
+              ? "โหลดสถานะ Follow อีกครั้ง"
+              : following === null
+                ? "กำลังโหลด…"
+                : following
+                  ? "Following ✓"
+                  : "Follow match"}
           </Button>
         ) : (
           <Link className="text-sm text-primary" href="/login">
@@ -132,7 +210,12 @@ export function MatchCommunityPanel({ fixtureId, teams }: { fixtureId: number; t
         )}
       </div>
       <p className="mt-2 text-sm text-muted-foreground">
-        ผู้เชียร์ที่ active ใน 5 นาทีล่าสุด {heatmap?.totalSupporters ?? 0} คน — แสดงเฉพาะยอดรวม
+        {heatmapError
+          ? "ข้อมูลการเชียร์อาจล่าช้า"
+          : heatmap
+            ? `ผู้เชียร์ที่ active ใน 5 นาทีล่าสุด ${heatmap.totalSupporters} คน`
+            : "กำลังโหลดข้อมูลการเชียร์…"}{" "}
+        · แสดงเฉพาะยอดรวม
       </p>
       <div className="mt-5 grid gap-3 sm:grid-cols-2">
         {teams.map((team) => {
@@ -140,19 +223,23 @@ export function MatchCommunityPanel({ fixtureId, teams }: { fixtureId: number; t
           return (
             <Button
               className="h-auto w-full flex-col items-stretch overflow-hidden border-border bg-background p-0 text-left font-body normal-case tracking-normal"
-              disabled={!signedIn}
+              disabled={!signedIn || busy}
+              aria-pressed={selectedTeam === team.id}
               key={team.id}
               onClick={() => cheer(team.id)}
               type="button"
               variant="outline"
             >
               <div className="p-4">
-                <span className="font-semibold">{team.name}</span>
+                <span className="font-semibold">
+                  {team.name}
+                  {selectedTeam === team.id ? " ✓" : ""}
+                </span>
                 <span className="float-right font-headline text-2xl text-primary">
-                  {total?.percentage ?? 0}%
+                  {total ? `${total.percentage}%` : "–"}
                 </span>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  {total?.supporters ?? 0} supporters
+                  {total?.supporters ?? "–"} supporters
                 </p>
               </div>
               <Progress

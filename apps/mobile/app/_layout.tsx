@@ -19,7 +19,7 @@ import { useFonts } from "expo-font";
 import * as Notifications from "expo-notifications";
 import { router, Stack } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { AppState, Platform } from "react-native";
 
 import { AuthProvider, useAuth } from "@/lib/auth/auth-context";
@@ -57,6 +57,7 @@ function PushRegistrationLifecycle() {
 }
 
 export default function RootLayout() {
+  const handledNotification = useRef<string | null>(null);
   const [loaded, error] = useFonts({
     ArchivoNarrow_400Regular,
     ArchivoNarrow_600SemiBold,
@@ -77,24 +78,34 @@ export default function RootLayout() {
   }, [error, loaded]);
 
   useEffect(() => {
-    if (Platform.OS === "web") return;
+    if (Platform.OS === "web" || (!loaded && !error)) return;
+    let active = true;
     const openFixture = (response: Notifications.NotificationResponse | null) => {
-      const articleId = response?.notification.request.content.data?.articleId;
+      if (!active || !response) return;
+      const request = response.notification.request;
+      if (handledNotification.current === request.identifier) return;
+      handledNotification.current = request.identifier;
+      const articleId = request.content.data?.articleId;
       if (typeof articleId === "string" && articleId.length > 0) {
-        router.push("/news");
-        void Notifications.clearLastNotificationResponseAsync();
+        router.push({ pathname: "/news", params: { articleId } });
+        void Notifications.clearLastNotificationResponseAsync().catch(() => undefined);
         return;
       }
-      const fixtureId = Number(response?.notification.request.content.data?.fixtureId);
+      const fixtureId = Number(request.content.data?.fixtureId);
       if (Number.isInteger(fixtureId) && fixtureId > 0) {
         router.push({ pathname: "/match/[fixtureId]", params: { fixtureId: String(fixtureId) } });
-        void Notifications.clearLastNotificationResponseAsync();
+        void Notifications.clearLastNotificationResponseAsync().catch(() => undefined);
       }
     };
-    void Notifications.getLastNotificationResponseAsync().then(openFixture);
+    void Notifications.getLastNotificationResponseAsync()
+      .then(openFixture)
+      .catch(() => undefined);
     const subscription = Notifications.addNotificationResponseReceivedListener(openFixture);
-    return () => subscription.remove();
-  }, []);
+    return () => {
+      active = false;
+      subscription.remove();
+    };
+  }, [loaded, error]);
 
   if (!loaded && !error) return null;
 

@@ -11,7 +11,7 @@ import { getFixtureTeams } from "@/components/score/score-components";
 import { Button } from "@/components/ui/button";
 import { StatePanel } from "@/components/shared/state-panel";
 import { goalApi } from "@/lib/api";
-import { fixtureStatus, isFixtureUpcoming } from "@/lib/fixture-status";
+import { feedIssueMessage, fixtureStatus, isFixtureUpcoming } from "@/lib/fixture-status";
 import {
   groupHomeFixtures,
   homeDateLabel,
@@ -31,14 +31,16 @@ type Selection = { date: string; filter: HomeFixtureFilter };
 export function HomeFixtureBoard({
   initial,
   initialError = false,
+  initialFilter = "all",
   todayKey,
 }: {
   initial: FootballFixturePage;
   initialError?: boolean;
+  initialFilter?: HomeFixtureFilter;
   todayKey: string;
 }) {
   const [today, setToday] = useState(todayKey);
-  const [selection, setSelection] = useState<Selection>({ date: todayKey, filter: "all" });
+  const [selection, setSelection] = useState<Selection>({ date: todayKey, filter: initialFilter });
   const [page, setPage] = useState(initial);
   const [error, setError] = useState(initialError);
   const [loading, setLoading] = useState(false);
@@ -133,6 +135,7 @@ export function HomeFixtureBoard({
     [],
   );
 
+  const feedIssue = feedIssueMessage(page.feed?.issueCode);
   const groups = groupHomeFixtures(page.data);
   const tomorrow = shiftHomeDate(selection.date, 1);
 
@@ -216,15 +219,17 @@ export function HomeFixtureBoard({
       {page.feed && (
         <p className="text-xs leading-relaxed text-muted-foreground" role="status">
           API-Football ·{" "}
-          {page.feed.plan === "free"
-            ? "Free plan: ดึงโปรแกรมใหม่ได้เมื่อวาน–พรุ่งนี้ อัปเดตประมาณทุก 1 ชั่วโมง"
-            : `อัปเดตประมาณทุก ${page.feed.refreshSeconds} วินาที`}
+          {feedIssue ? (
+            <span className="font-semibold text-foreground">
+              {feedIssue} · แสดงเฉพาะข้อมูลที่บันทึกไว้
+            </span>
+          ) : page.feed.plan === "free" ? (
+            "แพ็กเกจ Free ดึงโปรแกรมได้ตั้งแต่เมื่อวานถึงพรุ่งนี้ อัปเดตประมาณทุก 1 ชั่วโมง"
+          ) : (
+            `อัปเดตประมาณทุก ${page.feed.refreshSeconds} วินาที`
+          )}
           {page.feed.liveUpdatedAt &&
             ` · ตรวจผลล่าสุด ${new Intl.DateTimeFormat("th-TH", { dateStyle: "short", timeStyle: "short", timeZone: "Asia/Bangkok" }).format(new Date(page.feed.liveUpdatedAt))}`}
-          {page.feed.issueCode &&
-            (page.feed.issueCode === "quota"
-              ? " · โควตาผู้ให้บริการใกล้หมด กำลังแสดงข้อมูลที่บันทึกไว้"
-              : " · การซิงก์ข้อมูลล่าสุดมีปัญหา ระบบจะลองใหม่อัตโนมัติ")}
         </p>
       )}
       {error && (
@@ -255,16 +260,20 @@ export function HomeFixtureBoard({
         ) : !error && groups.length === 0 ? (
           <StatePanel
             title={
-              selection.filter === "live"
-                ? "ไม่มีการแข่งขันสดในช่วงนี้"
-                : selection.filter === "finished"
-                  ? "ยังไม่มีผลการแข่งขันในช่วงนี้"
-                  : "ยังไม่มีโปรแกรมในช่วงนี้"
+              feedIssue
+                ? "ยังยืนยันข้อมูลการแข่งขันไม่ได้"
+                : selection.filter === "live"
+                  ? "ไม่มีการแข่งขันสดในช่วงนี้"
+                  : selection.filter === "finished"
+                    ? "ยังไม่มีผลการแข่งขันในช่วงนี้"
+                    : "ยังไม่มีโปรแกรมในช่วงนี้"
             }
             description={
-              page.feed?.plan === "free"
-                ? "แพ็กเกจปัจจุบันดึงข้อมูลใหม่ได้เฉพาะเมื่อวาน วันนี้ และพรุ่งนี้ วันที่อื่นอาจยังไม่เคยถูกบันทึก"
-                : "อาจไม่มีคู่แข่งในช่วงที่เลือก หรือข้อมูลยังไม่ถูกซิงก์ ลองเลือกวันอื่นหรือเปลี่ยนตัวกรอง"
+              feedIssue
+                ? "ขณะนี้ไม่มีข้อมูลที่บันทึกไว้สำหรับช่วงนี้ ระบบจะลองเชื่อมต่อใหม่อัตโนมัติ"
+                : page.feed?.plan === "free"
+                  ? "แพ็กเกจปัจจุบันดึงข้อมูลใหม่ได้เฉพาะเมื่อวาน วันนี้ และพรุ่งนี้ วันที่อื่นอาจยังไม่เคยถูกบันทึก"
+                  : "อาจไม่มีคู่แข่งในช่วงที่เลือก หรือข้อมูลยังไม่ถูกซิงก์ ลองเลือกวันอื่นหรือเปลี่ยนตัวกรอง"
             }
           />
         ) : null}

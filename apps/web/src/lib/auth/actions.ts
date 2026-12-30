@@ -5,10 +5,16 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { getAuthProviders } from "@/lib/supabase/providers";
+
+function callbackUrl() {
+  return new URL("/auth/callback", process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000");
+}
 
 function value(formData: FormData, key: string): string {
   const result = formData.get(key);
-  return typeof result === "string" ? result.trim() : "";
+  if (typeof result !== "string") return "";
+  return key === "password" || key === "passwordConfirmation" ? result : result.trim();
 }
 
 function loginError(code: string, mode?: "forgot" | "reset" | "signup"): never {
@@ -36,7 +42,7 @@ export async function signUpWithPassword(formData: FormData): Promise<void> {
   const supabase = await createSupabaseServerClient();
   const { data, error } = await supabase.auth.signUp({
     email,
-    options: { data: { display_name: displayName } },
+    options: { data: { display_name: displayName }, emailRedirectTo: callbackUrl().toString() },
     password,
   });
   if (error) loginError("signup-failed", "signup");
@@ -46,11 +52,12 @@ export async function signUpWithPassword(formData: FormData): Promise<void> {
 export async function continueWithProvider(formData: FormData): Promise<void> {
   const provider = value(formData, "provider");
   if (provider !== "google" && provider !== "facebook") loginError("invalid-provider");
+  if (!(await getAuthProviders()).providers.includes(provider)) loginError("invalid-provider");
 
   const supabase = await createSupabaseServerClient();
   const { data, error } = await supabase.auth.signInWithOAuth({
     options: {
-      redirectTo: `${process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000"}/auth/callback`,
+      redirectTo: callbackUrl().toString(),
     },
     provider,
   });
@@ -60,13 +67,12 @@ export async function continueWithProvider(formData: FormData): Promise<void> {
 
 export async function requestPasswordReset(formData: FormData): Promise<void> {
   const email = value(formData, "email");
-  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000";
-  const callbackUrl = new URL("/auth/callback", siteUrl);
-  callbackUrl.searchParams.set("next", "/login?mode=reset");
+  const callback = callbackUrl();
+  callback.searchParams.set("next", "/login?mode=reset");
 
   const supabase = await createSupabaseServerClient();
   const { error } = await supabase.auth.resetPasswordForEmail(email, {
-    redirectTo: callbackUrl.toString(),
+    redirectTo: callback.toString(),
   });
   if (error) loginError("reset-request", "forgot");
   redirect("/login?message=reset-email");
@@ -90,10 +96,11 @@ export async function updatePassword(formData: FormData): Promise<void> {
 export async function linkProvider(formData: FormData): Promise<void> {
   const provider = value(formData, "provider");
   if (provider !== "google" && provider !== "facebook") redirect("/account?error=provider");
+  if (!(await getAuthProviders()).providers.includes(provider)) redirect("/account?error=provider");
   const supabase = await createSupabaseServerClient();
   const { data, error } = await supabase.auth.linkIdentity({
     options: {
-      redirectTo: `${process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000"}/auth/callback?linked=1`,
+      redirectTo: `${callbackUrl()}?linked=1`,
     },
     provider,
   });
@@ -108,7 +115,8 @@ export async function updateProfile(formData: FormData): Promise<void> {
   const timezone = value(formData, "timezone");
 
   if (!displayName || displayName.length > 80) redirect("/account?error=profile");
-  if (avatarUrl && !avatarUrl.startsWith("https://")) redirect("/account?error=avatar");
+  if (avatarUrl && (!URL.canParse(avatarUrl) || new URL(avatarUrl).protocol !== "https:"))
+    redirect("/account?error=avatar");
   if (locale !== "th-TH" && locale !== "en-US") redirect("/account?error=locale");
   try {
     new Intl.DateTimeFormat("en-US", { timeZone: timezone }).format();
@@ -127,7 +135,9 @@ export async function updateProfile(formData: FormData): Promise<void> {
       locale,
       timezone,
     })
-    .eq("user_id", userData.user.id);
+    .eq("user_id", userData.user.id)
+    .select("user_id")
+    .single();
   if (error) redirect("/account?error=profile-save");
 
   revalidatePath("/account");

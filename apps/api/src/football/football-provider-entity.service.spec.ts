@@ -2,6 +2,29 @@ import { describe, expect, it, vi } from "vitest";
 import { FootballProviderEntityService } from "./football-provider-entity.service";
 
 describe("API-Football search pagination", () => {
+  it("falls back to locally indexed matches when upstream search is unavailable", async () => {
+    const q = {
+      select: () => q,
+      eq: () => q,
+      not: () => q,
+      order: () => q,
+      ilike: vi.fn(() => q),
+      maybeSingle: async () => ({ data: null, error: null }),
+      range: async () => ({
+        data: [{ id: 502, name: "Liverpool", short_code: "LIV", founded: 1892, image_url: null }],
+        error: null,
+      }),
+    };
+    const client = { from: () => q, rpc: async () => ({ data: true, error: null }) };
+    const service = new FootballProviderEntityService(
+      { getClient: () => client } as never,
+      { request: vi.fn().mockRejectedValue(new Error("plan")) } as never,
+    );
+    const page = await service.list("team", { page: 1, perPage: 10, query: "Liverpool" });
+    expect(q.ilike).toHaveBeenCalledWith("name", "%Liverpool%");
+    expect(page.data[0]).toMatchObject({ entityType: "team", id: 502 });
+  });
+
   it("retains a complete upstream page and serves later app pages without another provider request", async () => {
     let cached: unknown = null;
     const rows = new Map<number, Record<string, unknown>>();

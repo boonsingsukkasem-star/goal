@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  followMatch,
   getNotificationPreferences,
   getPersonalizedFootballFeed,
   listMyFavorites,
@@ -28,7 +29,7 @@ import { Field, FieldContent, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
-import { configureGoalBrowserApi } from "@/lib/api-browser";
+import { useCommunityUser } from "@/components/community/use-community-user";
 
 const preferenceLabels: Array<[keyof NotificationPreferences, string]> = [
   ["goal", "ประตู"],
@@ -43,90 +44,168 @@ const preferenceLabels: Array<[keyof NotificationPreferences, string]> = [
   ["trendingNews", "ข่าวฟุตบอลมาแรง"],
 ];
 
+const reasonLabels = {
+  favorite_league: "ลีกโปรด",
+  favorite_player: "นักเตะโปรด",
+  favorite_team: "ทีมโปรด",
+  followed_match: "แมตช์ที่ติดตาม",
+};
+
+function Loading() {
+  return (
+    <div className="mt-10 flex items-center gap-2 text-sm text-muted-foreground" role="status">
+      <Spinner /> กำลังโหลดข้อมูลของคุณ…
+    </div>
+  );
+}
+
 export function CommunityDashboard() {
-  const [signedIn, setSignedIn] = useState<boolean | null>(null);
+  const userId = useCommunityUser();
+  if (userId === undefined) return <Loading />;
+  if (userId) return <PersonalDashboard key={userId} />;
+  return (
+    <section className="mt-8 rounded-[2rem] border border-primary/30 bg-surface p-8 text-center">
+      <h2 className="font-headline text-4xl font-bold">สร้างหน้าฟุตบอลที่เป็นของคุณ</h2>
+      <p className="mx-auto mt-3 max-w-xl text-foreground-warm">
+        เข้าสู่ระบบเพื่อติดตามทีม นักเตะ ลีก และแมตช์ พร้อมควบคุมการแจ้งเตือนทุกประเภท
+      </p>
+      <Button asChild className="mt-6">
+        <Link href="/login">เข้าสู่ระบบ</Link>
+      </Button>
+    </section>
+  );
+}
+
+function PersonalDashboard() {
   const [favorites, setFavorites] = useState<FavoritesResponse["data"]>([]);
   const [follows, setFollows] = useState<MatchFollowsResponse["data"]>([]);
   const [feed, setFeed] = useState<PersonalizedFeedResponse["data"]>([]);
-  const [history, setHistory] = useState<NotificationHistoryResponse["data"]>([]);
+  const [history, setHistory] = useState<NotificationHistoryResponse>({
+    data: [],
+    nextCursor: null,
+  });
   const [preferences, setPreferences] = useState<NotificationPreferences | null>(null);
+  const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
+  const [failed, setFailed] = useState<string[]>([]);
+  const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
 
-  const configure = useCallback(() => {
-    return configureGoalBrowserApi();
+  const load = useCallback(async (signal?: AbortSignal) => {
+    const results = await Promise.allSettled([
+      listMyFavorites({ signal }),
+      listMyMatchFollows({ signal }),
+      getPersonalizedFootballFeed({ limit: 20 }, { signal }),
+      getNotificationPreferences({ signal }),
+      listMyNotifications({ limit: 10 }, { signal }),
+    ]);
+    if (signal?.aborted) return;
+    const [favoriteResult, followResult, feedResult, preferenceResult, historyResult] = results;
+    if (favoriteResult.status === "fulfilled") setFavorites(favoriteResult.value.data);
+    if (followResult.status === "fulfilled") setFollows(followResult.value.data);
+    if (feedResult.status === "fulfilled") setFeed(feedResult.value.data);
+    if (preferenceResult.status === "fulfilled")
+      setPreferences((draft) => draft ?? preferenceResult.value);
+    if (historyResult.status === "fulfilled") setHistory(historyResult.value);
+    const names = [
+      "รายการโปรด",
+      "แมตช์ที่ติดตาม",
+      "Feed",
+      "การตั้งค่าแจ้งเตือน",
+      "ประวัติการแจ้งเตือน",
+    ];
+    setFailed(names.filter((_, i) => results[i]?.status === "rejected"));
+    setLoaded(true);
   }, []);
 
-  const load = useCallback(async () => {
-    configure();
-    const [favoriteResult, followResult, feedResult, preferenceResult, historyResult] =
-      await Promise.all([
-        listMyFavorites(),
-        listMyMatchFollows(),
-        getPersonalizedFootballFeed({ limit: 20 }),
-        getNotificationPreferences(),
-        listMyNotifications({ limit: 10 }),
-      ]);
-    setFavorites(favoriteResult.data);
-    setFollows(followResult.data);
-    setFeed(feedResult.data);
-    setPreferences(preferenceResult);
-    setHistory(historyResult.data);
-  }, [configure]);
-
   useEffect(() => {
-    void Promise.resolve()
-      .then(() => configure())
-      .then((supabase) => supabase.auth.getSession())
-      .then(({ data }) => {
-        const authenticated = Boolean(data.session);
-        setSignedIn(authenticated);
-        if (authenticated) void load().catch(() => setMessage("โหลดข้อมูลส่วนตัวไม่ได้ชั่วคราว"));
-      })
-      .catch(() => setSignedIn(false));
-  }, [configure, load]);
+    const controller = new AbortController();
+    void Promise.resolve().then(() => {
+      if (!controller.signal.aborted) return load(controller.signal);
+    });
+    return () => controller.abort();
+  }, [load]);
 
-  const savePreferences = async () => {
-    if (!preferences) return;
+  async function run(action: () => Promise<void>, failure: string) {
+    if (busy) return;
     setBusy(true);
     setMessage(null);
     try {
-      configure();
-      setPreferences(await updateNotificationPreferences(preferences));
-      setMessage("บันทึกการแจ้งเตือนแล้ว");
+      await action();
     } catch {
-      setMessage("บันทึกการแจ้งเตือนไม่สำเร็จ");
+      setMessage({ text: failure, error: true });
     } finally {
       setBusy(false);
     }
-  };
-
-  if (signedIn === null) {
-    return (
-      <div className="mt-10 flex items-center gap-2 text-sm text-muted-foreground">
-        <Spinner /> กำลังโหลดข้อมูลของคุณ…
-      </div>
-    );
-  }
-  if (!signedIn) {
-    return (
-      <section className="mt-8 rounded-[2rem] border border-primary/30 bg-surface p-8 text-center">
-        <h2 className="font-headline text-4xl font-bold">สร้างหน้าฟุตบอลที่เป็นของคุณ</h2>
-        <p className="mx-auto mt-3 max-w-xl text-foreground-warm">
-          เข้าสู่ระบบเพื่อติดตามทีม นักเตะ ลีก และแมตช์ พร้อมควบคุมการแจ้งเตือนทุกประเภท
-        </p>
-        <Button asChild className="mt-6">
-          <Link href="/login">เข้าสู่ระบบ</Link>
-        </Button>
-      </section>
-    );
   }
 
+  function updateFollow(
+    follow: MatchFollowsResponse["data"][number],
+    options: { notificationsEnabled?: boolean; liveAlertsDuringQuietHours?: boolean },
+  ) {
+    return run(async () => {
+      const { follow: saved } = await followMatch(follow.fixtureId, {
+        notificationsEnabled: follow.notificationsEnabled,
+        liveAlertsDuringQuietHours: follow.liveAlertsDuringQuietHours,
+        ...options,
+      });
+      if (!saved) throw new Error("Missing follow");
+      setFollows((rows) =>
+        rows.map((row) => (row.fixtureId === saved.fixtureId ? { ...row, ...saved } : row)),
+      );
+    }, "บันทึกการแจ้งเตือนของแมตช์ไม่สำเร็จ");
+  }
+
+  async function savePreferences() {
+    if (!preferences) return;
+    try {
+      new Intl.DateTimeFormat("th-TH", { timeZone: preferences.timezone });
+    } catch {
+      setMessage({ text: "กรุณาระบุเขตเวลาให้ถูกต้อง เช่น Asia/Bangkok", error: true });
+      return;
+    }
+    await run(async () => {
+      setPreferences(await updateNotificationPreferences(preferences));
+      setMessage({ text: "บันทึกการแจ้งเตือนแล้ว" });
+    }, "บันทึกการแจ้งเตือนไม่สำเร็จ");
+  }
+
+  function loadMore() {
+    const cursor = history.nextCursor;
+    if (!cursor) return;
+    return run(async () => {
+      const page = await listMyNotifications({ limit: 10, cursor });
+      setHistory((current) => ({
+        data: [...current.data, ...page.data],
+        nextCursor: page.nextCursor,
+      }));
+    }, "โหลดประวัติการแจ้งเตือนเพิ่มเติมไม่สำเร็จ");
+  }
+
+  if (!loaded) return <Loading />;
   return (
     <div className="mt-8 grid gap-5 lg:grid-cols-2">
+      {failed.length > 0 && (
+        <Alert className="lg:col-span-2" variant="destructive">
+          <AlertDescription>
+            โหลดข้อมูลต่อไปนี้ไม่สำเร็จ {failed.join(" · ")}
+            <Button
+              size="sm"
+              disabled={busy}
+              onClick={() => void run(() => load(), "โหลดข้อมูลไม่สำเร็จ")}
+              variant="outline"
+            >
+              ลองใหม่
+            </Button>
+          </AlertDescription>
+        </Alert>
+      )}
       {message && (
-        <Alert className="lg:col-span-2" role="status" variant="success">
-          <AlertDescription>{message}</AlertDescription>
+        <Alert
+          className="lg:col-span-2"
+          role="status"
+          variant={message.error ? "destructive" : "success"}
+        >
+          <AlertDescription>{message.text}</AlertDescription>
         </Alert>
       )}
 
@@ -143,7 +222,11 @@ export function CommunityDashboard() {
           </Button>
           <div className="mt-5 flex flex-wrap gap-2">
             {favorites.length === 0 ? (
-              <p className="text-sm text-muted-foreground">ยังไม่มีทีม นักเตะ หรือลีกที่ติดตาม</p>
+              <p className="text-sm text-muted-foreground">
+                {failed.includes("รายการโปรด")
+                  ? "โหลดข้อมูลไม่สำเร็จ"
+                  : "ยังไม่มีทีม นักเตะ หรือลีกที่ติดตาม"}
+              </p>
             ) : (
               favorites.map((favorite) => (
                 <FavoriteChip
@@ -151,14 +234,12 @@ export function CommunityDashboard() {
                   href={`/${favorite.entityType}/${favorite.entityId}`}
                   key={`${favorite.entityType}-${favorite.entityId}`}
                   label={favorite.name}
-                  onRemove={() => {
-                    setBusy(true);
-                    configure();
-                    void removeMyFavorite(favorite.entityType, favorite.entityId)
-                      .then(load)
-                      .catch(() => setMessage("ลบรายการโปรดไม่ได้"))
-                      .finally(() => setBusy(false));
-                  }}
+                  onRemove={() =>
+                    void run(async () => {
+                      await removeMyFavorite(favorite.entityType, favorite.entityId);
+                      await load();
+                    }, "ลบรายการโปรดไม่ได้")
+                  }
                   variant="pill"
                 />
               ))
@@ -174,32 +255,56 @@ export function CommunityDashboard() {
         <CardContent className="space-y-3">
           {follows.length === 0 ? (
             <p className="text-sm text-muted-foreground">
-              กด Follow ได้จากหน้ารายละเอียดการแข่งขัน
+              {failed.includes("แมตช์ที่ติดตาม")
+                ? "โหลดข้อมูลไม่สำเร็จ"
+                : "กด Follow ได้จากหน้ารายละเอียดการแข่งขัน"}
             </p>
           ) : (
             follows.map((follow) => (
-              <FollowedMatchRow
-                action={
-                  <Button
-                    className="text-muted-foreground"
-                    onClick={() => {
-                      setBusy(true);
-                      configure();
-                      void unfollowMatch(follow.fixtureId)
-                        .then(load)
-                        .catch(() => setMessage("ยกเลิก Follow ไม่ได้"))
-                        .finally(() => setBusy(false));
-                    }}
-                    size="sm"
-                    type="button"
-                    variant="ghost"
-                  >
-                    Unfollow
-                  </Button>
-                }
-                fixture={follow.fixture}
-                key={follow.fixtureId}
-              />
+              <div className="space-y-2 pb-3" key={follow.fixtureId}>
+                <FollowedMatchRow
+                  action={
+                    <Button
+                      className="text-muted-foreground"
+                      disabled={busy}
+                      onClick={() =>
+                        void run(async () => {
+                          await unfollowMatch(follow.fixtureId);
+                          await load();
+                        }, "ยกเลิก Follow ไม่ได้")
+                      }
+                      size="sm"
+                      type="button"
+                      variant="ghost"
+                    >
+                      Unfollow
+                    </Button>
+                  }
+                  fixture={follow.fixture}
+                />
+                <div className="flex flex-wrap gap-4 px-2 text-sm">
+                  <label className="flex items-center gap-2">
+                    <Switch
+                      checked={follow.notificationsEnabled}
+                      disabled={busy}
+                      onCheckedChange={(notificationsEnabled) =>
+                        void updateFollow(follow, { notificationsEnabled })
+                      }
+                    />
+                    แจ้งเตือนแมตช์นี้
+                  </label>
+                  <label className="flex items-center gap-2">
+                    <Switch
+                      checked={follow.liveAlertsDuringQuietHours}
+                      disabled={busy || !follow.notificationsEnabled}
+                      onCheckedChange={(liveAlertsDuringQuietHours) =>
+                        void updateFollow(follow, { liveAlertsDuringQuietHours })
+                      }
+                    />
+                    แจ้งช่วงถ่ายทอดสดแม้อยู่ในเวลาเงียบ
+                  </label>
+                </div>
+              </div>
             ))
           )}
         </CardContent>
@@ -212,7 +317,9 @@ export function CommunityDashboard() {
         <CardContent className="grid gap-3 md:grid-cols-2">
           {feed.length === 0 ? (
             <p className="text-sm text-muted-foreground">
-              เพิ่มรายการโปรดหรือ Follow แมตช์เพื่อสร้าง Feed
+              {failed.includes("Feed")
+                ? "โหลดข้อมูลไม่สำเร็จ"
+                : "เพิ่มรายการโปรดหรือ Follow แมตช์เพื่อสร้าง Feed"}
             </p>
           ) : (
             feed.map(({ fixture, reasons }) => (
@@ -225,7 +332,9 @@ export function CommunityDashboard() {
                 <p className="mt-2 font-semibold">
                   {fixture.participants.map(({ team }) => team.name).join(" vs ")}
                 </p>
-                <p className="mt-2 text-xs text-muted-foreground">{reasons.join(" · ")}</p>
+                <p className="mt-2 text-xs text-muted-foreground">
+                  {reasons.map((reason) => reasonLabels[reason]).join(" · ")}
+                </p>
               </Link>
             ))
           )}
@@ -238,69 +347,102 @@ export function CommunityDashboard() {
             <CardTitle>การแจ้งเตือน</CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="grid gap-3 sm:grid-cols-2">
-              {preferenceLabels.map(([key, label]) => (
-                <Field className="flex-row items-center" key={key}>
-                  <Checkbox
-                    checked={Boolean(preferences[key])}
-                    id={`community-pref-${key}`}
-                    onCheckedChange={(checked) =>
-                      setPreferences((current) =>
-                        current ? { ...current, [key]: Boolean(checked) } : current,
-                      )
-                    }
-                  />
+            <fieldset disabled={busy}>
+              <div className="grid gap-3 sm:grid-cols-2">
+                {preferenceLabels.map(([key, label]) => (
+                  <Field className="flex-row items-center" key={key}>
+                    <Checkbox
+                      checked={Boolean(preferences[key])}
+                      id={`community-pref-${key}`}
+                      onCheckedChange={(checked) =>
+                        setPreferences((current) =>
+                          current ? { ...current, [key]: Boolean(checked) } : current,
+                        )
+                      }
+                    />
+                    <FieldLabel
+                      className="font-body text-sm normal-case tracking-normal"
+                      htmlFor={`community-pref-${key}`}
+                    >
+                      {label}
+                    </FieldLabel>
+                  </Field>
+                ))}
+              </div>
+              <Field className="mt-5" orientation="horizontal">
+                <FieldContent>
                   <FieldLabel
                     className="font-body text-sm normal-case tracking-normal"
-                    htmlFor={`community-pref-${key}`}
+                    htmlFor="community-quiet-hours"
                   >
-                    {label}
+                    เปิด Quiet hours
                   </FieldLabel>
+                </FieldContent>
+                <Switch
+                  checked={preferences.quietHoursEnabled}
+                  id="community-quiet-hours"
+                  onCheckedChange={(checked) =>
+                    setPreferences({ ...preferences, quietHoursEnabled: checked })
+                  }
+                />
+              </Field>
+              <div className="mt-3 flex gap-3">
+                <Field className="max-w-36">
+                  <FieldLabel htmlFor="community-quiet-hours-start">เริ่ม</FieldLabel>
+                  <Input
+                    id="community-quiet-hours-start"
+                    onChange={(event) =>
+                      setPreferences({ ...preferences, quietHoursStart: event.target.value })
+                    }
+                    type="time"
+                    value={preferences.quietHoursStart}
+                  />
                 </Field>
-              ))}
-            </div>
-            <Field className="mt-5" orientation="horizontal">
-              <FieldContent>
-                <FieldLabel
-                  className="font-body text-sm normal-case tracking-normal"
-                  htmlFor="community-quiet-hours"
-                >
-                  เปิด Quiet hours
-                </FieldLabel>
-              </FieldContent>
-              <Switch
-                checked={preferences.quietHoursEnabled}
-                id="community-quiet-hours"
-                onCheckedChange={(checked) =>
-                  setPreferences({ ...preferences, quietHoursEnabled: checked })
-                }
-              />
-            </Field>
-            <div className="mt-3 flex gap-3">
-              <Field className="max-w-36">
-                <FieldLabel htmlFor="community-quiet-hours-start">เริ่ม</FieldLabel>
+                <Field className="max-w-36">
+                  <FieldLabel htmlFor="community-quiet-hours-end">สิ้นสุด</FieldLabel>
+                  <Input
+                    id="community-quiet-hours-end"
+                    onChange={(event) =>
+                      setPreferences({ ...preferences, quietHoursEnd: event.target.value })
+                    }
+                    type="time"
+                    value={preferences.quietHoursEnd}
+                  />
+                </Field>
+              </div>
+              <Field className="mt-4">
+                <FieldLabel htmlFor="community-timezone">เขตเวลา</FieldLabel>
                 <Input
-                  id="community-quiet-hours-start"
+                  id="community-timezone"
+                  value={preferences.timezone}
+                  maxLength={64}
                   onChange={(event) =>
-                    setPreferences({ ...preferences, quietHoursStart: event.target.value })
+                    setPreferences({ ...preferences, timezone: event.target.value })
                   }
-                  type="time"
-                  value={preferences.quietHoursStart}
+                  placeholder="Asia/Bangkok"
                 />
               </Field>
-              <Field className="max-w-36">
-                <FieldLabel htmlFor="community-quiet-hours-end">สิ้นสุด</FieldLabel>
-                <Input
-                  id="community-quiet-hours-end"
-                  onChange={(event) =>
-                    setPreferences({ ...preferences, quietHoursEnd: event.target.value })
+              <label className="mt-4 flex items-center gap-2 text-sm">
+                <Switch
+                  checked={preferences.allowLiveDuringQuietHours}
+                  onCheckedChange={(checked) =>
+                    setPreferences({ ...preferences, allowLiveDuringQuietHours: checked })
                   }
-                  type="time"
-                  value={preferences.quietHoursEnd}
                 />
-              </Field>
-            </div>
-            <Button className="mt-5" disabled={busy} onClick={savePreferences} type="button">
+                อนุญาตการแจ้งเตือนสดทุกแมตช์ในเวลาเงียบ
+              </label>
+            </fieldset>
+            <Button
+              className="mt-5"
+              disabled={
+                busy ||
+                !preferences.quietHoursStart ||
+                !preferences.quietHoursEnd ||
+                !preferences.timezone.trim()
+              }
+              onClick={savePreferences}
+              type="button"
+            >
               บันทึก
             </Button>
           </CardContent>
@@ -312,18 +454,47 @@ export function CommunityDashboard() {
           <CardTitle>ประวัติการแจ้งเตือน</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
-          {history.length === 0 ? (
-            <p className="text-sm text-muted-foreground">ยังไม่มีการแจ้งเตือน</p>
+          {history.data.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              {failed.includes("ประวัติการแจ้งเตือน")
+                ? "โหลดข้อมูลไม่สำเร็จ"
+                : "ยังไม่มีการแจ้งเตือน"}
+            </p>
           ) : (
-            history.map((item) => (
+            history.data.map((item) => (
               <article className="border-b border-border pb-3" key={item.id}>
                 <p className="font-semibold">{item.title}</p>
                 <p className="mt-1 text-sm text-foreground-warm">{item.body}</p>
                 <p className="mt-1 font-label text-xs text-muted-foreground">
-                  {item.category} · {item.status}
+                  <time dateTime={item.createdAt}>
+                    {new Date(item.createdAt).toLocaleString("th-TH", {
+                      timeZone: "Asia/Bangkok",
+                      dateStyle: "medium",
+                      timeStyle: "short",
+                    })}
+                  </time>{" "}
+                  · {item.status}
                 </p>
+                {item.articleId ? (
+                  <Link className="text-sm text-primary" href={`/news?articleId=${item.articleId}`}>
+                    อ่านข่าว
+                  </Link>
+                ) : item.fixtureId ? (
+                  <Link className="text-sm text-primary" href={`/match/${item.fixtureId}`}>
+                    ดูแมตช์
+                  </Link>
+                ) : item.category === "breaking_news" || item.category === "trending_news" ? (
+                  <Link className="text-sm text-primary" href="/news">
+                    ดูข่าว
+                  </Link>
+                ) : null}
               </article>
             ))
+          )}
+          {history.nextCursor && (
+            <Button disabled={busy} onClick={loadMore} variant="outline">
+              โหลดการแจ้งเตือนเพิ่มเติม
+            </Button>
           )}
         </CardContent>
       </Card>

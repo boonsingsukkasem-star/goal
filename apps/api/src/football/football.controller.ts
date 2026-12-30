@@ -20,6 +20,7 @@ import {
 } from "./football.dto";
 import { FootballComparisonCatalogService } from "./football-comparison-catalog.service";
 import { FootballExploreService } from "./football-explore.service";
+import { FootballCronService } from "./football-cron.service";
 import { FootballSyncService } from "./football-sync.service";
 import { FootballReadService } from "./football-read.service";
 
@@ -29,6 +30,7 @@ import { FootballReadService } from "./football-read.service";
 export class FootballController {
   constructor(
     @Inject(FootballReadService) private readonly football: FootballReadService,
+    @Inject(FootballCronService) private readonly cron: FootballCronService,
     @Inject(FootballSyncService) private readonly sync: FootballSyncService,
     @Inject(FootballExploreService) private readonly exploreService: FootballExploreService,
     @Inject(FootballComparisonCatalogService)
@@ -65,8 +67,11 @@ export class FootballController {
   @ApiOperation({ operationId: "listFootballFixtures", summary: "List fixtures and results" })
   @ApiOkResponse({ schema: openApiSchemaRef(openApiSchemaNames.footballFixturePage) })
   @ApiPublicReadErrors()
-  listFixtures(@Query() query: FixtureListQueryDto): Promise<FootballFixturePage> {
-    return this.football.listFixtures(query);
+  async listFixtures(@Query() query: FixtureListQueryDto): Promise<FootballFixturePage> {
+    const page = await this.football.listFixtures(query);
+    const scheduled = await this.cron.refreshFeedIfDue(query, page.feed);
+    if (!scheduled && page.feed) page.feed.issueCode ??= "sync";
+    return page;
   }
 
   @Get("fixtures/:fixtureId")

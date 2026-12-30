@@ -1,6 +1,8 @@
 import { Alert, Linking, Pressable, Text, View } from "react-native";
 
-const siteUrl = (process.env.EXPO_PUBLIC_SITE_URL ?? "https://goal.co.th").replace(/\/$/, "");
+const siteUrl = (
+  process.env.EXPO_PUBLIC_SITE_URL?.trim() || "https://web-chi-mocha-78.vercel.app"
+).replace(/\/$/, "");
 const legalLinks = [
   { label: "PRIVACY", url: `${siteUrl}/privacy` },
   { label: "SUPPORT", url: `${siteUrl}/support` },

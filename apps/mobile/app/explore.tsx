@@ -23,6 +23,7 @@ export default function ExploreScreen() {
   const [query, setQuery] = useState("");
   const [types, setTypes] = useState("league,team,player");
   const [loading, setLoading] = useState(true);
+  const [retry, setRetry] = useState(0);
   const [error, setError] = useState(false);
 
   useEffect(() => {
@@ -45,7 +46,7 @@ export default function ExploreScreen() {
       active = false;
       clearTimeout(timer);
     };
-  }, [query, types]);
+  }, [query, types, retry]);
 
   return (
     <SafeAreaView className="flex-1 bg-background">
@@ -111,9 +112,9 @@ export default function ExploreScreen() {
             <Text className="text-center font-headline-thai text-2xl text-foreground">
               ค้นหาข้อมูลไม่ได้
             </Text>
-            <Text className="mt-2 text-center font-body-thai text-sm text-muted">
-              กรุณาลองใหม่อีกครั้ง
-            </Text>
+            <Pressable className="mt-4 p-2" onPress={() => setRetry((value) => value + 1)}>
+              <Text className="text-center font-body-thai text-primary">ลองใหม่</Text>
+            </Pressable>
           </View>
         ) : items.length === 0 ? (
           <Text className="mt-7 rounded-2xl border border-border bg-surface p-5 font-body-thai text-muted">

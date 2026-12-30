@@ -165,7 +165,9 @@ export class NotificationsService {
     let query = this.userData
       .getClient(principal)
       .from("notifications")
-      .select("id,category,fixture_id,title,body,status,read_at,created_at")
+      .select(
+        "id,category,fixture_id,title,body,status,read_at,created_at,article_id:data->>articleId",
+      )
       .eq("user_id", principal.userId)
       .order("created_at", { ascending: false })
       .order("id", { ascending: false })
@@ -184,6 +186,7 @@ export class NotificationsService {
     const last = page.at(-1);
     return notificationHistoryResponseSchema.parse({
       data: page.map((row) => ({
+        articleId: row.article_id ?? undefined,
         body: row.body,
         category: row.category,
         createdAt: new Date(String(row.created_at)).toISOString(),
@@ -759,7 +762,7 @@ export class NotificationsService {
   private decodeCursor(value: string): { createdAt: string; id: string } {
     try {
       return z
-        .object({ createdAt: z.iso.datetime(), id: z.uuid() })
+        .object({ createdAt: z.iso.datetime({ offset: true }), id: z.uuid() })
         .parse(JSON.parse(Buffer.from(value, "base64url").toString("utf8")));
     } catch {
       throw new BadRequestException("Notification cursor is invalid");

@@ -34,6 +34,17 @@ const envelope = (response: unknown[], extra = {}) =>
   );
 afterEach(() => vi.restoreAllMocks());
 describe("API-Football boundary", () => {
+  it("coalesces subscription checks and cools down an upstream access denial", async () => {
+    const api = service();
+    vi.mocked(api.subscription).mockRestore();
+    const fetch = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async () => envelope([], { errors: { access: "denied" } }));
+    const attempts = await Promise.allSettled([api.subscription(), api.subscription()]);
+    expect(attempts.map((item) => item.status)).toEqual(["rejected", "rejected"]);
+    await expect(api.subscription()).rejects.toMatchObject({ status: 403 });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
   it("validates a real finished fixture with all detail sections", () => {
     expect(apiFootballFixtureSchema.parse(fixture).events).toHaveLength(15);
   });

@@ -6,8 +6,10 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { NewsArticlePageDataItem } from "./newsArticlePageDataItem";
+import type { NewsArticlePageFeedStatus } from "./newsArticlePageFeedStatus";
 
 export interface NewsArticlePage {
   data: NewsArticlePageDataItem[];
+  feedStatus?: NewsArticlePageFeedStatus;
   nextCursor: string | null;
 }

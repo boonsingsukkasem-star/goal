@@ -12,7 +12,7 @@ function createService() {
 }
 
 describe("FootballExploreService", () => {
-  it("searches Sportmonks through the provider gateway", async () => {
+  it("searches API-Football through the provider gateway", async () => {
     const { entities, service } = createService();
     vi.mocked(entities.list).mockResolvedValue({
       data: [
@@ -36,6 +36,29 @@ describe("FootballExploreService", () => {
       query: "Player",
     });
     expect(result.data[0]).toMatchObject({ entityType: "player", id: 301 });
+  });
+
+  it("keeps matching clubs when another category is unavailable and surfaces total failures", async () => {
+    const { entities, service } = createService();
+    vi.mocked(entities.list)
+      .mockRejectedValueOnce(new Error("provider"))
+      .mockResolvedValueOnce({
+        data: [
+          {
+            entityType: "team",
+            id: 2,
+            name: "Club",
+            shortCode: null,
+            imageUrl: null,
+            founded: null,
+          },
+        ],
+        hasMore: false,
+        message: null,
+      });
+    await expect(service.explore({ q: "Club" })).resolves.toMatchObject({ data: [{ id: 2 }] });
+    vi.mocked(entities.list).mockRejectedValue(new Error("provider"));
+    await expect(service.explore({ q: "Club" })).rejects.toThrow("provider");
   });
 
   it("round-robins mixed entity types so one provider list cannot starve the others", async () => {

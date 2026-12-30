@@ -14,6 +14,9 @@ export function homeFixtureQuery(
   filter: HomeFixtureFilter,
   now = new Date(),
 ): FixtureListQueryDto {
+  if (filter === "live" && dateKey === getDateKey(now)) {
+    return { ...liveHomeQuery(now), limit: 50 };
+  }
   const { from } = getBangkokDayWindow(dateKey);
   // Daily view includes the next morning, with an exclusive 06:00 Bangkok boundary.
   const endDate = shiftHomeDate(dateKey, filter === "upcoming" ? 27 : 1);

@@ -1,7 +1,7 @@
 import { describe, expect, it, jest } from "@jest/globals";
-import { render, waitFor } from "@testing-library/react-native";
+import { renderRouter, waitFor } from "expo-router/testing-library";
 
-import LiveScreen from "./live";
+import LiveScreen from "../app/live";
 
 jest.mock("@/lib/api", () => ({
   goalApi: {
@@ -11,7 +11,7 @@ jest.mock("@/lib/api", () => ({
 
 describe("LiveScreen", () => {
   it("renders a retryable error instead of treating an API outage as an empty schedule", async () => {
-    const screen = await render(<LiveScreen />);
+    const screen = await renderRouter({ index: LiveScreen });
     await waitFor(() => expect(screen.getByText("โหลดข้อมูลการแข่งขันไม่ได้")).toBeTruthy());
     expect(screen.getByText("ลองใหม่")).toBeTruthy();
     expect(screen.queryByText("ยังไม่มีข้อมูลการแข่งขัน")).toBeNull();

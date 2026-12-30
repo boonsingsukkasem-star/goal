@@ -9,6 +9,8 @@ import type { NewsFeedQueryDtoCategory } from "./newsFeedQueryDtoCategory";
 import type { NewsFeedQueryDtoLanguage } from "./newsFeedQueryDtoLanguage";
 
 export interface NewsFeedQueryDto {
+  /** Published article from a notification */
+  articleId?: string;
   /** Opaque cursor returned by the previous page */
   cursor?: string;
   category?: NewsFeedQueryDtoCategory;

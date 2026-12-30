@@ -1,5 +1,5 @@
 import type { FanHeatmapResponse } from "@goal-app/api-client";
-import { Link } from "expo-router";
+import { Link, useIsFocused } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 
@@ -12,6 +12,13 @@ type Team = { id: number; name: string };
 
 export function MatchCommunityPanel({ fixtureId, teams }: { fixtureId: number; teams: Team[] }) {
   const { session } = useAuth();
+  const focused = useIsFocused();
+  const [checking, setChecking] = useState(true);
+  const [failed, setFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [heatmapFailed, setHeatmapFailed] = useState(false);
+  const userId = session?.user.id;
   const [heatmap, setHeatmap] = useState<FanHeatmapResponse | null>(null);
   const [following, setFollowing] = useState(false);
   const [selectedTeam, setSelectedTeam] = useState<number | null>(null);
@@ -20,18 +27,38 @@ export function MatchCommunityPanel({ fixtureId, teams }: { fixtureId: number; t
   const refresh = useCallback(() => {
     void goalApi
       .getMatchFanHeatmap(fixtureId)
-      .then(setHeatmap)
-      .catch(() => setMessage("Fan Heatmap ไม่พร้อมใช้งานชั่วคราว"));
+      .then((next) => {
+        setHeatmap(next);
+        setHeatmapFailed(false);
+      })
+      .catch(() => setHeatmapFailed(true));
   }, [fixtureId]);
 
   useEffect(() => {
+    setSelectedTeam(null);
+    setMessage(null);
+  }, [fixtureId, userId]);
+
+  useEffect(() => {
+    if (!focused || !userId) return;
+    setChecking(true);
+    setFailed(false);
+    let active = true;
+    void goalApi
+      .listMyMatchFollows()
+      .then(({ data }) => {
+        if (active) setFollowing(data.some((follow) => follow.fixtureId === fixtureId));
+      })
+      .catch(() => active && setFailed(true))
+      .finally(() => active && setChecking(false));
+    return () => {
+      active = false;
+    };
+  }, [fixtureId, focused, retry, userId]);
+
+  useEffect(() => {
+    if (!focused) return;
     refresh();
-    if (session) {
-      void goalApi
-        .listMyMatchFollows()
-        .then(({ data }) => setFollowing(data.some((follow) => follow.fixtureId === fixtureId)))
-        .catch(() => undefined);
-    }
     const supabase = getSupabaseClient();
     const channel = supabase
       ?.channel(`fan-heatmap:${fixtureId}`)
@@ -51,10 +78,10 @@ export function MatchCommunityPanel({ fixtureId, teams }: { fixtureId: number; t
       clearInterval(fallback);
       if (supabase && channel) void supabase.removeChannel(channel);
     };
-  }, [fixtureId, refresh, session]);
+  }, [fixtureId, refresh, focused]);
 
   useEffect(() => {
-    if (!selectedTeam) return;
+    if (!selectedTeam || !focused || !userId) return;
     const heartbeat = setInterval(() => {
       void goalApi
         .cheerForMatchTeam(fixtureId, { teamId: selectedTeam })
@@ -62,9 +89,14 @@ export function MatchCommunityPanel({ fixtureId, teams }: { fixtureId: number; t
         .catch(() => setMessage("ต่ออายุแรงเชียร์ไม่สำเร็จชั่วคราว"));
     }, 4 * 60_000);
     return () => clearInterval(heartbeat);
-  }, [fixtureId, selectedTeam]);
+  }, [fixtureId, focused, selectedTeam, userId]);
 
   async function toggleFollow() {
+    if (failed) {
+      setRetry((n) => n + 1);
+      return;
+    }
+    setBusy(true);
     setMessage(null);
     try {
       if (following) {
@@ -80,6 +112,8 @@ export function MatchCommunityPanel({ fixtureId, teams }: { fixtureId: number; t
     } catch {
       setMessage("อัปเดตการ Follow ไม่สำเร็จ");
       return;
+    } finally {
+      setBusy(false);
     }
     try {
       const push = await registerPushAfterFollow();
@@ -113,10 +147,11 @@ export function MatchCommunityPanel({ fixtureId, teams }: { fixtureId: number; t
                 ? "rounded-full border border-primary px-4 py-2"
                 : "rounded-full bg-primary px-4 py-2"
             }
+            disabled={checking || busy}
             onPress={() => void toggleFollow()}
           >
             <Text className={following ? "font-label text-primary" : "font-label text-black"}>
-              {following ? "FOLLOWING ✓" : "FOLLOW"}
+              {checking || busy ? "…" : failed ? "ลองใหม่" : following ? "FOLLOWING ✓" : "FOLLOW"}
             </Text>
           </Pressable>
         ) : (
@@ -126,8 +161,15 @@ export function MatchCommunityPanel({ fixtureId, teams }: { fixtureId: number; t
         )}
       </View>
       <Text className="mt-2 font-body-thai text-sm text-muted">
-        Active 5 นาทีล่าสุด {heatmap?.totalSupporters ?? 0} คน · แสดงเฉพาะยอดรวม
+        {heatmapFailed
+          ? "Fan Heatmap ไม่พร้อมใช้งานชั่วคราว"
+          : heatmap
+            ? "ผู้เชียร์ใน 5 นาทีล่าสุด " + heatmap.totalSupporters + " คน · แสดงเฉพาะยอดรวม"
+            : "กำลังโหลดแรงเชียร์…"}
       </Text>
+      {session && failed && (
+        <Text className="mt-3 font-body-thai text-primary">ตรวจสอบสถานะติดตามไม่ได้</Text>
+      )}
       <View className="mt-5 gap-3">
         {teams.map((team) => {
           const total = heatmap?.teams.find((item) => item.teamId === team.id);
@@ -141,11 +183,11 @@ export function MatchCommunityPanel({ fixtureId, teams }: { fixtureId: number; t
               <View className="flex-row justify-between gap-3">
                 <Text className="flex-1 font-body-thai text-foreground">{team.name}</Text>
                 <Text className="font-headline text-2xl text-primary">
-                  {total?.percentage ?? 0}%
+                  {heatmap ? (total?.percentage ?? 0) + "%" : "–"}
                 </Text>
               </View>
               <Text className="mt-1 font-label text-xs text-muted">
-                {total?.supporters ?? 0} SUPPORTERS
+                {heatmap ? (total?.supporters ?? 0) : "–"} SUPPORTERS
               </Text>
             </Pressable>
           );

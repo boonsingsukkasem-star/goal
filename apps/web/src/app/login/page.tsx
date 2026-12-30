@@ -17,6 +17,8 @@ import {
   updatePassword,
 } from "@/lib/auth/actions";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { hasSupabasePublicEnvironment } from "@/lib/supabase/env";
+import { getAuthProviders, type WebProvider } from "@/lib/supabase/providers";
 
 export const metadata: Metadata = {
   description: "เข้าสู่ระบบ Goal เพื่อบันทึกทีมโปรด ติดตามแมตช์ และรับการวิเคราะห์ฟุตบอล",
@@ -54,7 +56,7 @@ const messageContent: Record<string, { body: string; title: string }> = {
   },
 };
 
-function SocialAuth() {
+function SocialAuth({ enabled }: { enabled: WebProvider[] }) {
   const providers = [
     { icon: Facebook, label: "Continue with Facebook", provider: "facebook" },
     { icon: Google, label: "Continue with Google", provider: "google" },
@@ -62,28 +64,30 @@ function SocialAuth() {
 
   return (
     <div className="space-y-3">
-      {providers.map((item) => (
-        <form action={continueWithProvider} key={item.provider}>
-          <input name="provider" type="hidden" value={item.provider} />
-          <AuthSubmitButton
-            className="h-12 w-full normal-case"
-            pendingLabel="Connecting..."
-            variant="outline"
-          >
-            <span className="relative flex w-full items-center justify-center">
-              <span
-                aria-hidden="true"
-                className="absolute left-0 flex size-6 items-center justify-center sm:left-[20%]"
-              >
-                <item.icon className="size-5" strokeWidth={1.8} />
+      {providers
+        .filter((item) => enabled.includes(item.provider))
+        .map((item) => (
+          <form action={continueWithProvider} key={item.provider}>
+            <input name="provider" type="hidden" value={item.provider} />
+            <AuthSubmitButton
+              className="h-12 w-full normal-case"
+              pendingLabel="Connecting..."
+              variant="outline"
+            >
+              <span className="relative flex w-full items-center justify-center">
+                <span
+                  aria-hidden="true"
+                  className="absolute left-0 flex size-6 items-center justify-center sm:left-[20%]"
+                >
+                  <item.icon className="size-5" strokeWidth={1.8} />
+                </span>
+                <span className="text-center font-label text-xs font-bold tracking-[0.1em] uppercase">
+                  {item.label}
+                </span>
               </span>
-              <span className="text-center font-label text-xs font-bold tracking-[0.1em] uppercase">
-                {item.label}
-              </span>
-            </span>
-          </AuthSubmitButton>
-        </form>
-      ))}
+            </AuthSubmitButton>
+          </form>
+        ))}
     </div>
   );
 }
@@ -138,11 +142,23 @@ export default async function LoginPage({
 }) {
   const params = await searchParams;
   const mode = modeFrom(params.mode);
+  if (!hasSupabasePublicEnvironment()) {
+    return (
+      <main className="mx-auto max-w-lg px-5 py-16">
+        <h1 className="text-2xl font-bold">ยังเข้าสู่ระบบไม่ได้ในขณะนี้</h1>
+        <Link className="mt-5 block text-primary" href="/">
+          กลับไปดูผลการแข่งขัน
+        </Link>
+      </main>
+    );
+  }
+  const social = mode === "signin" || mode === "signup" ? getAuthProviders() : null;
   if (mode !== "reset") {
     const supabase = await createSupabaseServerClient();
     const { data } = await supabase.auth.getUser();
     if (data.user) redirect("/account");
   }
+  const auth = await social;
   const error = params.error
     ? (errorMessages[params.error] ?? "ดำเนินการไม่สำเร็จ กรุณาลองอีกครั้ง")
     : null;
@@ -227,10 +243,10 @@ export default async function LoginPage({
               </Alert>
             )}
 
-            {(mode === "signin" || mode === "signup") && (
+            {auth && auth.providers.length > 0 && (
               <>
                 <div className="mt-8">
-                  <SocialAuth />
+                  <SocialAuth enabled={auth.providers} />
                 </div>
                 <div className="my-6 flex items-center gap-4">
                   <Separator className="flex-1" />
@@ -282,7 +298,7 @@ export default async function LoginPage({
             ) : (
               <form
                 action={mode === "signup" ? signUpWithPassword : signInWithPassword}
-                className="space-y-5"
+                className="mt-6 space-y-5"
               >
                 {mode === "signup" && (
                   <AuthInput
@@ -349,7 +365,7 @@ export default async function LoginPage({
               )}
             </div>
 
-            {(mode === "signin" || mode === "signup") && (
+            {auth?.apple && (
               <p className="mt-7 flex items-center justify-center gap-2 border-t border-border pt-5 text-center text-xs text-muted-foreground">
                 <AppleMac
                   aria-hidden="true"

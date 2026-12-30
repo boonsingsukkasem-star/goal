@@ -92,6 +92,34 @@ describe("FootballReadService", () => {
     });
 
     expect(fixtureQuery.eq).toHaveBeenCalledWith("is_live", true);
+    expect(fixtureQuery.gte).toHaveBeenCalledWith("provider_last_processed_at", expect.any(String));
+  });
+
+  it("does not claim that a stale half-time score is still live or invent a final score", async () => {
+    const fixture = {
+      id: 1,
+      league: { id: 8, name: "League", image_url: null },
+      name: "Home vs Away",
+      home_score: 2,
+      away_score: 1,
+      is_live: true,
+      season_id: 2026,
+      starts_at: new Date(Date.now() - 7 * 86400_000).toISOString(),
+      provider_last_processed_at: new Date(Date.now() - 7 * 86400_000).toISOString(),
+      state_id: 3,
+      state_code: "HT",
+      state_name: "Half Time",
+    };
+    const from = vi.fn((table: string) =>
+      queryResult(table === "football_fixtures" ? [fixture] : []),
+    );
+    const result = await service({ from } as unknown as Partial<SupabaseClient>).listFixtures({});
+    expect(result.data[0]).toMatchObject({
+      isLive: false,
+      state: { code: null, name: "รออัปเดตผล" },
+      homeScore: 2,
+      awayScore: 1,
+    });
   });
 
   it("filters final and upcoming states before applying the page limit", async () => {
@@ -186,7 +214,7 @@ describe("FootballReadService", () => {
     });
   });
 
-  it("loads team identity from Sportmonks while using local fixtures only as recent context", async () => {
+  it("uses the team identity and fetches both recent and upcoming fixtures", async () => {
     const fixtureQuery = queryResult([]);
     const from = vi.fn(() => fixtureQuery);
     const get = vi.fn().mockResolvedValue({
@@ -203,6 +231,8 @@ describe("FootballReadService", () => {
     );
 
     expect(get).toHaveBeenCalledWith("team", 8);
+    expect(fixtureQuery.order).toHaveBeenCalledWith("starts_at", { ascending: true });
+    expect(fixtureQuery.order).toHaveBeenCalledWith("starts_at", { ascending: false });
     expect(result).toMatchObject({
       fixtures: [],
       team: { id: 8, name: "Liverpool", shortCode: "LIV" },

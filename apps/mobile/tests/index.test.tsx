@@ -1,7 +1,7 @@
 import { describe, expect, it, jest } from "@jest/globals";
-import { render, waitFor } from "@testing-library/react-native";
+import { renderRouter, waitFor } from "expo-router/testing-library";
 
-import HomeScreen from "./index";
+import HomeScreen from "../app/index";
 
 jest.mock("@/lib/api", () => ({
   goalApi: {
@@ -12,9 +12,10 @@ jest.mock("@/lib/api", () => ({
 
 describe("HomeScreen", () => {
   it("renders the API-backed football home navigation", async () => {
-    const screen = await render(<HomeScreen />);
+    const screen = await renderRouter({ index: HomeScreen });
     expect(screen.getByText("GOAL")).toBeTruthy();
     expect(screen.getByText("FIXTURES")).toBeTruthy();
+    expect(screen.getByText("COMMUNITY")).toBeTruthy();
     await waitFor(() => expect(screen.getByText("TRENDING NEWS")).toBeTruthy());
   });
 });

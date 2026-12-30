@@ -1,3 +1,4 @@
+import { defaultTimeZone } from "@goal-app/config";
 import { Link } from "expo-router";
 import { Pressable, Text, View } from "react-native";
 
@@ -33,7 +34,8 @@ export function FootballFixtureList({ fixtures }: { fixtures: Fixture[] }) {
           >
             <Pressable className="rounded-2xl border border-border bg-background p-4">
               <Text className="font-label text-xs text-muted">
-                {fixture.league.name} · {new Date(fixture.startsAt).toLocaleString("th-TH")}
+                {fixture.league.name} ·{" "}
+                {new Date(fixture.startsAt).toLocaleString("th-TH", { timeZone: defaultTimeZone })}
               </Text>
               <View className="mt-2 flex-row items-center justify-between gap-3">
                 <Text className="flex-1 font-body-thai text-foreground">

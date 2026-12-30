@@ -90,9 +90,17 @@ select lives_ok(
   ))$$,
   'a cited AI summary can be published atomically'
 );
-select is((select count(*)::integer from public.news_sources), 2, 'all visible citations persist');
+-- Linked Cloud databases can already contain articles, users and daily usage.
+-- Scope assertions to this transaction's story and reserve one additional request.
+create temporary table test_news as
+select id from public.news_articles where source_fingerprint = repeat('a', 64) and language = 'th';
+create temporary table test_budget as
+select coalesce((select request_count from public.news_system_daily_usage
+  where usage_date = (timezone('utc', now()))::date), 0) + 1 as daily_limit;
+select is((select count(*)::integer from public.news_sources
+  where article_id = (select id from test_news)), 2, 'all visible citations persist');
 select is(
-  (select count(*)::integer from public.news_entity_links),
+  (select count(*)::integer from public.news_entity_links where article_id = (select id from test_news)),
   2,
   'provider entity links persist without requiring duplicated local catalog rows'
 );
@@ -104,48 +112,50 @@ select ok(
   (select reasons @> array['favorite_team']::text[]
    from public.get_personalized_news_ids(
      '66666666-6666-4666-8666-666666666666', 'th', 20
-   ) limit 1),
+   ) where article_id = (select id from test_news)),
   'personalized news explains the favorite-team signal'
 );
 select is(
-  (select count(*)::integer from public.get_related_news_ids(6003, 'th', 8)),
+  (select count(*)::integer from public.get_related_news_ids(6003, 'th', 8)
+   where article_id = (select id from test_news)),
   1,
   'match-related news uses canonical fixture entities'
 );
 select is(
-  (select count(*)::integer from public.get_trending_news_ids('th', 20)),
+  (select count(*)::integer from public.get_trending_news_ids('th', 20)
+   where article_id = (select id from test_news)),
   1,
   'fresh important news appears in trending ranking'
 );
 select ok(
   public.record_news_engagement(
-    '66666666-6666-4666-8666-666666666666', (select id from public.news_articles limit 1)
+    '66666666-6666-4666-8666-666666666666', (select id from test_news)
   ),
   'an authenticated news open is recorded'
 );
 select is(
-  (select count(*)::integer from public.news_engagements),
+  (select count(*)::integer from public.news_engagements where article_id = (select id from test_news)),
   1,
   'repeated engagement is idempotent per user and article'
 );
 
 select is(
   (select outcome from public.reserve_news_ingestion(
-    'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'global:test', 'th', 1
+    'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'global:test', 'th', (select daily_limit from test_budget)
   )),
   'claimed',
   'the first ingestion atomically reserves daily budget'
 );
 select is(
   (select outcome from public.reserve_news_ingestion(
-    'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'global:test', 'th', 1
+    'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'global:test', 'th', (select daily_limit from test_budget)
   )),
   'in_progress',
   'a concurrent duplicate cannot consume budget twice'
 );
 select is(
   (select outcome from public.reserve_news_ingestion(
-    'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'global:second', 'th', 1
+    'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'global:second', 'th', (select daily_limit from test_budget)
   )),
   'budget_exhausted',
   'system-wide daily news cost is bounded'
@@ -159,26 +169,31 @@ update public.notification_preferences set
 where user_id = '66666666-6666-4666-8666-666666666666';
 select is(
   (select count(*)::integer from public.get_news_notification_user_ids(
-    (select id from public.news_articles limit 1), null, 251
-  )),
+    (select id from test_news), null, 251
+  ) where user_id = '66666666-6666-4666-8666-666666666666'),
   1,
   'breaking news fan-out targets only interested users'
 );
 select is(
   public.stage_news_notifications(
-    (select id from public.news_articles limit 1),
+    (select id from test_news),
     array['66666666-6666-4666-8666-666666666666'::uuid]
   ),
   1,
   'eligible news notification is staged once'
 );
 select cmp_ok(
-  (select scheduled_for from public.notifications where dedup_key like 'news:%'),
+  (select scheduled_for from public.notifications
+   where dedup_key = 'news:' || (select id::text from test_news)
+     and user_id = '66666666-6666-4666-8666-666666666666'),
   '>', now() + interval '30 minutes',
   'quiet hours defer news rather than dropping it'
 );
 select is(
-  (select count(*)::integer from app_private.outbox_events where topic = 'notifications'),
+  (select count(*)::integer from app_private.outbox_events where topic = 'notifications'
+   and payload->>'notificationId' in (select id::text from public.notifications
+     where user_id = '66666666-6666-4666-8666-666666666666'
+       and dedup_key = 'news:' || (select id::text from test_news))),
   1,
   'news notification and durable outbox commit together'
 );
@@ -192,9 +207,11 @@ select ok(
   public.is_news_ingestion_processed('message-news-1', 'news-ingestion:one'),
   'news consumer detects already processed work'
 );
-update public.news_articles set expires_at = timezone('utc', now()) - interval '1 minute';
-select is(public.purge_expired_news(), 1, 'expired summaries are purged by retention');
-select is((select count(*)::integer from public.news_articles), 0, 'news retention cascades safely');
+update public.news_articles set expires_at = timezone('utc', now()) - interval '1 minute'
+where id = (select id from test_news);
+select cmp_ok(public.purge_expired_news(), '>=', 1, 'expired summaries are purged by retention');
+select is((select count(*)::integer from public.news_articles where id = (select id from test_news)),
+  0, 'news retention cascades safely');
 
 select * from finish();
 rollback;

@@ -1,5 +1,6 @@
+import { defaultTimeZone } from "@goal-app/config";
 import type { NewsArticle } from "@goal-app/contracts";
-import { Linking, Pressable, Text, View } from "react-native";
+import { Alert, Linking, Pressable, Text, View } from "react-native";
 
 import { goalApi } from "@/lib/api";
 
@@ -13,8 +14,13 @@ export function MobileNewsCard({
   signedIn?: boolean;
 }) {
   const openSource = async (url: string) => {
-    if (signedIn) await goalApi.recordNewsEngagement(article.id).catch(() => undefined);
-    await Linking.openURL(url);
+    try {
+      if (new URL(url).protocol !== "https:") throw new Error("Invalid news link");
+      await Linking.openURL(url);
+      if (signedIn) void goalApi.recordNewsEngagement(article.id).catch(() => undefined);
+    } catch {
+      Alert.alert("เปิดแหล่งข่าวไม่ได้", "กรุณาลองเปิดแหล่งข่าวอื่น");
+    }
   };
   return (
     <View className="rounded-[28px] border border-border bg-surface p-5">
@@ -23,7 +29,9 @@ export function MobileNewsCard({
           {article.category.toUpperCase()}
         </Text>
         <Text className="font-label text-xs text-muted">
-          {new Date(article.discoveredAt).toLocaleDateString("th-TH")}
+          {new Date(article.discoveredAt).toLocaleDateString("th-TH", {
+            timeZone: defaultTimeZone,
+          })}
         </Text>
       </View>
       <Text className="mt-4 font-headline-thai text-3xl leading-10 text-foreground">

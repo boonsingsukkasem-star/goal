@@ -1,4 +1,4 @@
-import { router } from "expo-router";
+import { Link, router, useIsFocused } from "expo-router";
 import type { UserProfileDto } from "@goal-app/api-client";
 import {
   Apple,
@@ -13,11 +13,13 @@ import { useEffect, useState } from "react";
 import { Alert, Platform, Pressable, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { ProfileEditor } from "@/components/profile-editor";
 import { LegalLinks } from "@/components/legal-links";
 import { getAppleDeletionCode } from "@/lib/auth/apple";
 import { goalApi } from "@/lib/api";
 import { linkOAuthIdentity } from "@/lib/auth/oauth";
 import { getSupabaseClient } from "@/lib/auth/supabase";
+import { useAuthSettings } from "@/lib/auth/providers";
 import { useAuth } from "@/lib/auth/auth-context";
 import { unregisterCurrentPushDevice } from "@/lib/notifications/register";
 
@@ -28,42 +30,56 @@ const identityProviders = [
 
 export default function AccountScreen() {
   const { loading, session } = useAuth();
+  const settings = useAuthSettings();
+  const focused = useIsFocused();
+  const [failed, setFailed] = useState(false);
+  const [reload, setReload] = useState(0);
   const [busy, setBusy] = useState(false);
   const [profile, setProfile] = useState<UserProfileDto | null>(null);
 
   useEffect(() => {
-    if (!loading && !session) router.replace("/auth");
-  }, [loading, session]);
+    if (focused && !loading && !session && !busy) router.replace("/auth?next=account");
+  }, [busy, focused, loading, session]);
 
   useEffect(() => {
-    if (!session) return;
+    if (!session || !focused) return;
+    setFailed(false);
     let active = true;
     void goalApi
       .getMyProfile()
       .then((value) => active && setProfile(value))
-      .catch(() => undefined);
+      .catch(() => active && setFailed(true));
     return () => {
       active = false;
     };
-  }, [session]);
+  }, [focused, session, reload]);
 
   if (!session) return null;
+  const currentProfile = profile?.id === session.user.id ? profile : null;
   const providers =
-    profile?.providers ??
+    currentProfile?.providers ??
     (session?.user.app_metadata.providers as
       Array<"apple" | "email" | "facebook" | "google"> | undefined) ??
     [];
 
   async function signOut() {
-    await unregisterCurrentPushDevice().catch(() => undefined);
-    await getSupabaseClient()?.auth.signOut();
-    router.replace("/");
+    setBusy(true);
+    try {
+      await unregisterCurrentPushDevice().catch(() => undefined);
+      const result = await getSupabaseClient()?.auth.signOut();
+      if (result?.error) throw result.error;
+      router.replace("/");
+    } catch {
+      Alert.alert("ออกจากระบบไม่สำเร็จ", "กรุณาลองใหม่อีกครั้ง");
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function linkIdentity(provider: "apple" | "facebook" | "google") {
     setBusy(true);
     try {
-      await linkOAuthIdentity(provider);
+      if (await linkOAuthIdentity(provider)) setReload((value) => value + 1);
     } catch {
       Alert.alert("เชื่อมต่อบัญชีไม่สำเร็จ", "กรุณาลองใหม่อีกครั้ง");
     } finally {
@@ -98,7 +114,11 @@ export default function AccountScreen() {
 
   return (
     <SafeAreaView className="flex-1 bg-background">
-      <ScrollView contentContainerClassName="px-5 pb-10 pt-6">
+      <ScrollView
+        keyboardShouldPersistTaps="handled"
+        automaticallyAdjustKeyboardInsets
+        contentContainerClassName="px-5 pb-10 pt-6"
+      >
         <Pressable
           accessibilityLabel="กลับหน้าแรก"
           className="flex-row items-center gap-2 self-start"
@@ -110,11 +130,28 @@ export default function AccountScreen() {
         <View className="mt-8 rounded-[28px] border border-border bg-surface p-6">
           <Text className="font-label text-sm tracking-[2px] text-accent">ACCOUNT</Text>
           <Text className="mt-2 font-headline text-4xl text-foreground">
-            {profile?.displayName ?? session?.user.email ?? "Loading"}
+            {currentProfile?.displayName ?? session?.user.email ?? "Loading"}
           </Text>
-          {profile?.displayName ? (
-            <Text className="mt-1 font-body-thai text-sm text-muted">{profile.email}</Text>
+          {currentProfile?.displayName ? (
+            <Text className="mt-1 font-body-thai text-sm text-muted">{currentProfile.email}</Text>
           ) : null}
+          {failed && (
+            <Pressable className="mt-4" onPress={() => setReload((value) => value + 1)}>
+              <Text className="font-body-thai text-primary">โหลดโปรไฟล์ไม่ได้ · ลองใหม่</Text>
+            </Pressable>
+          )}
+          {currentProfile && (
+            <ProfileEditor
+              key={currentProfile.id}
+              profile={currentProfile}
+              busy={busy}
+              setBusy={setBusy}
+              onSaved={setProfile}
+            />
+          )}
+          <Link href="/community" className="mt-4 font-body-thai text-primary">
+            รายการโปรดและการแจ้งเตือน →
+          </Link>
           <View className="mt-4 flex-row items-center gap-2">
             <Link2 color="#9A9381" height={16} width={16} />
             <Text className="font-body-thai text-muted">
@@ -123,11 +160,14 @@ export default function AccountScreen() {
           </View>
           <View className="mt-5 flex-row gap-3">
             {identityProviders
-              .filter(({ provider }) => !providers.includes(provider))
+              .filter(
+                ({ provider }) => settings.external?.[provider] && !providers.includes(provider),
+              )
               .map(({ icon: ProviderIcon, label, provider }) => (
                 <Pressable
                   className="flex-row items-center gap-2 rounded-xl border border-border px-4 py-3"
                   key={provider}
+                  disabled={busy}
                   onPress={() => void linkIdentity(provider)}
                 >
                   <ProviderIcon color="#F7F7F7" height={17} width={17} />
@@ -135,7 +175,7 @@ export default function AccountScreen() {
                 </Pressable>
               ))}
           </View>
-          {Platform.OS === "ios" && !providers.includes("apple") && (
+          {Platform.OS === "ios" && settings.external?.apple && !providers.includes("apple") && (
             <Pressable
               accessibilityLabel="Link Apple account"
               className="mt-3 h-[52px] flex-row items-center justify-center gap-2 rounded-xl border border-white"
@@ -148,6 +188,7 @@ export default function AccountScreen() {
           )}
           <Pressable
             className="mt-6 flex-row items-center justify-center gap-2 rounded-xl border border-border px-4 py-4"
+            disabled={busy}
             onPress={() => void signOut()}
           >
             <LogOut color="#F7F7F7" height={18} width={18} />

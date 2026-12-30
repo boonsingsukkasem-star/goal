@@ -19,6 +19,7 @@ describe("HttpRequestLoggingMiddleware", () => {
     );
     const request = {
       method: "GET",
+      originalUrl: "/v1/missing?token=private",
       path: "/",
       requestId: "request-123",
     } as unknown as Request;
@@ -37,7 +38,7 @@ describe("HttpRequestLoggingMiddleware", () => {
       message: {
         event: "request_started",
         method: "GET",
-        path: "/",
+        path: "/v1/missing",
         requestId: "request-123",
       },
     });
@@ -55,7 +56,7 @@ describe("HttpRequestLoggingMiddleware", () => {
         contentType: "application/json; charset=utf-8",
         event: "request_completed",
         method: "GET",
-        path: "/",
+        path: "/v1/missing",
         requestId: "request-123",
         status: 404,
       },

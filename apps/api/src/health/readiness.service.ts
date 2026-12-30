@@ -17,10 +17,13 @@ export class ReadinessService {
       throw new ServiceUnavailableException("Database dependency is unavailable");
     }
 
+    const now = Date.now();
     const { data: liveFixtures, error: freshnessError } = await client
       .from("football_fixtures")
       .select("updated_at")
       .eq("is_live", true)
+      .gte("starts_at", new Date(now - 6 * 3_600_000).toISOString())
+      .lte("starts_at", new Date(now).toISOString())
       .order("updated_at", { ascending: false })
       .limit(1);
     if (freshnessError) {

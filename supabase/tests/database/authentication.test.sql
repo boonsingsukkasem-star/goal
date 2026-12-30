@@ -105,7 +105,9 @@ values
   );
 
 select is(
-  (select count(*)::integer from public.profiles),
+  (select count(*)::integer from public.profiles where user_id in (
+    '11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222'
+  )),
   2,
   'new auth users automatically receive profiles'
 );
@@ -195,7 +197,7 @@ values (
 
 set local role service_role;
 select lives_ok(
-  $$select public.run_auth_retention(date_trunc('day', timezone('utc', now())))$$,
+  $$select public.run_auth_retention(transaction_timestamp())$$,
   'service role can run retention cleanup'
 );
 reset role;
@@ -215,6 +217,7 @@ select is(
     select status::text
     from app_private.cron_executions
     where cron_name = 'auth-retention'
+      and scheduled_for = transaction_timestamp()
   ),
   'succeeded',
   'retention cleanup records a successful execution'

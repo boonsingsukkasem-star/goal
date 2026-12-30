@@ -143,6 +143,30 @@ describe("API-Football synchronization", () => {
     });
     expect(q.update).toHaveBeenCalledWith(expect.objectContaining({ standings_status: "empty" }));
   });
+  it("writes valid fixtures around a conflicting row, without falsely acknowledging the whole page", async () => {
+    const { service, rpc } = setup();
+    const stored: number[] = [];
+    rpc.mockImplementation(async (_: string, { payload }: { payload: number[] }) => {
+      if (payload.includes(2)) return { error: { code: "23505" } };
+      stored.push(...payload);
+      return { error: null };
+    });
+    await expect(service.ingestBatch([1, 2, 3, 4], "fixture")).rejects.toThrow("23505");
+    expect(stored).toEqual([1, 3, 4]);
+  });
+
+  it("batches the live scan and still reconciles full fixture details", async () => {
+    const { service, provider, rpc } = setup();
+    const raw = apiFootballFixtureSchema.parse(fixture);
+    provider.getInplayLivescores.mockResolvedValue([raw]);
+    await service.syncLive(false);
+    expect(rpc).toHaveBeenCalledWith(
+      "ingest_api_football_batch",
+      expect.objectContaining({ p_kind: "fixture", payload: [raw] }),
+    );
+    expect(provider.getFixtureDetails).toHaveBeenCalledWith([1636285]);
+  });
+
   it("reconciles persisted matches even when they disappear from live after a restart", async () => {
     const { service, provider } = setup();
     await service.syncLive(false);

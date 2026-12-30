@@ -10,6 +10,10 @@ import type { ListFootballNewsLanguage } from "./listFootballNewsLanguage";
 
 export type ListFootballNewsParams = {
   /**
+   * Published article from a notification
+   */
+  articleId?: string;
+  /**
    * Opaque cursor returned by the previous page
    */
   cursor?: string;

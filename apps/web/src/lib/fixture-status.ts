@@ -36,3 +36,16 @@ export function fixtureStatus(fixture: Fixture) {
     timeZone: "Asia/Bangkok",
   }).format(new Date(fixture.startsAt));
 }
+
+export function feedIssueMessage(code?: string | null) {
+  switch (code) {
+    case "plan":
+      return "API-Football ปฏิเสธการเข้าถึง กรุณาตรวจสอบสิทธิ์ API และแพ็กเกจ";
+    case "quota":
+      return "โควตา API-Football ไม่เพียงพอสำหรับการอัปเดต";
+    case "provider":
+      return "ผู้ให้บริการผลฟุตบอลไม่พร้อมใช้งานชั่วคราว";
+    default:
+      return code ? "ระบบอัปเดตผลฟุตบอลขัดข้องชั่วคราว" : null;
+  }
+}

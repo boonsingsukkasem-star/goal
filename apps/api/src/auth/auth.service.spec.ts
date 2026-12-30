@@ -21,11 +21,11 @@ describe("AuthService", () => {
       maybeSingle: vi.fn().mockResolvedValue({
         data: {
           avatar_url: null,
-          created_at: "2026-08-16T04:00:00.000Z",
+          created_at: "2026-08-16T04:00:00.000051+00:00",
           display_name: "Goal Fan",
           locale: "th-TH",
           timezone: "Asia/Bangkok",
-          updated_at: "2026-08-16T04:00:00.000Z",
+          updated_at: "2026-08-16T11:00:01+07:00",
           user_id: principal.userId,
         },
         error: null,
@@ -42,6 +42,8 @@ describe("AuthService", () => {
       new AuthService(supabase, userData, apple).getProfile(principal),
     ).resolves.toMatchObject({
       displayName: "Goal Fan",
+      createdAt: "2026-08-16T04:00:00.000Z",
+      updatedAt: "2026-08-16T04:00:01.000Z",
       email: principal.email,
       id: principal.userId,
     });

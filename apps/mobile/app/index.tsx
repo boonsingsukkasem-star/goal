@@ -1,13 +1,14 @@
 import type { FootballFixturePageDataItem, NewsArticlePageDataItem } from "@goal-app/api-client";
-import { getFixtureRange } from "@goal-app/config";
-import { Link } from "expo-router";
+import { defaultTimeZone, getFixtureRange } from "@goal-app/config";
+import { Link, useFocusEffect } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { LegalLinks } from "@/components/legal-links";
 import { goalApi } from "@/lib/api";
+import { feedWarning } from "@/lib/fixture-status";
 
 function fixtureTeams(fixture: FootballFixturePageDataItem) {
   return {
@@ -20,28 +21,72 @@ export default function HomeScreen() {
   const [fixtures, setFixtures] = useState<FootballFixturePageDataItem[]>([]);
   const [news, setNews] = useState<NewsArticlePageDataItem[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(false);
+  const [warning, setWarning] = useState<string | null>(null);
+  const [fixtureError, setFixtureError] = useState(false);
+  const [newsError, setNewsError] = useState(false);
+  const [newsLoading, setNewsLoading] = useState(true);
+  const [retryKey, setRetryKey] = useState(0);
+  const retry = () => setRetryKey((key) => key + 1);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    const range = getFixtureRange("today");
-    const [fixtureResult, newsResult] = await Promise.allSettled([
-      goalApi.listFootballFixtures({ ...range, limit: 50, order: "asc" }),
-      goalApi.listTrendingFootballNews({ language: "th", limit: 3 }),
-    ]);
-    setFixtures(fixtureResult.status === "fulfilled" ? fixtureResult.value.data : []);
-    setNews(newsResult.status === "fulfilled" ? newsResult.value.data : []);
-    setError(fixtureResult.status === "rejected" && newsResult.status === "rejected");
-    setLoading(false);
-  }, []);
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      let timer: ReturnType<typeof setTimeout>;
+      async function loadFixtures() {
+        const range = getFixtureRange("today");
+        try {
+          const live = await goalApi.listFootballFixtures({
+            limit: 5,
+            liveOnly: true,
+            order: "asc",
+          });
+          const page = live.data.length
+            ? live
+            : await goalApi.listFootballFixtures({
+                ...range,
+                limit: 5,
+                order: "asc",
+                status: "upcoming",
+              });
+          const schedule = page.data.length
+            ? page
+            : await goalApi.listFootballFixtures({
+                ...range,
+                limit: 5,
+                order: "desc",
+              });
+          if (active) {
+            setFixtures(schedule.data);
+            setWarning(feedWarning(schedule.feed ?? live.feed, live.data.length > 0));
+            setFixtureError(false);
+          }
+        } catch {
+          if (active) setFixtureError(true);
+        } finally {
+          if (active) {
+            setLoading(false);
+            timer = setTimeout(loadFixtures, 30_000);
+          }
+        }
+      }
+      void loadFixtures();
+      void goalApi
+        .listTrendingFootballNews({ language: "th", limit: 3 })
+        .then((result) => {
+          if (!active) return;
+          setNews(result.data);
+          setNewsError(false);
+        })
+        .catch(() => active && setNewsError(true))
+        .finally(() => active && setNewsLoading(false));
+      return () => {
+        active = false;
+        clearTimeout(timer);
+      };
+    }, [retryKey]),
+  );
 
-  useEffect(() => {
-    void load();
-  }, [load]);
-
-  const live = useMemo(() => fixtures.filter((fixture) => fixture.isLive), [fixtures]);
-  const schedule = live.length > 0 ? live : fixtures.slice(0, 5);
-
+  const live = fixtures.some((fixture) => fixture.isLive);
   return (
     <SafeAreaView className="flex-1 bg-background">
       <StatusBar style="light" />
@@ -61,18 +106,21 @@ export default function HomeScreen() {
           <Text className="text-primary">พร้อมบริบทจาก AI</Text>
         </Text>
         <Text className="mt-3 font-body-thai leading-7 text-muted">
-          ผลสด โปรแกรม ข่าว และการวิเคราะห์ที่ดึงจาก GOAL API โดยตรง
+          ติดตามผลสด โปรแกรมการแข่งขัน ข่าว และบทวิเคราะห์ฟุตบอล
         </Text>
 
         <View className="mt-6 flex-row flex-wrap gap-2">
-          {[
-            ["/live", "LIVE"],
-            ["/fixtures", "FIXTURES"],
-            ["/news", "NEWS"],
-            ["/compare", "COMPARE"],
-            ["/explore", "EXPLORE"],
-          ].map(([href, label]) => (
-            <Link asChild href={href as "/live"} key={href}>
+          {(
+            [
+              ["/live", "LIVE"],
+              ["/fixtures", "FIXTURES"],
+              ["/news", "NEWS"],
+              ["/compare", "COMPARE"],
+              ["/explore", "EXPLORE"],
+              ["/community", "COMMUNITY"],
+            ] as const
+          ).map(([href, label]) => (
+            <Link asChild href={href} key={href}>
               <Pressable className="border border-border bg-surface px-4 py-2">
                 <Text className="font-label text-xs text-foreground">{label}</Text>
               </Pressable>
@@ -82,12 +130,12 @@ export default function HomeScreen() {
 
         {loading ? (
           <ActivityIndicator className="mt-16" color="#FFD700" />
-        ) : error ? (
+        ) : fixtureError && newsError && !fixtures.length && !news.length ? (
           <View className="mt-8 border border-primary/50 bg-surface p-6">
             <Text className="text-center font-headline-thai text-2xl text-foreground">
               โหลดข้อมูลฟุตบอลไม่ได้
             </Text>
-            <Pressable className="mx-auto mt-4 bg-primary px-6 py-3" onPress={() => void load()}>
+            <Pressable className="mx-auto mt-4 bg-primary px-6 py-3" onPress={retry}>
               <Text className="font-label text-black">ลองใหม่</Text>
             </Pressable>
           </View>
@@ -95,19 +143,25 @@ export default function HomeScreen() {
           <>
             <View className="mt-10 flex-row items-center justify-between border-b border-border pb-3">
               <Text className="font-headline text-3xl text-foreground">
-                {live.length > 0 ? "LIVE NOW" : "TODAY"}
+                {live ? "LIVE NOW" : "TODAY"}
               </Text>
-              <Link className="font-label text-xs text-primary" href="/fixtures">
+              <Link className="font-label text-xs text-primary" href={live ? "/live" : "/fixtures"}>
                 VIEW ALL
               </Link>
             </View>
             <View className="mt-4 gap-3">
-              {schedule.length === 0 ? (
+              {fixtureError && (
+                <Pressable onPress={retry}>
+                  <Text className="font-body-thai text-primary">โหลดผลฟุตบอลไม่ได้ · ลองใหม่</Text>
+                </Pressable>
+              )}
+              {warning && <Text className="font-body-thai text-primary">{warning}</Text>}
+              {fixtures.length === 0 && !fixtureError && !warning ? (
                 <Text className="border border-border bg-surface p-5 text-center font-body-thai text-muted">
                   ยังไม่มีการแข่งขันวันนี้
                 </Text>
               ) : (
-                schedule.map((fixture) => {
+                fixtures.map((fixture) => {
                   const { away, home } = fixtureTeams(fixture);
                   return (
                     <Link asChild href={`/match/${fixture.id}`} key={fixture.id}>
@@ -123,10 +177,12 @@ export default function HomeScreen() {
                                 : "font-label text-xs text-muted"
                             }
                           >
-                            {fixture.isLive
-                              ? fixture.state.name || "LIVE"
+                            {fixture.isLive ||
+                            (fixture.state.code && !["NS", "TBD"].includes(fixture.state.code))
+                              ? fixture.state.code || fixture.state.name || "LIVE"
                               : new Date(fixture.startsAt).toLocaleTimeString("th-TH", {
                                   hour: "2-digit",
+                                  timeZone: defaultTimeZone,
                                   minute: "2-digit",
                                 })}
                           </Text>
@@ -154,7 +210,14 @@ export default function HomeScreen() {
               </Link>
             </View>
             <View className="mt-4 gap-3">
-              {news.length === 0 ? (
+              {newsError && (
+                <Pressable onPress={retry}>
+                  <Text className="font-body-thai text-primary">โหลดข่าวไม่ได้ · ลองใหม่</Text>
+                </Pressable>
+              )}
+              {newsLoading ? (
+                <ActivityIndicator color="#FFD700" />
+              ) : news.length === 0 && !newsError ? (
                 <Text className="border border-border bg-surface p-5 text-center font-body-thai text-muted">
                   ยังไม่มีข่าวล่าสุด
                 </Text>
@@ -162,11 +225,14 @@ export default function HomeScreen() {
                 news.map((article) => (
                   <Link
                     className="border border-border bg-surface p-5"
-                    href="/news"
+                    href={{ pathname: "/news", params: { articleId: article.id } }}
                     key={article.id}
                   >
                     <Text className="font-label text-xs text-accent">
-                      {article.category.toUpperCase()}
+                      {article.category.toUpperCase()} ·{" "}
+                      {new Date(article.discoveredAt).toLocaleDateString("th-TH", {
+                        timeZone: defaultTimeZone,
+                      })}
                     </Text>
                     <Text className="mt-2 font-headline-thai text-2xl leading-8 text-foreground">
                       {article.headline}

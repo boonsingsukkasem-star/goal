@@ -7,7 +7,24 @@ void WebBrowser.maybeCompleteAuthSession();
 
 export type BrowserProvider = "apple" | "facebook" | "google";
 
-const redirectTo = makeRedirectUri({ path: "auth/callback", scheme: "goal" });
+export const redirectTo = makeRedirectUri({ path: "auth/callback", scheme: "goal" });
+
+// Android can deliver the same callback to both Expo Router and the browser session.
+let pending: { code: string; result: Promise<boolean> } | undefined;
+export function exchangeCallback(code: string) {
+  if (pending?.code === code) return pending.result;
+  const client = getSupabaseClient();
+  if (!client || !code) throw new Error("Missing authorization callback");
+  const result = client.auth.exchangeCodeForSession(code).then(({ data, error }) => {
+    if (error || !data.session) throw error ?? new Error("Session unavailable");
+    return "redirectType" in data && data.redirectType === "recovery";
+  });
+  pending = { code, result };
+  setTimeout(() => {
+    if (pending?.result === result) pending = undefined;
+  }, 15_000);
+  return result;
+}
 
 export async function continueWithOAuth(provider: BrowserProvider): Promise<boolean> {
   const supabase = getSupabaseClient();
@@ -21,8 +38,7 @@ export async function continueWithOAuth(provider: BrowserProvider): Promise<bool
   if (result.type !== "success") return false;
   const code = new URL(result.url).searchParams.get("code");
   if (!code) throw new Error("OAuth callback did not include an authorization code");
-  const { error: exchangeError } = await supabase.auth.exchangeCodeForSession(code);
-  if (exchangeError) throw exchangeError;
+  await exchangeCallback(code);
   return true;
 }
 
@@ -38,7 +54,6 @@ export async function linkOAuthIdentity(provider: BrowserProvider): Promise<bool
   if (result.type !== "success") return false;
   const code = new URL(result.url).searchParams.get("code");
   if (!code) throw new Error("Identity callback did not include an authorization code");
-  const { error: exchangeError } = await supabase.auth.exchangeCodeForSession(code);
-  if (exchangeError) throw exchangeError;
+  await exchangeCallback(code);
   return true;
 }

@@ -14,7 +14,7 @@ import { SectionHeading } from "@/components/shared/section-heading";
 import { StatePanel } from "@/components/shared/state-panel";
 import { Button } from "@/components/ui/button";
 import { goalApi } from "@/lib/api";
-import { isFixtureUpcoming } from "@/lib/fixture-status";
+import { feedIssueMessage, isFixtureUpcoming } from "@/lib/fixture-status";
 import { HomeFixtureBoard } from "./home-fixture-board";
 import { liveHomeQuery } from "./home-fixture-model";
 
@@ -45,12 +45,14 @@ export function HomeScoreboard({
     initialLiveFixtures ?? initialFixtures.filter((fixture) => fixture.isLive),
   );
   const [error, setError] = useState(initialLiveError);
+  const [feedIssue, setFeedIssue] = useState(feedIssueMessage(initialFeed?.issueCode));
   const [loading, setLoading] = useState(false);
   const loadLive = useCallback(async () => {
     setLoading(true);
     try {
       const result = await goalApi().listFootballFixtures(liveHomeQuery());
       setLiveFixtures(result.data);
+      setFeedIssue(feedIssueMessage(result.feed?.issueCode));
       setError(false);
     } catch {
       setError(true);
@@ -69,6 +71,7 @@ export function HomeScoreboard({
         const result = await goalApi().listFootballFixtures(liveHomeQuery());
         if (active) {
           setLiveFixtures(result.data);
+          setFeedIssue(feedIssueMessage(result.feed?.issueCode));
           setError(false);
         }
       } catch {
@@ -110,7 +113,7 @@ export function HomeScoreboard({
                   key={fixture.id}
                 />
               ))
-          ) : error ? (
+          ) : error || feedIssue ? (
             <StatePanel
               action={
                 <Button disabled={loading} onClick={() => void loadLive()}>
@@ -118,7 +121,7 @@ export function HomeScoreboard({
                 </Button>
               }
               className="w-full border-destructive/60 bg-destructive/10"
-              description="ไม่สามารถยืนยันสถานะแมตช์สดได้ในขณะนี้"
+              description={feedIssue ?? "ไม่สามารถยืนยันสถานะแมตช์สดได้ในขณะนี้"}
               icon={Radio}
               title="เชื่อมต่อ Live Score ไม่สำเร็จ"
             />

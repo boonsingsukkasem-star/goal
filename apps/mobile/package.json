@@ -10,7 +10,7 @@
     "build:ios": "eas build --platform ios --profile prod",
     "dev": "expo start",
     "ios": "expo start --ios",
-    "lint": "eslint app lib --ext .ts,.tsx",
+    "lint": "eslint app components lib tests --ext .ts,.tsx",
     "start": "expo start",
     "test": "jest --passWithNoTests",
     "typecheck": "tsc --noEmit"
@@ -63,6 +63,7 @@
     "typescript": "6.0.3"
   },
   "jest": {
-    "preset": "jest-expo"
+    "preset": "jest-expo",
+    "maxWorkers": 2
   }
 }

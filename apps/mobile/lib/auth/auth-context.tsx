@@ -32,11 +32,10 @@ export function AuthProvider({ children }: PropsWithChildren) {
       setLoading(false);
       return;
     }
-    void supabase.auth.getSession().then(({ data }) => {
-      setSession(data.session);
+    const auth = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      setSession(nextSession);
       setLoading(false);
     });
-    const auth = supabase.auth.onAuthStateChange((_event, nextSession) => setSession(nextSession));
     const unregisterRefresh = registerSessionAutoRefresh(supabase);
     return () => {
       auth.data.subscription.unsubscribe();

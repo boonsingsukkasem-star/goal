@@ -61,7 +61,8 @@ const registerPush = createPushRegistrar({
   getToken: async () => {
     const projectId =
       Constants.easConfig?.projectId ??
-      (Constants.expoConfig?.extra?.eas as { projectId?: string } | undefined)?.projectId;
+      (Constants.expoConfig?.extra?.eas as { projectId?: string } | undefined)?.projectId ??
+      process.env.EXPO_PUBLIC_EAS_PROJECT_ID;
     if (!projectId) throw new Error("EAS project ID is not configured");
     return (await Notifications.getExpoPushTokenAsync({ projectId })).data;
   },

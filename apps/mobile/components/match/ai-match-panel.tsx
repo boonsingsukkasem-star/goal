@@ -1,62 +1,29 @@
-import { ApiRequestError, type AiMatchAnalysisResponse } from "@goal-app/api-client";
+import { ApiRequestError } from "@goal-app/api-client";
 import { Link } from "expo-router";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useState } from "react";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
 
 import { goalApi } from "@/lib/api";
 import { useAuth } from "@/lib/auth/auth-context";
 
-const emptyResult = (fixtureId: number): AiMatchAnalysisResponse => ({
-  analysis: null,
-  fixtureId,
-  status: null,
-  updatedAt: null,
-});
+import { useAiResult } from "@/lib/use-ai-result";
 
 export function AiMatchPanel({ fixtureId }: { fixtureId: number }) {
   const { session } = useAuth();
-  const [result, setResult] = useState<AiMatchAnalysisResponse>(() => emptyResult(fixtureId));
   const [requesting, setRequesting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const pollingDeadline = useRef<number | null>(null);
-
-  useEffect(() => {
-    let active = true;
-    const refresh = () => {
-      void goalApi
-        .getAiMatchAnalysis(fixtureId, { language: "th" })
-        .then((value) => active && setResult(value))
-        .catch(() => active && setError("โหลดบทวิเคราะห์ไม่ได้ชั่วคราว"));
-    };
-    refresh();
-    if (result.status === "queued" || result.status === "running") {
-      pollingDeadline.current ??= Date.now() + 3 * 60_000;
-    } else {
-      pollingDeadline.current = null;
-    }
-    const interval = setInterval(() => {
-      if (result.status === "queued" || result.status === "running") {
-        if (pollingDeadline.current && Date.now() >= pollingDeadline.current) {
-          clearInterval(interval);
-          if (active) setError("การวิเคราะห์ใช้เวลานานกว่าปกติ กรุณาตรวจสอบใหม่อีกครั้ง");
-          return;
-        }
-        refresh();
-      }
-    }, 5_000);
-    return () => {
-      active = false;
-      clearInterval(interval);
-    };
-  }, [fixtureId, result.status]);
-
+  const read = useCallback(
+    () => goalApi.getAiMatchAnalysis(fixtureId, { language: "th" }),
+    [fixtureId],
+  );
+  const ai = useAiResult(read);
+  const busy = requesting || ai.pending;
   const request = async () => {
     setRequesting(true);
     setError(null);
     try {
-      pollingDeadline.current = Date.now() + 3 * 60_000;
-      const queued = await goalApi.requestAiMatchAnalysis(fixtureId, { language: "th" });
-      setResult((current) => ({ ...current, status: queued.status }));
+      await goalApi.requestAiMatchAnalysis(fixtureId, { language: "th" });
+      ai.refresh();
     } catch (requestError) {
       setError(
         requestError instanceof ApiRequestError && requestError.status === 429
@@ -68,7 +35,7 @@ export function AiMatchPanel({ fixtureId }: { fixtureId: number }) {
     }
   };
 
-  const analysis = result.analysis;
+  const analysis = ai.result?.fixtureId === fixtureId ? ai.result.analysis : null;
   return (
     <View className="mt-4 rounded-[28px] border border-accent/40 bg-surface p-6">
       <Text className="font-label text-xs tracking-[2px] text-accent">✦ AI MATCH COMPANION</Text>
@@ -80,7 +47,7 @@ export function AiMatchPanel({ fixtureId }: { fixtureId: number }) {
         <Pressable
           accessibilityRole="button"
           className="mt-5 self-start rounded-full bg-accent px-5 py-3 disabled:opacity-50"
-          disabled={requesting || result.status === "queued" || result.status === "running"}
+          disabled={busy}
           onPress={request}
         >
           <Text className="font-label text-sm text-black">
@@ -95,7 +62,7 @@ export function AiMatchPanel({ fixtureId }: { fixtureId: number }) {
         </Link>
       )}
 
-      {(requesting || result.status === "queued" || result.status === "running") && (
+      {busy && (
         <View className="mt-5 flex-row items-center gap-3 rounded-2xl bg-background p-4">
           <ActivityIndicator color="#00F1FF" />
           <Text className="flex-1 font-body-thai text-sm text-[#D9CFAC]">
@@ -105,6 +72,11 @@ export function AiMatchPanel({ fixtureId }: { fixtureId: number }) {
       )}
       {error && <Text className="mt-4 font-body-thai text-sm text-[#FF5D73]">{error}</Text>}
 
+      {ai.error && (
+        <Pressable disabled={busy} onPress={ai.refresh}>
+          <Text className="mt-4 font-body-thai text-primary">{ai.error} · ตรวจสอบผลอีกครั้ง</Text>
+        </Pressable>
+      )}
       {!analysis ? (
         <View className="mt-5 rounded-2xl bg-background p-5">
           <Text className="text-center font-body-thai text-sm leading-6 text-muted">

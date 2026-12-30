@@ -1,7 +1,7 @@
 import { UnauthorizedException } from "@nestjs/common";
 import type { ConfigService } from "@nestjs/config";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { SupabaseAdminService } from "../auth/supabase-admin.service";
 import type { Environment } from "../config/environment";
@@ -30,6 +30,79 @@ function setup(acquired = true) {
 }
 
 describe("FootballCronService", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("publishes only stale first-page refreshes on production, with a shared cooldown", async () => {
+    vi.stubEnv("VERCEL_ENV", "production");
+    const { service, queue, rpc } = setup();
+    const now = new Date().toISOString();
+    const feed = {
+      plan: "paid" as const,
+      refreshSeconds: 60,
+      calendarFrom: null,
+      calendarTo: null,
+      calendarUpdatedAt: now,
+      liveUpdatedAt: now,
+      issueCode: null,
+    };
+    await service.refreshFeedIfDue({}, feed);
+    await service.refreshFeedIfDue({ cursor: "another" }, null);
+    expect(rpc).not.toHaveBeenCalled();
+    await service.refreshFeedIfDue({ liveOnly: true }, { ...feed, liveUpdatedAt: null });
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(rpc).toHaveBeenCalledWith(
+      "try_acquire_cron_lock",
+      expect.objectContaining({ p_ttl_seconds: 60 }),
+    );
+    expect(queue.publish).toHaveBeenCalledWith(
+      "football-sync",
+      expect.objectContaining({ type: "sync-live-updates" }),
+      expect.any(Object),
+    );
+  });
+
+  it("backs off when provider access fails and keeps cached results readable on queue errors", async () => {
+    vi.stubEnv("VERCEL_ENV", "production");
+    const { service, queue, rpc } = setup();
+    vi.mocked(queue.publish).mockRejectedValueOnce(new Error("queue unavailable"));
+    await expect(
+      service.refreshFeedIfDue(
+        {},
+        {
+          plan: "paid",
+          refreshSeconds: 60,
+          calendarFrom: null,
+          calendarTo: null,
+          calendarUpdatedAt: null,
+          liveUpdatedAt: null,
+          issueCode: "plan",
+        },
+      ),
+    ).resolves.toBe(false);
+    expect(rpc).toHaveBeenCalledWith(
+      "try_acquire_cron_lock",
+      expect.objectContaining({ p_ttl_seconds: 3600 }),
+    );
+    expect(queue.publish).toHaveBeenCalledTimes(1);
+  });
+
+  it("starts a bounded calendar refresh for missing data and never schedules in local development", async () => {
+    const { service, queue, rpc } = setup();
+    vi.stubEnv("VERCEL_ENV", "");
+    await service.refreshFeedIfDue({}, null);
+    expect(rpc).not.toHaveBeenCalled();
+    vi.stubEnv("VERCEL_ENV", "production");
+    await service.refreshFeedIfDue({}, null);
+    expect(queue.publish).toHaveBeenCalledWith(
+      "football-sync",
+      expect.objectContaining({ type: "sync-fixture-window" }),
+      expect.any(Object),
+    );
+    expect(queue.publish).toHaveBeenCalledTimes(2);
+  });
+
   it("rejects requests before touching the lease or queue", async () => {
     const { queue, rpc, service } = setup();
     await expect(service.enqueueLiveSync("Bearer wrong-secret-value")).rejects.toBeInstanceOf(
