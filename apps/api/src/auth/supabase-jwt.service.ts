@@ -1,11 +1,11 @@
 import { Inject, Injectable, UnauthorizedException } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
-import type { JWTVerifyGetKey } from "jose";
+import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from "jose";
 import { z } from "zod";
 
 import type { Environment } from "../config/environment";
 import type { AuthPrincipal } from "./auth-principal";
-import { loadJose } from "./jose-runtime";
+import { writeStructuredLog } from "../common/http/structured-log";
 
 const claimsSchema = z.object({
   app_metadata: z
@@ -37,7 +37,6 @@ export class SupabaseJwtService {
     }
 
     try {
-      const { createRemoteJWKSet, jwtVerify } = await loadJose();
       this.jwks ??= createRemoteJWKSet(this.jwksUrl);
       const { payload } = await jwtVerify(token, this.jwks, {
         audience: "authenticated",
@@ -51,7 +50,12 @@ export class SupabaseJwtService {
         providers: claims.app_metadata?.providers ?? ["email"],
         userId: claims.sub,
       };
-    } catch {
+    } catch (cause) {
+      // Classify verification failures without logging JWTs, claims or provider bodies.
+      writeStructuredLog("warn", "SupabaseAuth", {
+        event: "token_verification_failed",
+        reason: cause instanceof Error ? cause.name : "UnknownError",
+      });
       throw new UnauthorizedException("Invalid or expired access token");
     }
   }
