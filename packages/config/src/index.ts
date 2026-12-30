@@ -9,6 +9,45 @@ export const appConfig = {
 
 export const defaultTimeZone = "Asia/Bangkok";
 
+interface TeamFormFixture {
+  id: number;
+  startsAt: string;
+  state: { code: string | null };
+  participants: readonly { team: { id: number }; location: string; winner: boolean | null }[];
+  homeScore: number | null;
+  awayScore: number | null;
+}
+
+export function getTeamForm(fixtures: readonly TeamFormFixture[], teamId: number) {
+  const form: { fixtureId: number; result: "W" | "D" | "L" }[] = [];
+  const recent = [...fixtures].sort(
+    (a, b) => Date.parse(b.startsAt) - Date.parse(a.startsAt) || b.id - a.id,
+  );
+  for (const fixture of recent) {
+    const { homeScore, awayScore, participants, state, id } = fixture;
+    if (
+      !["FT", "AET", "PEN"].includes(state.code ?? "") ||
+      homeScore === null ||
+      awayScore === null ||
+      form.some((row) => row.fixtureId === id)
+    )
+      continue;
+    const team = participants.find((side) => side.team.id === teamId);
+    if (!team || (team.location !== "home" && team.location !== "away")) continue;
+    if (state.code === "PEN") {
+      // The displayed score can be tied after extra time. A shootout still has a winner.
+      const winner = participants.find((side) => side.winner === true);
+      if (!winner && team.winner === null) continue;
+      form.push({ fixtureId: id, result: team.winner === true ? "W" : "L" });
+    } else {
+      const margin = team.location === "home" ? homeScore - awayScore : awayScore - homeScore;
+      form.push({ fixtureId: id, result: margin > 0 ? "W" : margin < 0 ? "L" : "D" });
+    }
+    if (form.length === 5) break;
+  }
+  return form;
+}
+
 export function getLatestResultQuery(date = new Date()) {
   return {
     from: new Date(date.getTime() - 365 * 86_400_000).toISOString(),

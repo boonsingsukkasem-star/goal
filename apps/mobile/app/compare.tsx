@@ -1,9 +1,10 @@
 import {
   ApiRequestError,
+  type FootballComparisonOptionsResponse,
   type FootballComparisonOptionsResponseDataItem,
 } from "@goal-app/api-client";
 import { Link, router, useLocalSearchParams } from "expo-router";
-import { useMemo, useEffect, useState } from "react";
+import { useMemo, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Image,
@@ -15,6 +16,8 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { CompareRecentContext } from "@/components/compare-recent-context";
+import { NewsLanguagePicker as LanguagePicker } from "@/components/news-language-picker";
 import { goalApi } from "@/lib/api";
 import { useAuth } from "@/lib/auth/auth-context";
 
@@ -28,12 +31,14 @@ function itemName(item: ComparableItem): string {
 
 function EntitySearch({
   entityType,
+  en,
   excludedId,
   label,
   onSelect,
   selected,
 }: {
   entityType: "player" | "team";
+  en: boolean;
   excludedId: number | null;
   label: string;
   onSelect: (item: ComparableItem | null) => void;
@@ -42,12 +47,14 @@ function EntitySearch({
   const [query, setQuery] = useState("");
   const [options, setOptions] = useState<ComparableItem[]>([]);
   const items = options.filter((candidate) => candidate.id !== excludedId);
-  const kind = entityType === "team" ? "ทีม" : "นักเตะ";
+  const kind = en ? entityType : entityType === "team" ? "ทีม" : "นักเตะ";
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
+  const source = useRef<FootballComparisonOptionsResponse["source"]>(undefined);
+  const [message, setMessage] = useState<string | null>(null);
 
   useEffect(() => {
     const normalized = query.trim();
@@ -64,11 +71,18 @@ function EntitySearch({
     const timer = setTimeout(() => {
       void goalApi
         .listFootballComparisonOptions(
-          { entityType, page, perPage: 6, q: normalized || undefined },
+          { entityType, page, perPage: 6, q: normalized || undefined, source: source.current },
           { signal: controller.signal },
         )
         .then((result) => {
           if (controller.signal.aborted) return;
+          source.current = result.source ?? source.current;
+          setMessage(
+            result.message?.trim() ||
+              (source.current === "saved" && normalized.length >= 3
+                ? "แสดงผลจากข้อมูลที่บันทึกไว้"
+                : null),
+          );
           setHasMore(result.hasMore);
           setOptions(result.data.filter((candidate) => candidate.entityType === entityType));
         })
@@ -87,34 +101,40 @@ function EntitySearch({
         {entityType.toUpperCase()} {label}
       </Text>
       <TextInput
-        accessibilityLabel={`ค้นหา${kind} ${label}`}
+        accessibilityLabel={(en ? "Search " : "ค้นหา") + kind + " " + label}
         autoCapitalize="none"
         className="border border-border bg-background px-4 py-4 font-body-thai text-foreground"
         maxLength={80}
         onChangeText={(value) => {
+          if (value === query) return;
+          source.current = undefined;
+          setMessage(null);
           setQuery(value);
           setOptions([]);
           setPage(1);
           setHasMore(false);
           onSelect(null);
         }}
-        placeholder={`ค้นหา${kind}...`}
+        placeholder={(en ? "Search " : "ค้นหา") + kind + "..."}
         placeholderTextColor="#8B877A"
         value={query}
       />
       {loading ? <ActivityIndicator className="mt-3" color="#FFD700" /> : null}
       {query.trim().length === 1 ? (
-        <Text className="mt-2 font-body-thai text-xs text-muted">พิมพ์อย่างน้อย 2 ตัวอักษร</Text>
+        <Text className="mt-2 font-body-thai text-xs text-muted">
+          {en ? "Enter at least 2 characters" : "พิมพ์อย่างน้อย 2 ตัวอักษร"}
+        </Text>
       ) : error ? (
-        <Pressable onPress={() => setAttempt((value) => value + 1)}>
+        <Pressable accessibilityRole="button" onPress={() => setAttempt((value) => value + 1)}>
           <Text className="mt-2 font-body-thai text-xs text-[#FF5D73]">
-            ค้นหาไม่สำเร็จ · ลองใหม่
+            {en ? "Search failed · Retry" : "ค้นหาไม่สำเร็จ · ลองใหม่"}
           </Text>
         </Pressable>
       ) : (
         <View className="border-x border-b border-border">
           {items.map((item) => (
             <Pressable
+              accessibilityRole="button"
               className="flex-row items-center gap-3 border-t border-border bg-surface p-3"
               key={`${item.entityType}-${item.id}`}
               onPress={() => {
@@ -135,30 +155,47 @@ function EntitySearch({
           ))}
         </View>
       )}
+      {!loading && !error && !selected && message ? (
+        <Text className="mt-2 font-body-thai text-xs text-muted" accessibilityLiveRegion="polite">
+          {en && source.current === "saved" ? "Showing saved results" : message}
+        </Text>
+      ) : null}
       {!loading && !selected && !error && query.trim().length !== 1 && !items.length && (
         <Text className="mt-2 font-body-thai text-muted">
-          {query.trim() ? "ไม่พบข้อมูลที่ตรงกับคำค้นหา" : "ไม่มีตัวเลือกเพิ่มเติมในหน้านี้"}
+          {query.trim()
+            ? en
+              ? "No matching results"
+              : "ไม่พบข้อมูลที่ตรงกับคำค้นหา"
+            : en
+              ? "No other options on this page"
+              : "ไม่มีตัวเลือกเพิ่มเติมในหน้านี้"}
         </Text>
       )}
       {!selected && (page > 1 || hasMore) && (
         <View className="flex-row justify-between">
           <Pressable
+            accessibilityRole="button"
             disabled={loading || page === 1}
             onPress={() => {
               setOptions([]);
               setPage((value) => value - 1);
             }}
           >
-            <Text className={page === 1 ? "p-2 text-muted" : "p-2 text-primary"}>ก่อนหน้า</Text>
+            <Text className={page === 1 ? "p-2 text-muted" : "p-2 text-primary"}>
+              {en ? "Previous" : "ก่อนหน้า"}
+            </Text>
           </Pressable>
           <Pressable
-            disabled={loading || !hasMore}
+            accessibilityRole="button"
+            disabled={loading || error || !hasMore}
             onPress={() => {
               setOptions([]);
               setPage((value) => value + 1);
             }}
           >
-            <Text className={hasMore ? "p-2 text-primary" : "p-2 text-muted"}>ถัดไป</Text>
+            <Text className={hasMore && !error ? "p-2 text-primary" : "p-2 text-muted"}>
+              {en ? "Next" : "ถัดไป"}
+            </Text>
           </Pressable>
         </View>
       )}
@@ -171,7 +208,8 @@ function EntitySearch({
               : { pathname: "/player/[playerId]", params: { playerId: selected.id } }
           }
         >
-          เลือกแล้ว · {itemName(selected)} · ดูโปรไฟล์ →
+          {en ? "Selected" : "เลือกแล้ว"} · {itemName(selected)} ·{" "}
+          {en ? "View profile" : "ดูโปรไฟล์"} →
         </Link>
       ) : null}
     </View>
@@ -179,12 +217,15 @@ function EntitySearch({
 }
 
 export default function CompareScreen() {
-  const { entityType } = useLocalSearchParams<{ entityType?: string }>();
+  const { entityType, language } = useLocalSearchParams<{
+    entityType?: string;
+    language?: string;
+  }>();
   const type = entityType === "player" ? "player" : "team";
-  return <CompareForm key={type} entityType={type} />;
+  return <CompareForm key={type} entityType={type} en={language === "en"} />;
 }
 
-function CompareForm({ entityType }: { entityType: "team" | "player" }) {
+function CompareForm({ entityType, en }: { entityType: "team" | "player"; en: boolean }) {
   const { session, loading } = useAuth();
   const [left, setLeft] = useState<ComparableItem | null>(null);
   const [right, setRight] = useState<ComparableItem | null>(null);
@@ -201,8 +242,16 @@ function CompareForm({ entityType }: { entityType: "team" | "player" }) {
           </Link>
         </View>
 
-        <Text className="mt-7 font-body-thai text-sm leading-6 text-muted">
-          เปรียบเทียบทีมกับทีมหรือนักเตะกับนักเตะจากข้อมูลการแข่งขันล่าสุด
+        <View className="mt-5">
+          <LanguagePicker
+            language={en ? "en" : "th"}
+            onChange={(language) => router.setParams({ language })}
+          />
+        </View>
+        <Text className="mt-4 font-body-thai text-sm leading-6 text-muted">
+          {en
+            ? "Compare teams or players using recent match data."
+            : "เปรียบเทียบทีมกับทีมหรือนักเตะกับนักเตะจากข้อมูลการแข่งขันล่าสุด"}
         </Text>
         <View className="mt-5 gap-4 rounded-[28px] border border-accent/40 bg-surface p-5">
           <View className="flex-row gap-2">
@@ -235,6 +284,7 @@ function CompareForm({ entityType }: { entityType: "team" | "player" }) {
           <View className="gap-4">
             <EntitySearch
               entityType={entityType}
+              en={en}
               excludedId={right?.id ?? null}
               label="A"
               onSelect={setLeft}
@@ -242,6 +292,7 @@ function CompareForm({ entityType }: { entityType: "team" | "player" }) {
             />
             <EntitySearch
               entityType={entityType}
+              en={en}
               excludedId={left?.id ?? null}
               label="B"
               onSelect={setRight}
@@ -253,18 +304,23 @@ function CompareForm({ entityType }: { entityType: "team" | "player" }) {
           <ActivityIndicator className="mt-4" color="#FFD700" />
         ) : session ? (
           <ComparisonRequest
-            key={JSON.stringify([session.user.id, left?.id, right?.id])}
+            key={JSON.stringify([session.user.id, left?.id, right?.id, en])}
             entityType={entityType}
+            en={en}
             left={left}
             right={right}
           />
         ) : (
           <Link asChild href="/auth">
             <Pressable className="mt-6 items-center rounded-full bg-accent px-5 py-4">
-              <Text className="font-label text-black">เข้าสู่ระบบเพื่อใช้ AI Compare</Text>
+              <Text className="font-label text-black">
+                {en ? "Sign in to use AI Compare" : "เข้าสู่ระบบเพื่อใช้ AI Compare"}
+              </Text>
             </Pressable>
           </Link>
         )}
+        {left && <CompareRecentContext key={"A:" + left.id} side="A" item={left} en={en} />}
+        {right && <CompareRecentContext key={"B:" + right.id} side="B" item={right} en={en} />}
       </ScrollView>
     </SafeAreaView>
   );
@@ -273,10 +329,12 @@ function CompareForm({ entityType }: { entityType: "team" | "player" }) {
 // Keep public selections across login, but private results belong to one user and pair.
 function ComparisonRequest({
   entityType,
+  en,
   left,
   right,
 }: {
   entityType: "team" | "player";
+  en: boolean;
   left: ComparableItem | null;
   right: ComparableItem | null;
 }) {
@@ -297,18 +355,22 @@ function ComparisonRequest({
     setExpired(false);
     setError(null);
     if (!left || !right) {
-      setError("กรุณาเลือกข้อมูลทั้งสองฝั่งจากผลการค้นหา");
+      setError(
+        en
+          ? "Select both sides from the search results."
+          : "กรุณาเลือกข้อมูลทั้งสองฝั่งจากผลการค้นหา",
+      );
       return;
     }
     if (left.id === right.id) {
-      setError("ต้องเลือกสองฝั่งที่ต่างกัน");
+      setError(en ? "Choose different profiles." : "ต้องเลือกสองฝั่งที่ต่างกัน");
       return;
     }
     try {
       setSubmitting(true);
       const queued = await goalApi.requestAiComparison({
         entityType,
-        language: "th",
+        language: en ? "en" : "th",
         leftId: left.id,
         rightId: right.id,
       });
@@ -321,8 +383,16 @@ function ComparisonRequest({
       }
       setError(
         requestError instanceof ApiRequestError && requestError.status === 429
-          ? "ใช้สิทธิ์ AI ครบสำหรับวันนี้แล้ว"
-          : "ส่งคำขอเปรียบเทียบไม่ได้ กรุณาลองใหม่",
+          ? en
+            ? "Today's AI quota has been used."
+            : "ใช้สิทธิ์ AI ครบสำหรับวันนี้แล้ว"
+          : requestError instanceof ApiRequestError && requestError.status === 503
+            ? en
+              ? "AI is temporarily unavailable. You can still check recent matches below."
+              : "AI ไม่พร้อมใช้งานชั่วคราว ดูประวัติการแข่งขันด้านล่างได้"
+            : en
+              ? "Could not request a comparison. Please try again."
+              : "ส่งคำขอเปรียบเทียบไม่ได้ กรุณาลองใหม่",
       );
     } finally {
       setSubmitting(false);
@@ -332,25 +402,34 @@ function ComparisonRequest({
   return (
     <>
       <Pressable
+        accessibilityRole="button"
         className="mt-5 items-center rounded-full bg-accent px-5 py-4 disabled:opacity-50"
         disabled={busy}
         onPress={submit}
       >
-        <Text className="font-label text-black">{busy ? "AI กำลังเปรียบเทียบ…" : "COMPARE"}</Text>
+        <Text className="font-label text-black">
+          {busy ? (en ? "Comparing…" : "AI กำลังเปรียบเทียบ…") : "COMPARE"}
+        </Text>
       </Pressable>
       {expired && (
         <Link className="mt-4 py-3 font-body-thai text-primary" href="/auth">
-          เซสชันหมดอายุ · เข้าสู่ระบบใหม่
+          {en ? "Session expired · Sign in again" : "เซสชันหมดอายุ · เข้าสู่ระบบใหม่"}
         </Link>
       )}
       {error && <Text className="mt-4 font-body-thai text-sm text-[#FF5D73]">{error}</Text>}
       {comparisonId &&
         ai.error &&
         (comparison?.status === "failed" ? (
-          <Text className="mt-4 font-body-thai text-primary">{ai.error}</Text>
+          <Text className="mt-4 font-body-thai text-primary">
+            {en ? "AI comparison failed. Try a new request." : ai.error}
+          </Text>
         ) : (
-          <Pressable disabled={busy} onPress={ai.refresh}>
-            <Text className="mt-4 font-body-thai text-primary">{ai.error} · ตรวจสอบผลอีกครั้ง</Text>
+          <Pressable accessibilityRole="button" disabled={busy} onPress={ai.refresh}>
+            <Text className="mt-4 font-body-thai text-primary">
+              {en
+                ? "Comparison not available yet · Check again"
+                : ai.error + " · ตรวจสอบผลอีกครั้ง"}
+            </Text>
           </Pressable>
         ))}
       {!busy &&
@@ -388,7 +467,7 @@ function ComparisonRequest({
             ))}
             {comparison.result.caveats.map((note, index) => (
               <Text className="font-body-thai text-sm text-muted" key={index}>
-                ข้อจำกัด · {note}
+                {en ? "Caveat" : "ข้อจำกัด"} · {note}
               </Text>
             ))}
           </View>

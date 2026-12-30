@@ -6,6 +6,8 @@ import {
   cursorPageSchema,
   deleteAccountRequestSchema,
   footballFixtureDetailSchema,
+  footballPlayerProfileSchema,
+  footballCatalogResponseSchema,
   fanHeatmapResponseSchema,
   notificationPreferencesSchema,
   userProfileSchema,
@@ -56,6 +58,38 @@ describe("AI match contracts", () => {
 });
 
 describe("core football contracts", () => {
+  it("distinguishes known zero stats from missing evidence in player history", () => {
+    const entry = {
+      fixtureId: 1,
+      fixtureName: "A v B",
+      startsAt: "2026-08-16T12:00:00.000Z",
+      teamId: 2,
+      teamName: "Visitors",
+      jerseyNumber: null,
+      minutes: 0,
+      goals: 0,
+      assists: null,
+      rating: null,
+      participation: "unused",
+    };
+    const schema = footballPlayerProfileSchema.shape.recentFixtures.element;
+    expect(schema.parse(entry)).toEqual(entry);
+    expect(schema.safeParse({ ...entry, minutes: -1 }).success).toBe(false);
+    expect(schema.safeParse({ ...entry, rating: 11 }).success).toBe(false);
+  });
+
+  it("retains continuation and category coverage in Explore responses", () => {
+    const page = {
+      data: [],
+      query: null,
+      generatedAt: new Date().toISOString(),
+      nextCursor: "next",
+      message: "ข้อมูลบางส่วน",
+      unavailableTypes: ["player"],
+    };
+    expect(footballCatalogResponseSchema.parse(page)).toEqual(page);
+  });
+
   it("requires canonical match details independent from provider payloads", () => {
     const match = footballFixtureDetailSchema.parse({
       awayScore: 1,

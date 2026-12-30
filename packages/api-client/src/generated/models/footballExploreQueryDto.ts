@@ -8,6 +8,11 @@
 
 export interface FootballExploreQueryDto {
   /**
+   * Continue the same query, entity types and limit using the previous nextCursor.
+   * @maxLength 1024
+   */
+  cursor?: string;
+  /**
    * Case-insensitive catalog search. Omit to browse ranked entities.
    * @minLength 2
    * @maxLength 80

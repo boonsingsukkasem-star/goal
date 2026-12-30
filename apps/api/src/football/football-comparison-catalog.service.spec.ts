@@ -13,6 +13,26 @@ function setup() {
 }
 
 describe("FootballComparisonCatalogService", () => {
+  it("keeps saved search pages on the same catalog while the provider recovers", async () => {
+    const { entities, service } = setup();
+    vi.mocked(entities.list).mockResolvedValue({
+      data: [],
+      hasMore: false,
+      message: "ข้อมูลที่บันทึกไว้",
+      source: "saved",
+    });
+    const result = await service.list({
+      q: "United",
+      entityType: "team",
+      page: 2,
+      source: "saved",
+    });
+    expect(entities.list).toHaveBeenCalledWith(
+      "team",
+      expect.objectContaining({ source: "saved", page: 2 }),
+    );
+    expect(result).toMatchObject({ source: "saved", message: "ข้อมูลที่บันทึกไว้" });
+  });
   it("browses a requested team page through the shared catalog", async () => {
     const { entities, service } = setup();
     vi.mocked(entities.list).mockResolvedValue({

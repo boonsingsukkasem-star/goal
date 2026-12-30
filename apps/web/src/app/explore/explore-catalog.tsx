@@ -1,6 +1,10 @@
 "use client";
 
-import { exploreFootballCatalog, type FootballCatalogResponseDataItem } from "@goal-app/api-client";
+import {
+  exploreFootballCatalog,
+  type FootballCatalogResponse,
+  type FootballCatalogResponseDataItem,
+} from "@goal-app/api-client";
 import {
   ArrowUpRight,
   UserCircle as CircleUserRound,
@@ -10,7 +14,7 @@ import {
   Trophy,
 } from "iconoir-react";
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { FootballEntityAvatar, FootballEntityWatermark } from "@/components/football/entity-avatar";
 import { SearchField } from "@/components/shared/search-field";
@@ -26,7 +30,8 @@ import {
   footballCatalogName as itemName,
 } from "@/lib/football-catalog";
 
-const allTypes = "league,team,player";
+import { allTypes, catalogQuery } from "./catalog-route";
+
 const filters = [
   { label: "All", value: allTypes },
   { label: "Leagues", value: "league" },
@@ -79,97 +84,117 @@ function CatalogMark({ item, size = "md" }: { item: CatalogItem; size?: "lg" | "
 
 function LeagueCard({ item }: { item: LeagueItem }) {
   return (
-    <Card className="group relative flex min-h-52 flex-col justify-between overflow-hidden bg-[#121317] p-5 transition-colors hover:border-primary">
-      <div
-        aria-hidden="true"
-        className="absolute -top-16 -right-16 size-40 rounded-full bg-primary/8 blur-3xl"
-      />
-      <div className="relative flex items-start justify-between gap-4">
-        <CatalogMark item={item} size="lg" />
-        <span className="border border-border bg-surface px-2 py-1 font-label text-[0.62rem] tracking-[0.1em] text-muted-foreground uppercase">
-          League
-        </span>
-      </div>
-      <div className="relative mt-7">
-        <p className="font-label text-[0.65rem] tracking-[0.12em] text-primary uppercase">
-          {item.shortCode ?? item.type ?? "League"}
-        </p>
-        <Link
-          className="mt-1 flex items-end justify-between gap-3 font-headline text-2xl uppercase group-hover:text-primary"
-          href={itemHref(item)}
-        >
-          <span>{item.name}</span>
-          <ArrowUpRight className="mb-1 size-5 shrink-0" />
-        </Link>
-      </div>
-    </Card>
+    <Link
+      href={itemHref(item)}
+      className="min-w-0"
+      prefetch={false}
+      aria-label={`ดูข้อมูลลีก ${item.name}`}
+    >
+      <Card className="group relative flex h-full min-h-52 flex-col justify-between overflow-hidden bg-[#121317] p-5 [overflow-wrap:anywhere] transition-colors hover:border-primary">
+        <div
+          aria-hidden="true"
+          className="absolute -top-16 -right-16 size-40 rounded-full bg-primary/8 blur-3xl"
+        />
+        <div className="relative flex items-start justify-between gap-4">
+          <CatalogMark item={item} size="lg" />
+          <span className="border border-border bg-surface px-2 py-1 font-label text-[0.62rem] tracking-[0.1em] text-muted-foreground uppercase">
+            League
+          </span>
+        </div>
+        <div className="relative mt-7">
+          <p className="font-label text-[0.65rem] tracking-[0.12em] text-primary uppercase">
+            {item.shortCode ?? item.type ?? "League"}
+          </p>
+          <div className="mt-1 flex items-end justify-between gap-3 font-headline text-2xl uppercase group-hover:text-primary">
+            <span>{item.name}</span>
+            <ArrowUpRight className="mb-1 size-5 shrink-0" />
+          </div>
+        </div>
+      </Card>
+    </Link>
   );
 }
 
 function TeamCard({ item }: { item: TeamItem }) {
   return (
-    <Card className="group relative flex min-h-64 flex-col justify-between overflow-hidden bg-[#121317] p-6 transition-colors hover:border-primary">
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-y-0 right-0 flex w-[46%] items-center justify-center overflow-hidden"
-      >
-        <FootballEntityWatermark imageUrl={item.imageUrl} />
-      </div>
-      <div
-        aria-hidden="true"
-        className="absolute inset-0 bg-gradient-to-br from-primary/7 via-transparent to-transparent"
-      />
-      <div className="relative flex items-start justify-between gap-4">
-        <CatalogMark item={item} size="lg" />
-        <span className="border border-border px-2 py-1 font-label text-[0.65rem] tracking-[0.1em] text-muted-foreground uppercase">
-          {item.shortCode ?? "Club"}
-        </span>
-      </div>
-      <div className="relative mt-8">
-        <h3 className="font-headline text-3xl leading-tight uppercase">{item.name}</h3>
-        <p className="mt-2 font-label text-[0.68rem] tracking-[0.1em] text-muted-foreground uppercase">
-          {item.founded ? `Established ${item.founded}` : "Football club"}
-        </p>
-        <Button asChild className="mt-5 w-full" variant="outline">
-          <Link href={itemHref(item)}>ดูข้อมูลสโมสร</Link>
-        </Button>
-      </div>
-    </Card>
+    <Link
+      href={itemHref(item)}
+      className="min-w-0"
+      prefetch={false}
+      aria-label={`ดูข้อมูลสโมสร ${item.name}`}
+    >
+      <Card className="group relative flex h-full min-h-64 flex-col justify-between overflow-hidden bg-[#121317] p-6 [overflow-wrap:anywhere] transition-colors hover:border-primary">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-y-0 right-0 flex w-[46%] items-center justify-center overflow-hidden"
+        >
+          <FootballEntityWatermark imageUrl={item.imageUrl} />
+        </div>
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 bg-gradient-to-br from-primary/7 via-transparent to-transparent"
+        />
+        <div className="relative flex items-start justify-between gap-4">
+          <CatalogMark item={item} size="lg" />
+          <span className="border border-border px-2 py-1 font-label text-[0.65rem] tracking-[0.1em] text-muted-foreground uppercase">
+            {item.shortCode ?? "Club"}
+          </span>
+        </div>
+        <div className="relative mt-8">
+          <h3 className="font-headline text-3xl leading-tight uppercase">{item.name}</h3>
+          <p className="mt-2 font-label text-[0.68rem] tracking-[0.1em] text-muted-foreground uppercase">
+            {item.founded ? `Established ${item.founded}` : "Football club"}
+          </p>
+          <Button asChild className="mt-5 w-full" variant="outline">
+            <span>ดูข้อมูลสโมสร</span>
+          </Button>
+        </div>
+      </Card>
+    </Link>
   );
 }
 
 function PlayerCard({ item }: { item: PlayerItem }) {
   return (
-    <Card className="group relative overflow-hidden bg-[#121317] transition-colors hover:border-primary">
-      <div
-        aria-label={item.imageUrl ? `${item.displayName} portrait` : undefined}
-        className="relative grid h-52 place-items-center bg-surface-elevated bg-cover bg-top bg-no-repeat grayscale transition group-hover:grayscale-0"
-        role={item.imageUrl ? "img" : undefined}
-        style={
-          item.imageUrl ? { backgroundImage: `url(${JSON.stringify(item.imageUrl)})` } : undefined
-        }
-      >
-        {!item.imageUrl && <CircleUserRound aria-hidden="true" className="size-20 text-border" />}
+    <Link
+      href={itemHref(item)}
+      className="min-w-0"
+      prefetch={false}
+      aria-label={`ดูข้อมูลนักเตะ ${item.displayName}`}
+    >
+      <Card className="group relative h-full overflow-hidden bg-[#121317] [overflow-wrap:anywhere] transition-colors hover:border-primary">
         <div
-          aria-hidden="true"
-          className="absolute inset-0 bg-gradient-to-t from-[#121317] via-transparent to-transparent"
-        />
-      </div>
-      <div className="relative -mt-9 p-5 pt-10">
-        <p className="font-label text-[0.65rem] tracking-[0.12em] text-primary uppercase">
-          Player profile
-        </p>
-        <h3 className="mt-1 font-headline text-3xl leading-tight uppercase">{item.displayName}</h3>
-        <div className="mt-5 flex items-center justify-between gap-4 border-t border-border pt-4">
-          <p className="font-label text-[0.65rem] tracking-[0.09em] text-muted-foreground uppercase">
-            {item.dateOfBirth ? `Born ${item.dateOfBirth.slice(0, 4)}` : "Player profile"}
-          </p>
-          <Button asChild size="sm">
-            <Link href={itemHref(item)}>ดูข้อมูล</Link>
-          </Button>
+          aria-label={item.imageUrl ? `${item.displayName} portrait` : undefined}
+          className="relative grid h-52 place-items-center bg-surface-elevated bg-cover bg-top bg-no-repeat grayscale transition group-hover:grayscale-0"
+          role={item.imageUrl ? "img" : undefined}
+          style={
+            item.imageUrl ? { backgroundImage: `url(${JSON.stringify(item.imageUrl)})` } : undefined
+          }
+        >
+          {!item.imageUrl && <CircleUserRound aria-hidden="true" className="size-20 text-border" />}
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 bg-gradient-to-t from-[#121317] via-transparent to-transparent"
+          />
         </div>
-      </div>
-    </Card>
+        <div className="relative -mt-9 p-5 pt-10">
+          <p className="font-label text-[0.65rem] tracking-[0.12em] text-primary uppercase">
+            Player profile
+          </p>
+          <h3 className="mt-1 font-headline text-3xl leading-tight uppercase">
+            {item.displayName}
+          </h3>
+          <div className="mt-5 flex flex-wrap items-center justify-between gap-4 border-t border-border pt-4">
+            <p className="font-label text-[0.65rem] tracking-[0.09em] text-muted-foreground uppercase">
+              {item.dateOfBirth ? `Born ${item.dateOfBirth.slice(0, 4)}` : "Player profile"}
+            </p>
+            <Button asChild size="sm">
+              <span>ดูข้อมูล</span>
+            </Button>
+          </div>
+        </div>
+      </Card>
+    </Link>
   );
 }
 
@@ -183,10 +208,10 @@ function EmptySection({ label }: { label: string }) {
   );
 }
 
-function CatalogResultCard({ item }: { item: CatalogItem }) {
+function CatalogResultCard({ item, query }: { item: CatalogItem; query: string }) {
   const name = itemName(item);
   return (
-    <Link href={itemHref(item)}>
+    <Link href={itemHref(item) + query} prefetch={false} className="min-w-0">
       <Card className="group flex min-h-24 items-center gap-4 bg-[#121317] p-5 transition-colors hover:border-primary">
         <CatalogMark item={item} />
         <div className="min-w-0 flex-1">
@@ -203,67 +228,152 @@ function CatalogResultCard({ item }: { item: CatalogItem }) {
   );
 }
 
+const labels = { team: "สโมสร", player: "นักเตะ", league: "ลีก" };
+
+function SearchResults({ query, types }: { query: string; types: string }) {
+  const [page, setPage] = useState<FootballCatalogResponse | null>(null);
+  const [pending, setPending] = useState(true);
+  const [failure, setFailure] = useState<"first" | "more" | null>(null);
+  const request = useRef<AbortController | null>(null);
+
+  const load = useCallback(
+    async (cursor?: string) => {
+      request.current?.abort();
+      const controller = new AbortController();
+      request.current = controller;
+      setPending(true);
+      setFailure(null);
+      try {
+        configureGoalBrowserApi({ optionalAuth: true });
+        const result = await exploreFootballCatalog(
+          { limit: 30, q: query || undefined, types, ...(cursor ? { cursor } : {}) },
+          { signal: controller.signal },
+        );
+        if (controller.signal.aborted) return;
+        setPage((previous) => {
+          const combined = cursor && previous ? [...previous.data, ...result.data] : result.data;
+          const unique = new Map(combined.map((item) => [`${item.entityType}:${item.id}`, item]));
+          return {
+            ...result,
+            data: [...unique.values()],
+            message: result.message ?? (cursor ? previous?.message : null),
+          };
+        });
+      } catch {
+        if (!controller.signal.aborted) setFailure(cursor ? "more" : "first");
+      } finally {
+        if (!controller.signal.aborted) setPending(false);
+      }
+    },
+    [query, types],
+  );
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => void load(), 300);
+    return () => {
+      window.clearTimeout(timer);
+      request.current?.abort();
+    };
+  }, [load]);
+
+  const unavailable = page?.unavailableTypes?.map((type) => labels[type]).join(" · ");
+  const warning = [page?.message, unavailable ? `โหลดข้อมูลได้ไม่ครบ · ${unavailable}` : null]
+    .filter(Boolean)
+    .join(" · ");
+  const filters = catalogQuery(query, types);
+  return (
+    <section aria-busy={pending} aria-live="polite" className="space-y-5">
+      <SectionHeading action={sourceMeta}>ผลการค้นหา</SectionHeading>
+      {!page && pending ? (
+        <p role="status" className="py-6 text-sm text-muted-foreground">
+          กำลังค้นหา…
+        </p>
+      ) : null}
+      {!page && failure ? (
+        <StatePanel
+          action={
+            <Button onClick={() => void load()} variant="outline">
+              ลองใหม่
+            </Button>
+          }
+          className="border-destructive/60"
+          description="กรุณาเปลี่ยนคำค้นหาหรือลองใหม่อีกครั้ง"
+          icon={TriangleAlert}
+          title="ค้นหาข้อมูลไม่ได้ในขณะนี้"
+        />
+      ) : null}
+      {page && (warning || failure === "first") ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 text-sm" role="status">
+          <span>{failure === "first" ? "โหลดข้อมูลใหม่ไม่สำเร็จ กำลังแสดงผลเดิม" : warning}</span>
+          <Button disabled={pending} onClick={() => void load()} variant="outline">
+            {pending ? "กำลังโหลด…" : "ลองใหม่"}
+          </Button>
+        </div>
+      ) : null}
+      {page?.data.length ? (
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {page.data.map((item) => (
+            <CatalogResultCard item={item} key={`${item.entityType}-${item.id}`} query={filters} />
+          ))}
+        </div>
+      ) : page && !warning && !page.nextCursor ? (
+        <EmptySection label="ที่ตรงกับคำค้นหา" />
+      ) : null}
+      {page?.nextCursor && (
+        <div className="flex flex-col items-center gap-2">
+          {failure === "more" && (
+            <p role="alert" className="text-sm text-destructive">
+              โหลดข้อมูลเพิ่มเติมไม่สำเร็จ
+            </p>
+          )}
+          <Button
+            disabled={pending}
+            variant="outline"
+            onClick={() => void load(page.nextCursor ?? undefined)}
+          >
+            {pending ? "กำลังโหลด…" : failure === "more" ? "ลองใหม่" : "โหลดเพิ่มเติม"}
+          </Button>
+        </div>
+      )}
+    </section>
+  );
+}
+
 export function ExploreCatalog({
   initial,
+  initialQuery = "",
+  initialTypes = allTypes,
   initialError = false,
   failedTypes = [],
 }: {
   initial: CatalogItem[];
+  initialQuery?: string;
+  initialTypes?: string;
   initialError?: boolean;
   failedTypes?: CatalogType[];
 }) {
   const [recovered, setRecovered] = useState<Partial<Record<CatalogType, CatalogItem[]>>>({});
   const [retrying, setRetrying] = useState<Partial<Record<CatalogType, boolean>>>({});
-  const [query, setQuery] = useState("");
-  const [types, setTypes] = useState(allTypes);
-  const [attempt, setAttempt] = useState(0);
-  const [result, setResult] = useState<{
-    key: string;
-    items: CatalogItem[];
-    error: boolean;
-  } | null>(null);
+  const [query, setQuery] = useState(initialQuery);
+  const [types, setTypes] = useState(initialTypes);
   const normalizedQuery = query.trim();
   const defaultView = normalizedQuery.length === 0 && types === allTypes;
-  const requestKey = JSON.stringify([types, normalizedQuery, attempt]);
-  const loading = !defaultView && normalizedQuery.length !== 1 && result?.key !== requestKey;
-  const error = defaultView ? initialError : result?.key === requestKey && result.error;
-  const items = result?.key === requestKey ? result.items : [];
-
-  useEffect(() => {
-    if (defaultView) return;
-    if (normalizedQuery.length === 1) {
-      return;
-    }
-    const controller = new AbortController();
-    let active = true;
-    const timer = window.setTimeout(() => {
-      configureGoalBrowserApi({ optionalAuth: true });
-      void exploreFootballCatalog(
-        { limit: 30, q: normalizedQuery || undefined, types },
-        { signal: controller.signal },
-      )
-        .then((result) => {
-          if (!active) return;
-          setResult({ key: requestKey, items: result.data, error: false });
-        })
-        .catch((cause: unknown) => {
-          if (active && !(cause instanceof DOMException && cause.name === "AbortError")) {
-            setResult({ key: requestKey, items: [], error: true });
-          }
-        });
-    }, 300);
-    return () => {
-      active = false;
-      controller.abort();
-      window.clearTimeout(timer);
-    };
-  }, [defaultView, normalizedQuery, types, requestKey]);
+  const error = initialError && !Object.keys(recovered).length;
+  function updateFilters(q: string, nextTypes: string) {
+    setQuery(q);
+    setTypes(nextTypes);
+    window.history.replaceState(null, "", "/explore" + catalogQuery(q, nextTypes));
+  }
+  function changeType(type: string) {
+    updateFilters(query, type);
+  }
 
   async function retryCategory(type: CatalogType) {
     setRetrying((current) => ({ ...current, [type]: true }));
     try {
       configureGoalBrowserApi({ optionalAuth: true });
       const result = await exploreFootballCatalog({ limit: 12, types: type });
+      if (!result.data.length && result.unavailableTypes?.includes(type)) return;
       setRecovered((current) => ({ ...current, [type]: result.data }));
     } catch {
       // Keep the failed section available for another attempt.
@@ -334,17 +444,17 @@ export function ExploreCatalog({
             autoComplete="off"
             className="h-16 border-0 border-b-2 border-border bg-[#1a1b1f] focus-within:ring-0"
             inputClassName="text-base sm:text-lg"
-            loading={loading}
             maxLength={80}
-            onChange={(event) => setQuery(event.target.value)}
+            onChange={(event) => updateFilters(event.target.value, types)}
             placeholder="ค้นหาลีก สโมสร หรือนักเตะ..."
             value={query}
           />
 
           <UnderlineTabs
             ariaLabel="ประเภทข้อมูล"
+            itemClassName="max-sm:w-[4.4rem] max-sm:min-w-[4.4rem]"
             items={filters}
-            onValueChange={setTypes}
+            onValueChange={changeType}
             value={types}
           />
         </section>
@@ -353,8 +463,12 @@ export function ExploreCatalog({
           <section aria-live="polite">
             <StatePanel
               action={
-                <Button onClick={() => window.location.reload()} variant="outline">
-                  ลองใหม่
+                <Button
+                  disabled={Object.values(retrying).some(Boolean)}
+                  onClick={() => void Promise.all(failedTypes.map(retryCategory))}
+                  variant="outline"
+                >
+                  {Object.values(retrying).some(Boolean) ? "กำลังโหลด…" : "ลองใหม่"}
                 </Button>
               }
               className="border-destructive/60"
@@ -364,43 +478,22 @@ export function ExploreCatalog({
             />
           </section>
         ) : !defaultView ? (
-          <section aria-busy={loading} aria-live="polite" className="space-y-5">
-            <SectionHeading action={sourceMeta}>ผลการค้นหา</SectionHeading>
-            {normalizedQuery.length === 1 ? (
-              <Card className="border-dashed p-6 text-muted-foreground">
-                พิมพ์อย่างน้อย 2 ตัวอักษรเพื่อค้นหา
-              </Card>
-            ) : loading ? (
-              <p role="status" className="py-6 text-sm text-muted-foreground">
-                กำลังค้นหา…
-              </p>
-            ) : error ? (
-              <StatePanel
-                action={
-                  <Button onClick={() => setAttempt((count) => count + 1)} variant="outline">
-                    ลองใหม่
-                  </Button>
-                }
-                className="border-destructive/60"
-                description="กรุณาเปลี่ยนคำค้นหาหรือลองใหม่อีกครั้ง"
-                icon={TriangleAlert}
-                title="ค้นหาข้อมูลไม่ได้ในขณะนี้"
-              />
-            ) : items.length === 0 && !loading ? (
-              <EmptySection label="ที่ตรงกับคำค้นหา" />
-            ) : (
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                {items.map((item) => (
-                  <CatalogResultCard item={item} key={`${item.entityType}-${item.id}`} />
-                ))}
-              </div>
-            )}
-          </section>
+          normalizedQuery.length === 1 ? (
+            <Card role="status" className="border-dashed p-6 text-muted-foreground">
+              พิมพ์อย่างน้อย 2 ตัวอักษรเพื่อค้นหา
+            </Card>
+          ) : (
+            <SearchResults
+              key={JSON.stringify([types, normalizedQuery])}
+              query={normalizedQuery}
+              types={types}
+            />
+          )
         ) : (
           <>
             <section className="space-y-5">
               <SectionHeading
-                action={<CatalogSectionAction label="ลีก" onViewAll={() => setTypes("league")} />}
+                action={<CatalogSectionAction label="ลีก" onViewAll={() => changeType("league")} />}
               >
                 รายการลีก
               </SectionHeading>
@@ -417,7 +510,7 @@ export function ExploreCatalog({
 
             <section className="space-y-5">
               <SectionHeading
-                action={<CatalogSectionAction label="สโมสร" onViewAll={() => setTypes("team")} />}
+                action={<CatalogSectionAction label="สโมสร" onViewAll={() => changeType("team")} />}
               >
                 รายการสโมสร
               </SectionHeading>
@@ -435,7 +528,7 @@ export function ExploreCatalog({
             <section className="space-y-5 pb-4">
               <SectionHeading
                 action={
-                  <CatalogSectionAction label="นักเตะ" onViewAll={() => setTypes("player")} />
+                  <CatalogSectionAction label="นักเตะ" onViewAll={() => changeType("player")} />
                 }
               >
                 รายการนักเตะ

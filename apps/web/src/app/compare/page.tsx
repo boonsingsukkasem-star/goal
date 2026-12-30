@@ -21,7 +21,16 @@ export default async function ComparePage() {
       page: 1,
       perPage: 20,
       query: null,
+      source: undefined,
+      message: null,
     }));
 
-  return <AiComparePanel initialHasMore={initial.hasMore} initialItems={initial.data} />;
+  return (
+    <AiComparePanel
+      initialHasMore={initial.hasMore}
+      initialItems={initial.data}
+      initialSource={initial.source}
+      initialMessage={initial.message}
+    />
+  );
 }

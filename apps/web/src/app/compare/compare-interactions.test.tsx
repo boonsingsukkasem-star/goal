@@ -88,7 +88,9 @@ async function mount(restore = true) {
         savedAt: Date.now(),
       }),
     );
-  await act(async () => root.render(<AiComparePanel initialItems={players} initialHasMore />));
+  await act(async () =>
+    root.render(<AiComparePanel initialItems={players} initialHasMore initialSource="saved" />),
+  );
 }
 
 async function submit() {
@@ -202,27 +204,92 @@ describe("comparison interactions", () => {
     expect(document.body.textContent).not.toContain("Private verdict");
   });
 
+  it("starts a fresh search when a selection is restored after login", async () => {
+    await mount();
+    await act(async () => document.querySelector<HTMLInputElement>("input")!.focus());
+    await act(async () => vi.advanceTimersByTimeAsync(310));
+    expect(api.list.mock.lastCall?.[0]).toMatchObject({ page: 1, q: "First Player" });
+    expect(api.list.mock.lastCall?.[0].source).toBeUndefined();
+  });
+
   it("retries a failed options page without losing existing choices or switching queries", async () => {
-    await mount(false);
+    await act(async () =>
+      root.render(
+        <AiComparePanel
+          initialItems={players}
+          initialHasMore
+          initialSource="saved"
+          initialMessage="ตัวเลือกจากเซิร์ฟเวอร์"
+        />,
+      ),
+    );
     api.list.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce({
       data: [{ ...players[0], id: 3, displayName: "Third option" }],
       page: 2,
       hasMore: false,
     });
     await act(async () => document.querySelector<HTMLInputElement>("input")!.focus());
+    expect(document.body.textContent).toContain("ตัวเลือกจากเซิร์ฟเวอร์");
+    expect(document.body.textContent).not.toContain("ข้อมูลที่บันทึกไว้");
     await act(async () => {
       document.querySelector("[cmdk-list]")!.dispatchEvent(new Event("scroll"));
     });
-    expect(api.list.mock.calls[0]?.[0]).toMatchObject({ page: 2 });
+    expect(api.list.mock.calls[0]?.[0]).toMatchObject({ page: 2, source: "saved" });
     expect(document.querySelectorAll("[cmdk-item]")).toHaveLength(2);
     const retry = document.querySelector<HTMLButtonElement>(
       'button[aria-label="ลองโหลดตัวเลือก A อีกครั้ง"]',
     );
     expect(retry).not.toBeNull();
     await act(async () => retry!.click());
-    expect(api.list.mock.calls[1]?.[0]).toMatchObject({ page: 2 });
+    expect(api.list.mock.calls[1]?.[0]).toMatchObject({ page: 2, source: "saved" });
     expect(document.body.textContent).toContain("Third option");
   });
+
+  it.each(["saved", "provider"])(
+    "keeps the %s catalog for paging and retry until the search changes",
+    async (source) => {
+      await mount(false);
+      const search = async (name: string) => {
+        const input = document.querySelector<HTMLInputElement>('input[role="combobox"]')!;
+        await act(async () => {
+          input.focus();
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+            input,
+            name,
+          );
+          input.dispatchEvent(new Event("input", { bubbles: true }));
+        });
+        await act(async () => vi.advanceTimersByTimeAsync(310));
+      };
+      api.list.mockResolvedValueOnce({ data: players, hasMore: true, page: 1, source });
+      await search("Player");
+      expect(api.list.mock.lastCall?.[0].source).toBeUndefined();
+      expect(document.querySelectorAll("[cmdk-item]")).toHaveLength(2);
+      expect(document.body.textContent?.includes("ข้อมูลที่บันทึกไว้")).toBe(source === "saved");
+      api.list.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce({
+        data: [],
+        hasMore: false,
+        page: 2,
+        source,
+        message: "คำแนะนำจากระบบ",
+      });
+      await act(async () =>
+        document.querySelector("[cmdk-list]")!.dispatchEvent(new Event("scroll")),
+      );
+      expect(api.list.mock.lastCall?.[0]).toMatchObject({ q: "Player", page: 2, source });
+      await act(async () =>
+        document
+          .querySelector<HTMLButtonElement>('button[aria-label="ลองโหลดตัวเลือก A อีกครั้ง"]')!
+          .click(),
+      );
+      expect(api.list.mock.lastCall?.[0]).toMatchObject({ q: "Player", page: 2, source });
+      expect(document.body.textContent).toContain("คำแนะนำจากระบบ");
+      await search("First");
+      expect(api.list.mock.lastCall?.[0]).toMatchObject({ q: "First", page: 1 });
+      expect(api.list.mock.lastCall?.[0].source).toBeUndefined();
+      expect(document.body.textContent).not.toContain("คำแนะนำจากระบบ");
+    },
+  );
 
   it("distinguishes a failed profile read from an empty history and retries only that player", async () => {
     api.profile.mockRejectedValueOnce(new Error("profile unavailable"));

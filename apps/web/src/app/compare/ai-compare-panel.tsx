@@ -8,6 +8,7 @@ import {
   listFootballComparisonOptions,
   requestAiComparison,
   type AiComparisonResponse,
+  type FootballComparisonOptionsResponse,
   type FootballComparisonOptionsResponseDataItem,
   type FootballPlayerProfile,
   type FootballTeamProfile,
@@ -94,9 +95,13 @@ function isPlayerProfile(profile: EntityProfile): profile is FootballPlayerProfi
 export function AiComparePanel({
   initialHasMore = false,
   initialItems = emptyCatalogItems,
+  initialSource,
+  initialMessage,
 }: {
   initialHasMore?: boolean;
   initialItems?: FootballComparisonOptionsResponseDataItem[];
+  initialSource?: FootballComparisonOptionsResponse["source"];
+  initialMessage?: string | null;
 }) {
   const initialPlayers = useMemo(
     () => initialItems.filter((item): item is ComparableItem => item.entityType === "player"),
@@ -114,7 +119,10 @@ export function AiComparePanel({
   const [requesting, setRequesting] = useState(false);
   const selectionVersion = useRef(0);
   const profiles = useRef<{ left?: AbortController; right?: AbortController }>({});
-  const emptyTeams = useMemo<ComparableItem[]>(() => [], []);
+  const initialCatalog =
+    entityType === "player"
+      ? { initialHasMore, initialItems: initialPlayers, initialSource, initialMessage }
+      : { initialHasMore: false, initialItems: emptyCatalogItems };
 
   useEffect(() => {
     const supabase = configureClient();
@@ -366,8 +374,7 @@ export function AiComparePanel({
           <ComparisonSide
             entityType={entityType}
             excludedId={right?.id ?? null}
-            initialHasMore={entityType === "player" && initialHasMore}
-            initialItems={entityType === "player" ? initialPlayers : emptyTeams}
+            {...initialCatalog}
             item={left}
             label="A"
             onSelect={(item) => selectEntity("left", item)}
@@ -384,8 +391,7 @@ export function AiComparePanel({
           <ComparisonSide
             entityType={entityType}
             excludedId={left?.id ?? null}
-            initialHasMore={entityType === "player" && initialHasMore}
-            initialItems={entityType === "player" ? initialPlayers : emptyTeams}
+            {...initialCatalog}
             item={right}
             label="B"
             onSelect={(item) => selectEntity("right", item)}
@@ -493,35 +499,23 @@ function AiVerdict({
   );
 }
 
-function ComparisonSide({
-  entityType,
-  excludedId,
-  initialHasMore,
-  initialItems,
-  item,
-  label,
-  onSelect,
-}: {
+type ComparisonSideProps = {
   entityType: EntityType;
   excludedId: number | null;
   initialHasMore: boolean;
   initialItems: ComparableItem[];
+  initialSource?: FootballComparisonOptionsResponse["source"];
+  initialMessage?: string | null;
   item: ComparableItem | null;
   label: "A" | "B";
   onSelect: (item: ComparableItem | null) => void;
-}) {
+};
+
+function ComparisonSide(props: ComparisonSideProps) {
+  const { entityType, item, label } = props;
   return (
     <div className="flex min-w-0 flex-col gap-4">
-      <EntitySearch
-        entityType={entityType}
-        excludedId={excludedId}
-        initialHasMore={initialHasMore}
-        initialItems={initialItems}
-        item={item}
-        key={`${entityType}-${label}`}
-        label={label}
-        onSelect={onSelect}
-      />
+      <EntitySearch {...props} key={`${entityType}-${label}`} />
       <EntityProfileCard entityType={entityType} item={item} label={label} />
     </div>
   );
@@ -532,18 +526,12 @@ function EntitySearch({
   excludedId,
   initialHasMore,
   initialItems,
+  initialSource,
+  initialMessage,
   item,
   label,
   onSelect,
-}: {
-  entityType: EntityType;
-  excludedId: number | null;
-  initialHasMore: boolean;
-  initialItems: ComparableItem[];
-  item: ComparableItem | null;
-  label: "A" | "B";
-  onSelect: (item: ComparableItem | null) => void;
-}) {
+}: ComparisonSideProps) {
   const [input, setQuery] = useState("");
   const query = item ? itemName(item) : input;
   const [items, setItems] = useState(initialItems);
@@ -554,8 +542,26 @@ function EntitySearch({
   const [loadingMore, setLoadingMore] = useState(false);
   const [failedPage, setFailedPage] = useState<number | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const source = useRef(initialSource);
+  const [message, setMessage] = useState(initialMessage);
   const additionalPage = useRef<AbortController | null>(null);
   const normalized = query.trim();
+
+  const acceptPage = useCallback(
+    (result: FootballComparisonOptionsResponse) => {
+      source.current = result.source ?? source.current;
+      setMessage(
+        result.message?.trim() ||
+          (source.current === "saved" && normalized.length >= 3
+            ? "แสดงผลจากข้อมูลที่บันทึกไว้"
+            : null),
+      );
+      setHasMore(result.hasMore);
+      setPage(result.page);
+      setFailedPage(null);
+    },
+    [normalized],
+  );
 
   useEffect(() => {
     if (!open || normalized.length === 1 || (!normalized && initialItems.length > 0)) return;
@@ -565,7 +571,7 @@ function EntitySearch({
       setHasMore(false);
       configureClient();
       void listFootballComparisonOptions(
-        { entityType, page: 1, perPage: 20, q: normalized || undefined },
+        { entityType, page: 1, perPage: 20, q: normalized || undefined, source: source.current },
         { signal: controller.signal },
       )
         .then((result) => {
@@ -575,9 +581,7 @@ function EntitySearch({
               (candidate): candidate is ComparableItem => candidate.entityType === entityType,
             ),
           );
-          setHasMore(result.hasMore);
-          setPage(result.page);
-          setFailedPage(null);
+          acceptPage(result);
         })
         .catch(() => {
           if (!controller.signal.aborted) setFailedPage(1);
@@ -590,7 +594,7 @@ function EntitySearch({
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [attempt, entityType, initialItems, open, normalized]);
+  }, [acceptPage, attempt, entityType, initialItems, open, normalized]);
 
   useEffect(
     () => () => {
@@ -615,6 +619,7 @@ function EntitySearch({
         page: page + 1,
         perPage: 20,
         q: normalized || undefined,
+        source: source.current,
       },
       { signal: controller.signal },
     )
@@ -634,9 +639,7 @@ function EntitySearch({
             ),
           ];
         });
-        setHasMore(result.hasMore);
-        setPage(result.page);
-        setFailedPage(null);
+        acceptPage(result);
       })
       .catch(() => {
         if (!controller.signal.aborted) setFailedPage(page + 1);
@@ -647,7 +650,7 @@ function EntitySearch({
           setLoadingMore(false);
         }
       });
-  }, [entityType, hasMore, loading, open, page, normalized]);
+  }, [acceptPage, entityType, hasMore, loading, open, page, normalized]);
 
   const visibleItems = items.filter((candidate) => candidate.id !== excludedId);
   const entityLabel = entityType === "player" ? "Player" : "Team";
@@ -686,6 +689,10 @@ function EntitySearch({
                 ลองใหม่
               </Button>
             </div>
+          ) : message && !loading ? (
+            <p className="border-t border-border p-3 text-sm text-muted-foreground" role="status">
+              {message}
+            </p>
           ) : undefined
         }
         inputClassName="font-headline text-xl sm:text-2xl"
@@ -700,6 +707,8 @@ function EntitySearch({
           setOpen(true);
           if (nextQuery.trim() === normalized) return;
           const useInitial = !nextQuery.trim() && initialItems.length > 0;
+          source.current = useInitial ? initialSource : undefined;
+          setMessage(useInitial ? initialMessage : null);
           setLoading(!useInitial && nextQuery.trim().length !== 1);
           setLoadingMore(false);
           setItems([]);
@@ -711,9 +720,22 @@ function EntitySearch({
             setPage(1);
           }
         }}
-        onFocus={() => setOpen(true)}
+        onFocus={() => {
+          if (item && query !== input) {
+            // Restored selections did not pass through onItemSelect.
+            source.current = undefined;
+            setMessage(null);
+            setQuery(query);
+            setItems([]);
+            setHasMore(false);
+            setLoading(normalized.length > 1);
+          }
+          setOpen(true);
+        }}
         onItemSelect={(candidate) => {
           const selectedName = itemName(candidate);
+          source.current = undefined;
+          setMessage(null);
           setQuery(selectedName);
           setOpen(false);
           setLoading(false);

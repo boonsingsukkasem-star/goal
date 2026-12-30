@@ -1,4 +1,9 @@
-import { ApiRequestError, type AiComparisonResponse } from "@goal-app/api-client";
+import {
+  ApiRequestError,
+  type AiComparisonResponse,
+  type FootballPlayerProfile,
+  type FootballTeamProfile,
+} from "@goal-app/api-client";
 import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { act, fireEvent, renderRouter } from "expo-router/testing-library";
 import { Stack, useLocalSearchParams } from "expo-router";
@@ -63,6 +68,8 @@ jest.mock("@/lib/api", () => ({
       quotaRemaining: 7,
     })),
     getAiComparison: jest.fn(),
+    getFootballTeam: jest.fn(),
+    getFootballPlayer: jest.fn(),
   },
 }));
 function Profile() {
@@ -79,7 +86,61 @@ const routes = {
   auth: AuthScreen,
   "team/[teamId]": Profile,
   "player/[playerId]": Profile,
+  "match/[fixtureId]": () => <Text>Match {useLocalSearchParams().fixtureId}</Text>,
 };
+function teamProfile(id: number): FootballTeamProfile {
+  const team = {
+    id,
+    name: id === 1 ? "United" : "City",
+    shortCode: null,
+    imageUrl: null,
+    founded: null,
+  };
+  const fixtures = ["FT", "FT", "AET", "FT", "PEN", "FT", "NS", "2H"].map((code, i) => ({
+    id: id * 10 + i,
+    name: team.name + " match " + i,
+    startsAt: new Date(Date.UTC(2026, 11, 9 + i, 18)).toISOString(),
+    state: { code, name: code, id: 1 },
+    homeScore: i === 4 ? null : 0,
+    awayScore: i,
+    participants: [],
+    seasonId: 62,
+    league: { id: 1, imageUrl: null, name: "Premier League" },
+    isLive: code === "2H",
+  }));
+  return { team, fixtures };
+}
+function playerProfile(id: number): FootballPlayerProfile {
+  return {
+    player: { id, displayName: id === 4 ? "Alice" : "Bob", imageUrl: null, dateOfBirth: null },
+    recentFixtures:
+      id === 5
+        ? []
+        : [
+            {
+              fixtureId: 77,
+              fixtureName: "United v City",
+              startsAt: "2026-10-18T20:00:00Z",
+              jerseyNumber: 0,
+              teamId: 1,
+              teamName: "United",
+              participation: "substitute",
+              goals: 0,
+              assists: null,
+              minutes: 12,
+              rating: 7.1,
+            },
+            {
+              fixtureId: 76,
+              fixtureName: "United v Villa",
+              startsAt: "2026-10-17T20:00:00Z",
+              jerseyNumber: null,
+              teamId: 1,
+              participation: "unused",
+            },
+          ],
+  };
+}
 const result: AiComparisonResponse = {
   comparisonId: "compare-1",
   entityType: "team",
@@ -120,9 +181,106 @@ describe("AI Compare", () => {
     jest.clearAllMocks();
     mockMember = "member";
     jest.mocked(goalApi.getAiComparison).mockReset().mockResolvedValue(result);
+    jest
+      .mocked(goalApi.getFootballTeam)
+      .mockReset()
+      .mockImplementation(async (id) => teamProfile(id));
+    jest
+      .mocked(goalApi.getFootballPlayer)
+      .mockReset()
+      .mockImplementation(async (id) => playerProfile(id));
   });
   afterEach(() => {
     jest.useRealTimers();
+  });
+  it("shows public, ordered recent results for both teams, with actual Bangkok dates and links without an AI request", async () => {
+    mockMember = null;
+    const screen = await chooseTeams();
+    expect(screen.getByText(/ฝั่ง A · United/)).toBeTruthy();
+    expect(screen.getByText(/ฝั่ง B · City/)).toBeTruthy();
+    expect(screen.getAllByText(/^United match/).map((node) => node.props.children)).toEqual(
+      [5, 4, 3, 2, 1].map((id) => "United match " + id),
+    );
+    expect(screen.getAllByText(/15 ธ.ค. 2569/)).toHaveLength(2);
+    expect(screen.getAllByText("0–5")).toHaveLength(2);
+    expect(screen.getAllByText("PEN")).toHaveLength(2);
+    expect(goalApi.requestAiComparison).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByText("City match 3"));
+    expect(screen.getByText("Match 23")).toBeTruthy();
+  });
+  it("retains the other team's results during independent retry and after AI failure", async () => {
+    jest.mocked(goalApi.getFootballTeam).mockRejectedValueOnce(new Error("offline"));
+    jest
+      .mocked(goalApi.requestAiComparison)
+      .mockRejectedValueOnce(new ApiRequestError("down", 503));
+    const screen = await chooseTeams();
+    expect(screen.getByText("City match 5")).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "ลองโหลดโปรไฟล์ A อีกครั้ง" }));
+    expect(goalApi.getFootballTeam).toHaveBeenCalledTimes(3);
+    expect(screen.getByText("United match 5")).toBeTruthy();
+    await fireEvent.press(screen.getByText("COMPARE"));
+    expect(screen.getByText(/AI ไม่พร้อมใช้งาน/)).toBeTruthy();
+    expect(screen.getByText("City match 5")).toBeTruthy();
+    expect(screen.getByText("United match 5")).toBeTruthy();
+  });
+  it("keeps real player evidence separate from the AI language and handles incomplete data without assuming zero", async () => {
+    jest
+      .mocked(goalApi.getFootballPlayer)
+      .mockResolvedValueOnce({ ...playerProfile(4), fixturesIncomplete: true });
+    const screen = await start("/compare?entityType=player&language=en");
+    await fireEvent.press(screen.getAllByText("Alice")[0]!);
+    expect(screen.getByText("United v City")).toBeTruthy();
+    expect(screen.getByText(/#0.*Substitute/)).toBeTruthy();
+    expect(screen.getByText(/12 min · 0 goals · Rating 7.1/)).toBeTruthy();
+    expect(screen.queryByText(/0 assists|0 min/)).toBeNull();
+    expect(screen.getByText(/Unused substitute/)).toBeTruthy();
+    await fireEvent.press(screen.getByText("Bob"));
+    expect(screen.getByText("No recent matches")).toBeTruthy();
+    expect(screen.getByText(/Some matches may be missing/)).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Retry profile A" }));
+    expect(screen.queryByText(/Some matches may be missing/)).toBeNull();
+    jest.mocked(goalApi.getAiComparison).mockResolvedValueOnce({
+      ...result,
+      entityType: "player",
+      leftId: 4,
+      rightId: 5,
+      language: "en",
+    });
+    await fireEvent.press(screen.getByText("COMPARE"));
+    expect(goalApi.requestAiComparison).toHaveBeenCalledWith({
+      entityType: "player",
+      leftId: 4,
+      rightId: 5,
+      language: "en",
+    });
+    expect(screen.getByText("United vs City")).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "ไทย" }));
+    expect(screen.getByText(/ลงสำรอง/)).toBeTruthy();
+    expect(screen.queryByText("United vs City")).toBeNull();
+    expect(goalApi.getFootballPlayer).toHaveBeenCalledTimes(3);
+    expect(goalApi.requestAiComparison).toHaveBeenCalledTimes(1);
+    await fireEvent.press(screen.getByText("United v City"));
+    expect(screen.getByText("Match 77")).toBeTruthy();
+  });
+  it("aborts a replaced profile and ignores its late response", async () => {
+    let finish!: (value: FootballTeamProfile) => void;
+    const teams = jest.mocked(goalApi.getFootballTeam);
+    teams.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const screen = await start();
+    await fireEvent.press(screen.getAllByText("United")[0]!);
+    const signal = teams.mock.lastCall?.[1]?.signal;
+    await fireEvent.changeText(screen.getByLabelText("ค้นหาทีม A"), "City");
+    await advance();
+    await fireEvent.press(screen.getAllByText("City")[0]!);
+    expect(signal?.aborted).toBe(true);
+    await act(async () => finish(teamProfile(1)));
+    expect(screen.queryByText("United match 5")).toBeNull();
+    expect(screen.getByText("City match 5")).toBeTruthy();
   });
   it("keeps public selections across email login and reads a cached result without resubmitting", async () => {
     mockMember = null;
@@ -162,6 +320,55 @@ describe("AI Compare", () => {
     await fireEvent.press(screen.getByText(/เลือกแล้ว.*Villa/));
     expect(screen.getByText("Profile 3")).toBeTruthy();
   });
+  it.each(["saved", "provider"] as const)(
+    "keeps the %s catalog on next, retry and previous until the query changes",
+    async (source) => {
+      const screen = await start();
+      const search = screen.getByLabelText("ค้นหาทีม A");
+      const list = jest.mocked(goalApi.listFootballComparisonOptions);
+      const first = {
+        data: [
+          {
+            entityType: "team" as const,
+            id: 4,
+            name: "United FC",
+            founded: null,
+            imageUrl: null,
+            shortCode: null,
+          },
+        ],
+        generatedAt: "2026-12-30T00:00:00Z",
+        hasMore: true,
+        page: 1,
+        perPage: 6,
+        query: "United",
+        source,
+      };
+      list.mockResolvedValueOnce(first);
+      await fireEvent.changeText(search, "United");
+      await advance();
+      expect(screen.getByText("United FC")).toBeTruthy();
+      expect(Boolean(screen.queryByText(/ข้อมูลที่บันทึกไว้/))).toBe(source === "saved");
+      list.mockRejectedValueOnce(new Error("offline"));
+      await fireEvent.press(screen.getAllByText("ถัดไป")[0]!);
+      await advance();
+      expect(list.mock.calls.at(-1)?.[0]).toMatchObject({ page: 2, source, q: "United" });
+      list.mockResolvedValueOnce({ ...first, page: 2, hasMore: false, message: "คำแนะนำจากระบบ" });
+      await fireEvent.press(screen.getByText(/ค้นหาไม่สำเร็จ · ลองใหม่/));
+      await advance();
+      expect(list.mock.calls.at(-1)?.[0]).toMatchObject({ page: 2, source, q: "United" });
+      expect(screen.getByText("คำแนะนำจากระบบ")).toBeTruthy();
+      list.mockResolvedValueOnce(first);
+      await fireEvent.press(screen.getAllByText("ก่อนหน้า")[0]!);
+      await advance();
+      expect(list.mock.calls.at(-1)?.[0]).toMatchObject({ page: 1, source, q: "United" });
+      await fireEvent.changeText(search, "Villa");
+      await advance();
+      expect(list.mock.calls.at(-1)?.[0]?.source).toBeUndefined();
+      expect(screen.queryByText(/ข้อมูลที่บันทึกไว้/)).toBeNull();
+      expect(screen.getByText("Villa")).toBeTruthy();
+    },
+  );
   it("browses pages, opens the player tab directly and clears a pending poll on change", async () => {
     const screen = await start("/compare?entityType=player");
     await fireEvent.press(screen.getAllByText("Alice")[0]!);

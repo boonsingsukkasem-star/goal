@@ -5,7 +5,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AccountDashboard } from "./account-dashboard";
 
-const api = vi.hoisted(() => ({ read: vi.fn(), save: vi.fn(), favorites: vi.fn() }));
+const api = vi.hoisted(() => ({
+  read: vi.fn(),
+  save: vi.fn(),
+  favorites: vi.fn(),
+  explore: vi.fn(),
+}));
 vi.mock("@/lib/auth/actions", () => ({
   deleteAccount: vi.fn(),
   linkProvider: vi.fn(),
@@ -17,6 +22,7 @@ vi.mock("@/lib/api-browser", () => ({ configureGoalBrowserApi: vi.fn() }));
 vi.mock("@goal-app/api-client", async (original) => ({
   ...(await original<Record<string, unknown>>()),
   listMyFavorites: api.favorites,
+  exploreFootballCatalog: api.explore,
   listMyMatchFollows: async () => ({ data: [] }),
   getNotificationPreferences: api.read,
   updateNotificationPreferences: api.save,
@@ -62,9 +68,10 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   container.remove();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
-async function renderAccount() {
+async function renderAccount(locale = "th") {
   await act(async () => {
     root.render(
       <AccountDashboard
@@ -73,7 +80,7 @@ async function renderAccount() {
           createdAt: "2026-01-01T00:00:00Z",
           displayName: "Fan",
           email: "fan@example.invalid",
-          locale: "th",
+          locale,
           providers: ["email"],
           timezone: "Asia/Bangkok",
         }}
@@ -96,6 +103,61 @@ function button(name: string) {
 async function click(element: HTMLElement) {
   await act(async () => element.click());
 }
+
+describe("Following search", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    Element.prototype.scrollIntoView = vi.fn();
+  });
+
+  async function search(value: string) {
+    const input = container.querySelector<HTMLInputElement>('input[type="search"]')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => vi.advanceTimersByTimeAsync(310));
+  }
+
+  it.each([
+    ["th", "ข้อมูลที่บันทึกไว้", "นักเตะ", "ดูผลทั้งหมดใน Explore"],
+    ["en-US", "Showing saved results", "Players", "See all results in Explore"],
+  ])(
+    "keeps partial matches and links to the full query in %s",
+    async (locale, saved, missing, link) => {
+      api.explore.mockResolvedValueOnce({
+        data: [{ id: 42, entityType: "team", name: "River & City United" }],
+        message: "แสดงผลจากข้อมูลที่บันทึกไว้",
+        unavailableTypes: ["player"],
+        nextCursor: "more",
+      });
+      await renderAccount(locale);
+      await search(" River & City ");
+      expect(document.querySelector('[role="option"]')?.textContent).toContain(
+        "River & City United",
+      );
+      const footer = document.querySelector<HTMLAnchorElement>('a[href^="/explore?"]');
+      expect(footer?.textContent).toContain(link);
+      expect(new URL(footer!.href).searchParams.get("q")).toBe("River & City");
+      expect(footer?.parentElement?.textContent).toContain(saved);
+      expect(footer?.parentElement?.textContent).toContain(missing);
+    },
+  );
+
+  it("replaces a failed search with fresh results and no stale warning", async () => {
+    api.explore.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce({
+      data: [{ id: 43, entityType: "team", name: "United" }],
+    });
+    await renderAccount("en");
+    await search("River");
+    expect(document.body.textContent).toContain("Search failed");
+    expect(document.querySelector('a[href="/explore?q=River"]')).toBeTruthy();
+    await search("United");
+    expect(document.body.textContent).not.toContain("Search failed");
+    expect(document.querySelector('[role="option"]')?.textContent).toContain("United");
+    expect(document.querySelector('a[href="/explore?q=River"]')).toBeNull();
+  });
+});
 
 describe("Account alerts", () => {
   it("keeps edits through a failed save and sends only changed settings on retry", async () => {

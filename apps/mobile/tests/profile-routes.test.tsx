@@ -3,7 +3,12 @@ import { Stack, useLocalSearchParams } from "expo-router";
 import { fireEvent, renderRouter, waitFor } from "expo-router/testing-library";
 import { Text } from "react-native";
 
-import { ApiRequestError, type FootballLeagueProfile } from "@goal-app/api-client";
+import {
+  ApiRequestError,
+  type FootballLeagueProfile,
+  type FootballPlayerProfile,
+  type FootballTeamProfile,
+} from "@goal-app/api-client";
 import { goalApi } from "@/lib/api";
 import LeagueScreen from "../app/league/[leagueId]";
 import TeamScreen from "../app/team/[teamId]";
@@ -108,6 +113,60 @@ const seasonRoutes = {
   explore: () => <Text>Explore football</Text>,
 };
 const league = jest.mocked(goalApi.getFootballLeague);
+const team = jest.mocked(goalApi.getFootballTeam);
+const player = jest.mocked(goalApi.getFootballPlayer);
+
+function teamProfile(): FootballTeamProfile {
+  const united = { id: 19, name: "United", founded: null, imageUrl: null, shortCode: null };
+  const city = { ...united, id: 22, name: "City" };
+  const first = {
+    ...seasonProfile(1).fixtures[0]!,
+    id: 401,
+    homeScore: 2,
+    awayScore: 0,
+    startsAt: "2026-01-01T10:00:00Z",
+    participants: [
+      { location: "home" as const, team: united, winner: null },
+      { location: "away" as const, team: city, winner: null },
+    ],
+  };
+  return {
+    team: united,
+    fixtures: [
+      first,
+      {
+        ...first,
+        id: 402,
+        startsAt: "2026-01-02T10:00:00Z",
+        participants: [
+          { location: "home", team: city, winner: null },
+          { location: "away", team: united, winner: null },
+        ],
+      },
+      { ...first, id: 403, startsAt: "2026-01-03T10:00:00Z", homeScore: 0 },
+      {
+        ...first,
+        id: 404,
+        startsAt: "2026-01-04T10:00:00Z",
+        state: { id: 5, name: "Live", code: "1H" },
+        isLive: true,
+      },
+    ],
+  };
+}
+
+const appearance = {
+  fixtureId: 78,
+  fixtureName: "United vs City",
+  teamId: 19,
+  jerseyNumber: 6,
+  startsAt: "2026-12-18T19:15:00Z",
+  teamName: "United",
+};
+const playerProfile: FootballPlayerProfile = {
+  player: { id: 29, displayName: "Player A", imageUrl: null, dateOfBirth: null },
+  recentFixtures: [appearance],
+};
 
 describe("profile navigation", () => {
   beforeEach(() => {
@@ -197,6 +256,147 @@ describe("profile navigation", () => {
     await fireEvent.press(await screen.findByText("Premier League"));
     await waitFor(() => expect(goalApi.getFootballLeague).toHaveBeenCalledWith(39));
   });
+  it("opens the right league season from a historical team fixture after retrying a network error", async () => {
+    team.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce(teamProfile());
+    league.mockResolvedValueOnce(seasonProfile(1));
+    const screen = await renderRouter(seasonRoutes, { initialUrl: "/team/19" });
+    await fireEvent.press(screen.getByRole("button", { name: /โหลดข้อมูลไม่ได้.*ลองใหม่/ }));
+    expect(team).toHaveBeenLastCalledWith(19);
+    expect(team).toHaveBeenCalledTimes(2);
+    await fireEvent.press(screen.getAllByText("Premier League")[0]!);
+    expect(league).toHaveBeenLastCalledWith(39, { seasonId: 54 });
+    expect(screen.getByText("Old United")).toBeTruthy();
+  });
+  it("links recent form to completed games, newest first, and skips live scores", async () => {
+    team.mockResolvedValueOnce(teamProfile());
+    const screen = await renderRouter(seasonRoutes, { initialUrl: "/team/19" });
+    expect(screen.getByText("ฟอร์มล่าสุด")).toBeTruthy();
+    expect(screen.getAllByText(/^(ชนะ|เสมอ|แพ้)$/).map((node) => node.props.children)).toEqual([
+      "เสมอ",
+      "แพ้",
+      "ชนะ",
+    ]);
+    await fireEvent.press(screen.getByText("แพ้"));
+    expect(screen.getByText("Match 402")).toBeTruthy();
+  });
+  it("opens the opposing team from either side of the fixture and preserves the previous profile on back", async () => {
+    const profile = teamProfile();
+    team.mockResolvedValueOnce(profile).mockResolvedValueOnce({
+      team: { ...profile.team, name: "City", id: 22 },
+      fixtures: [],
+    });
+    const screen = await renderRouter(seasonRoutes, { initialUrl: "/team/19" });
+    const opponents = screen.getAllByText("คู่แข่ง · City");
+    expect(opponents).toHaveLength(4);
+    expect(screen.queryByText("คู่แข่ง · United")).toBeNull();
+    await fireEvent.press(opponents[1]!);
+    expect(team).toHaveBeenLastCalledWith(22);
+    expect(screen.getByText("City")).toBeTruthy();
+    await fireEvent.press(screen.getByText("← ย้อนกลับ"));
+    expect(screen.getByText("United")).toBeTruthy();
+    expect(team).toHaveBeenCalledTimes(2);
+  });
+  it("shows supplied player stats including zero, distinguishes unused substitutes, and links to the actual fixture", async () => {
+    player.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce({
+      ...playerProfile,
+      recentFixtures: [
+        {
+          ...appearance,
+          participation: "substitute",
+          minutes: 12,
+          goals: 0,
+          assists: 1,
+          rating: 7.2,
+        },
+        {
+          ...appearance,
+          fixtureId: 79,
+          fixtureName: "City vs United",
+          participation: "unused",
+          minutes: 0,
+          goals: null,
+          assists: null,
+          rating: null,
+        },
+        { ...appearance, fixtureId: 80, fixtureName: "United vs Albion", participation: "unknown" },
+        {
+          ...appearance,
+          fixtureId: 81,
+          fixtureName: "Albion vs United",
+          participation: "starter",
+          goals: 1,
+        },
+      ],
+    });
+    const screen = await renderRouter(seasonRoutes, { initialUrl: "/player/29" });
+    await fireEvent.press(screen.getByRole("button", { name: /โหลดข้อมูลไม่ได้.*ลองใหม่/ }));
+    expect(player).toHaveBeenLastCalledWith(29);
+    expect(screen.getByText(/ลงสำรอง/)).toBeTruthy();
+    expect(screen.getByText(/ไม่ได้ลงสนาม/)).toBeTruthy();
+    expect(screen.getByText(/ตัวจริง/)).toBeTruthy();
+    expect(screen.getByText("12 นาที · 0 ประตู · 1 แอสซิสต์ · เรตติ้ง 7.2")).toBeTruthy();
+    expect(screen.getByText("0 นาที")).toBeTruthy();
+    expect(screen.getByText("1 ประตู")).toBeTruthy();
+    expect(screen.queryByText(/0 แอสซิสต์|เรตติ้ง 0|null|undefined/)).toBeNull();
+    await fireEvent.press(screen.getByText("City vs United"));
+    expect(screen.getByText("Match 79")).toBeTruthy();
+  });
+  it("links to a named team for one fixture, with no fabricated stats or current-club claim", async () => {
+    player.mockResolvedValueOnce(playerProfile);
+    const screen = await renderRouter(seasonRoutes, { initialUrl: "/player/29" });
+    expect(screen.queryByText(/นาที|ประตู|แอสซิสต์|เรตติ้ง|ตัวจริง|ลงสำรอง/)).toBeNull();
+    await fireEvent.press(screen.getByText("ทีมในนัดนี้ · United"));
+    expect(team).toHaveBeenCalledWith(19);
+  });
+  it.each(["player", "team"])(
+    "takes a missing %s deep link back to Explore without retrying a 404",
+    async (kind) => {
+      const api = kind === "player" ? player : team;
+      api.mockRejectedValueOnce(new ApiRequestError("Gone", 404));
+      const screen = await renderRouter(seasonRoutes, { initialUrl: "/" + kind + "/33" });
+      expect(
+        screen.getByText(kind === "player" ? "ไม่พบข้อมูลนักเตะ" : "ไม่พบข้อมูลทีม"),
+      ).toBeTruthy();
+      expect(screen.queryByText(/ลองใหม่/)).toBeNull();
+      await fireEvent.press(screen.getByText("← ย้อนกลับ"));
+      expect(screen.getByText("Explore football")).toBeTruthy();
+    },
+  );
+  it.each([
+    ["/team/19", "United"],
+    ["/league/39?seasonId=54", "Old United"],
+    ["/player/29", "Player A"],
+  ])(
+    "keeps usable data on an incomplete %s profile, including a failed retry",
+    async (initialUrl, label) => {
+      const failure = new Error("offline");
+      if (initialUrl.startsWith("/player"))
+        player
+          .mockResolvedValueOnce({ ...playerProfile, fixturesIncomplete: true, recentFixtures: [] })
+          .mockRejectedValueOnce(failure)
+          .mockResolvedValueOnce(playerProfile);
+      else if (initialUrl.startsWith("/league"))
+        league
+          .mockResolvedValueOnce({ ...seasonProfile(1), fixturesIncomplete: true, fixtures: [] })
+          .mockRejectedValueOnce(failure)
+          .mockResolvedValueOnce(seasonProfile(1));
+      else
+        team
+          .mockResolvedValueOnce({ ...teamProfile(), fixturesIncomplete: true, fixtures: [] })
+          .mockRejectedValueOnce(failure)
+          .mockResolvedValueOnce(teamProfile());
+      const screen = await renderRouter(seasonRoutes, { initialUrl });
+      expect(screen.getByText(label)).toBeTruthy();
+      expect(screen.queryByText(/ยังไม่มีโปรแกรม|ยังไม่มีข้อมูลการแข่งขัน/)).toBeNull();
+      await fireEvent.press(screen.getByText(/ข้อมูลการแข่งขันอาจไม่ครบ.*ลองใหม่/));
+      expect(screen.getByText(label)).toBeTruthy();
+      await fireEvent.press(screen.getByText(/อัปเดตไม่สำเร็จ.*ลองใหม่/));
+      expect(screen.queryByText(/ข้อมูลการแข่งขันอาจไม่ครบ|อัปเดตไม่สำเร็จ/)).toBeNull();
+      expect(screen.getByText(label)).toBeTruthy();
+      if (initialUrl.startsWith("/league"))
+        expect(league).toHaveBeenLastCalledWith(39, { seasonId: 54 });
+    },
+  );
   it.each([
     ["team", "1e2", "ทีม"],
     ["league", "0x12", "ลีก"],

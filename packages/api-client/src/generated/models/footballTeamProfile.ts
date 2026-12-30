@@ -9,6 +9,7 @@ import type { FootballTeamProfileFixturesItem } from "./footballTeamProfileFixtu
 import type { FootballTeamProfileTeam } from "./footballTeamProfileTeam";
 
 export interface FootballTeamProfile {
+  fixturesIncomplete?: boolean;
   fixtures: FootballTeamProfileFixturesItem[];
   team: FootballTeamProfileTeam;
 }

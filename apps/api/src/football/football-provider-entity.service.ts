@@ -24,7 +24,16 @@ export interface FootballProviderEntityPage {
   data: FootballCatalogItem[];
   hasMore: boolean;
   message: string | null;
+  source?: "saved" | "provider";
 }
+
+type CatalogRequest = {
+  page: number;
+  perPage: number;
+  query: string | null;
+  source?: "saved" | "provider";
+  offset?: number;
+};
 
 /** Catalog and routes expose GOAL IDs. Provider IDs never escape the ingestion boundary. */
 @Injectable()
@@ -36,16 +45,16 @@ export class FootballProviderEntityService {
 
   async list(
     kind: FootballCatalogEntityType,
-    input: { page: number; perPage: number; query: string | null },
+    input: CatalogRequest,
   ): Promise<FootballProviderEntityPage> {
-    let searchFailed = false;
-    if (input.query && input.query.length >= 3) {
+    const useSearch = input.query && input.query.length >= 3;
+    if (useSearch && input.source !== "saved") {
       try {
         return await this.search(kind, input);
       } catch (error) {
         // Never combine provider cursors with a differently ordered local page.
-        if (input.page !== 1 || error instanceof BadRequestException) throw error;
-        searchFailed = true;
+        if (input.page !== 1 || input.source === "provider" || error instanceof BadRequestException)
+          throw error;
       }
     }
     const client = this.supabase.getClient();
@@ -57,19 +66,20 @@ export class FootballProviderEntityService {
       .order(field)
       .order("id");
     if (input.query) query = query.ilike(field, `%${input.query.replace(/[\\%_]/g, "\\$&")}%`);
-    const start = (input.page - 1) * input.perPage;
+    const start = input.offset ?? (input.page - 1) * input.perPage;
     const result = await query.range(start, start + input.perPage);
-    if (result.error || (searchFailed && !result.data?.length))
+    if (result.error || (useSearch && !input.source && !result.data?.length))
       throw new ServiceUnavailableException("Football catalog is unavailable");
     return {
       data: (result.data ?? []).slice(0, input.perPage).map((row) => this.map(kind, row)),
-      hasMore: !searchFailed && (result.data?.length ?? 0) > input.perPage,
-      message: searchFailed ? "แสดงผลจากข้อมูลที่บันทึกไว้" : null,
+      hasMore: (result.data?.length ?? 0) > input.perPage,
+      message: useSearch ? "แสดงผลจากข้อมูลที่บันทึกไว้" : null,
+      source: "saved",
     };
   }
   private async search(
     kind: FootballCatalogEntityType,
-    input: { page: number; perPage: number; query: string | null },
+    input: CatalogRequest,
   ): Promise<FootballProviderEntityPage> {
     const client = this.supabase.getClient();
     const key = createHash("sha256")
@@ -91,9 +101,9 @@ export class FootballProviderEntityService {
       return data as SearchPage | null;
     };
     let cached = await read();
-    const start = (input.page - 1) * input.perPage;
-    const expired =
-      input.page === 1 && cached && Date.now() - Date.parse(cached.updated_at) > 300_000;
+    const start = input.offset ?? (input.page - 1) * input.perPage;
+    const firstRequest = input.page === 1 && input.source !== "provider";
+    const expired = firstRequest && cached && Date.now() - Date.parse(cached.updated_at) > 300_000;
     if (
       !cached ||
       expired ||
@@ -110,13 +120,17 @@ export class FootballProviderEntityService {
         try {
           // Recheck after acquiring the shared lease to avoid repeating an already completed page.
           cached = await read();
-          const refresh =
-            input.page === 1 && cached && Date.now() - Date.parse(cached.updated_at) > 300_000;
-          if (
-            !cached ||
-            refresh ||
-            (cached.has_more && cached.entity_ids.length < start + input.perPage)
-          ) {
+          let refresh =
+            firstRequest && cached && Date.now() - Date.parse(cached.updated_at) > 300_000;
+          // A numbered client page must be full before its fixed offset can advance.
+          // Bound provider usage even when upstream keeps returning empty batches.
+          for (let batch = 0; batch < 3; batch += 1) {
+            if (
+              cached &&
+              !refresh &&
+              (!cached.has_more || cached.entity_ids.length >= start + input.perPage)
+            )
+              break;
             if (start > (cached?.entity_ids.length ?? 0))
               throw new BadRequestException("Load the preceding search page first");
             const page = !cached || refresh ? 1 : cached.next_page;
@@ -138,6 +152,8 @@ export class FootballProviderEntityService {
             if (saved.error)
               throw new ServiceUnavailableException("Football search could not be saved");
             cached = await read();
+            if (!cached || cached.next_page <= page) break;
+            refresh = false;
           }
         } finally {
           await client.rpc("release_cron_lock", {
@@ -150,7 +166,11 @@ export class FootballProviderEntityService {
     if (!cached)
       throw new ServiceUnavailableException("Football search is refreshing; retry shortly");
     const ids = cached.entity_ids.slice(start, start + input.perPage);
+    if (ids.length < input.perPage && cached.has_more)
+      throw new ServiceUnavailableException("Football search is refreshing; retry shortly");
     const items = await this.getMany(ids.map((entityId) => ({ entityId, entityType: kind })));
+    if (items.size !== ids.length)
+      throw new ServiceUnavailableException("Football search is refreshing; retry shortly");
     return {
       data: ids.flatMap((id) => {
         const item = items.get(`${kind}:${id}`);
@@ -158,6 +178,7 @@ export class FootballProviderEntityService {
       }),
       hasMore: cached.has_more || cached.entity_ids.length > start + input.perPage,
       message: null,
+      source: "provider",
     };
   }
 

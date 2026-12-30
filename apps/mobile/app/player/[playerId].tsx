@@ -1,54 +1,56 @@
-import { ApiRequestError, type FootballPlayerProfile } from "@goal-app/api-client";
+import type { FootballPlayerProfile } from "@goal-app/api-client";
 import { defaultTimeZone } from "@goal-app/config";
 import { Link, useLocalSearchParams } from "expo-router";
-import { useEffect, useState } from "react";
 import { ActivityIndicator, Image, Pressable, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { IncompleteFixturesNotice, useFootballProfile } from "@/components/football-profile";
 import { BackButton } from "@/components/back-button";
 import { goalApi } from "@/lib/api";
 import { footballRouteId } from "@/lib/route-ids";
 import { FavoriteButton } from "@/components/favorite-button";
 
+const participation = {
+  starter: "ตัวจริง",
+  substitute: "ลงสำรอง",
+  unused: "สำรองไม่ได้ลงสนาม",
+  unknown: null,
+};
+
+function FixtureStats({ fixture }: { fixture: FootballPlayerProfile["recentFixtures"][number] }) {
+  const { minutes, goals, assists, rating } = fixture;
+  const summary = [
+    minutes == null ? null : minutes + " นาที",
+    goals == null ? null : goals + " ประตู",
+    assists == null ? null : assists + " แอสซิสต์",
+    rating == null ? null : "เรตติ้ง " + rating,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  return summary ? (
+    <Text className="mt-2 font-body-thai text-sm text-foreground">{summary}</Text>
+  ) : null;
+}
+
 export default function PlayerScreen() {
   const { playerId } = useLocalSearchParams<{ playerId: string }>();
-  const [profile, setProfile] = useState<FootballPlayerProfile | null>(null);
-  const [error, setError] = useState<"absent" | "unavailable" | null>(null);
-  const [retry, setRetry] = useState(0);
-  useEffect(() => {
-    const id = footballRouteId(playerId);
-    if (!id) {
-      setError("absent");
-      return;
-    }
-    setError(null);
-    setProfile(null);
-    let active = true;
-    void goalApi
-      .getFootballPlayer(id)
-      .then((value) => active && setProfile(value))
-      .catch(
-        (reason: unknown) =>
-          active &&
-          setError(
-            reason instanceof ApiRequestError && reason.status === 404 ? "absent" : "unavailable",
-          ),
-      );
-    return () => {
-      active = false;
-    };
-  }, [playerId, retry]);
+  const id = footballRouteId(playerId);
+  return <PlayerDetails key={id} id={id} />;
+}
+
+function PlayerDetails({ id }: { id: number | null }) {
+  const { profile, error, pending, retry } = useFootballProfile(id, goalApi.getFootballPlayer);
   return (
     <SafeAreaView className="flex-1 bg-background">
       <ScrollView contentContainerClassName="px-5 pb-10 pt-4">
         <BackButton fallback="/explore" />
-        {error === "unavailable" ? (
-          <Pressable className="mt-10 p-4" onPress={() => setRetry((n) => n + 1)}>
+        {!profile && error === "unavailable" ? (
+          <Pressable accessibilityRole="button" className="mt-10 p-4" onPress={retry}>
             <Text className="text-center font-body-thai text-primary">
               โหลดข้อมูลไม่ได้ · ลองใหม่
             </Text>
           </Pressable>
-        ) : error ? (
+        ) : !profile && error ? (
           <Text className="mt-10 text-center font-headline-thai text-2xl text-foreground">
             ไม่พบข้อมูลนักเตะ
           </Text>
@@ -80,8 +82,11 @@ export default function PlayerScreen() {
             </View>
             <View className="mt-5 rounded-[24px] border border-border bg-surface p-5">
               <Text className="font-headline-thai text-2xl text-foreground">การแข่งขันล่าสุด</Text>
+              {profile.fixturesIncomplete && (
+                <IncompleteFixturesNotice failed={Boolean(error)} pending={pending} retry={retry} />
+              )}
               <View className="mt-4 gap-3">
-                {profile.recentFixtures.length === 0 ? (
+                {!profile.fixturesIncomplete && profile.recentFixtures.length === 0 ? (
                   <Text className="font-body-thai text-sm text-muted">
                     ยังไม่มีข้อมูลการแข่งขันล่าสุด
                   </Text>
@@ -102,19 +107,25 @@ export default function PlayerScreen() {
                           <Text className="font-body-thai text-foreground">
                             {fixture.fixtureName}
                           </Text>
-                          <Text className="mt-1 font-label text-xs text-muted">
+                          <Text className="mt-1 font-body-thai text-xs text-muted">
                             {new Date(fixture.startsAt).toLocaleString("th-TH", {
                               timeZone: defaultTimeZone,
+                              dateStyle: "medium",
+                              timeStyle: "short",
                             })}
-                            {fixture.jerseyNumber !== null ? " · #" + fixture.jerseyNumber : ""}
+                            {fixture.jerseyNumber != null ? " · #" + fixture.jerseyNumber : ""}
+                            {fixture.participation && participation[fixture.participation]
+                              ? " · " + participation[fixture.participation]
+                              : ""}
                           </Text>
+                          <FixtureStats fixture={fixture} />
                         </Pressable>
                       </Link>
                       <Link
                         className="mt-2 py-2 font-body-thai text-sm text-primary"
                         href={{ pathname: "/team/[teamId]", params: { teamId: fixture.teamId } }}
                       >
-                        ดูทีมในนัดนี้
+                        {fixture.teamName ? "ทีมในนัดนี้ · " + fixture.teamName : "ดูทีมในนัดนี้"}
                       </Link>
                     </View>
                   ))

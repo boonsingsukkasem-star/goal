@@ -7,10 +7,10 @@ import { fixtureLabel } from "@/lib/fixture-status";
 
 export function FootballFixtureList({
   fixtures,
-  linkLeague = false,
+  teamId,
 }: {
   fixtures: FootballFixturePageDataItem[];
-  linkLeague?: boolean;
+  teamId?: number;
 }) {
   if (fixtures.length === 0) {
     return (
@@ -22,16 +22,18 @@ export function FootballFixtureList({
   return (
     <View className="mt-5 gap-3">
       {fixtures.map((fixture) => {
-        const home =
-          fixture.participants.find((item) => item.location === "home")?.team.name ?? "Home";
-        const away =
-          fixture.participants.find((item) => item.location === "away")?.team.name ?? "Away";
+        const home = fixture.participants.find((item) => item.location === "home")?.team;
+        const away = fixture.participants.find((item) => item.location === "away")?.team;
+        const opponent = home?.id === teamId ? away : away?.id === teamId ? home : null;
         return (
           <View key={fixture.id} className="rounded-2xl border border-border bg-background p-4">
-            {linkLeague && (
+            {teamId != null && (
               <Link
                 className="pb-2 font-body-thai text-sm text-primary"
-                href={{ pathname: "/league/[leagueId]", params: { leagueId: fixture.league.id } }}
+                href={{
+                  pathname: "/league/[leagueId]",
+                  params: { leagueId: fixture.league.id, seasonId: fixture.seasonId },
+                }}
               >
                 {fixture.league.name}
               </Link>
@@ -53,7 +55,7 @@ export function FootballFixtureList({
                 </Text>
                 <View className="mt-2 flex-row items-center justify-between gap-3">
                   <Text className="flex-1 font-body-thai text-foreground">
-                    {home} — {away}
+                    {home?.name ?? "Home"} — {away?.name ?? "Away"}
                   </Text>
                   <Text className="font-headline text-xl text-primary">
                     {fixture.homeScore ?? "–"} : {fixture.awayScore ?? "–"}
@@ -61,6 +63,15 @@ export function FootballFixtureList({
                 </View>
               </Pressable>
             </Link>
+            {teamId != null && opponent && opponent.id !== teamId && (
+              <Link
+                className="pt-3 font-body-thai text-sm text-primary"
+                href={{ pathname: "/team/[teamId]", params: { teamId: opponent.id } }}
+                push
+              >
+                คู่แข่ง · {opponent.name}
+              </Link>
+            )}
           </View>
         );
       })}

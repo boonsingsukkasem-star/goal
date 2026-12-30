@@ -6,6 +6,7 @@ import { ActivityIndicator, Image, Pressable, ScrollView, Text, View } from "rea
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { FootballFixtureList } from "@/components/football-fixture-list";
+import { IncompleteFixturesNotice } from "@/components/football-profile";
 import { FavoriteButton } from "@/components/favorite-button";
 import { BackButton } from "@/components/back-button";
 import { goalApi } from "@/lib/api";
@@ -42,9 +43,11 @@ function LeagueDetails({ id, seasonId }: { id: number | null; seasonId?: number 
     !id ? "absent" : seasonId === null ? "season" : null,
   );
   const [retry, setRetry] = useState(0);
+  const [pending, setPending] = useState(false);
   useEffect(() => {
     if (!id || seasonId === null) return;
     setError(null);
+    setPending(true);
     let active = true;
     const request =
       seasonId === undefined
@@ -65,6 +68,9 @@ function LeagueDetails({ id, seasonId }: { id: number | null; seasonId?: number 
                 : "season"
               : "unavailable",
           );
+      })
+      .finally(() => {
+        if (active) setPending(false);
       });
     return () => {
       active = false;
@@ -77,7 +83,7 @@ function LeagueDetails({ id, seasonId }: { id: number | null; seasonId?: number 
     <SafeAreaView className="flex-1 bg-background">
       <ScrollView contentContainerClassName="px-5 pb-10 pt-4">
         <BackButton fallback="/explore" />
-        {error ? (
+        {!profile && error ? (
           <View className="mt-10 gap-4">
             {error === "unavailable" ? (
               <Pressable
@@ -236,7 +242,16 @@ function LeagueDetails({ id, seasonId }: { id: number | null; seasonId?: number 
             </View>
             <View className="mt-5 rounded-[24px] border border-border bg-surface p-5">
               <Text className="font-headline-thai text-2xl text-foreground">โปรแกรมล่าสุด</Text>
-              <FootballFixtureList fixtures={profile.fixtures} />
+              {profile.fixturesIncomplete && (
+                <IncompleteFixturesNotice
+                  failed={Boolean(error)}
+                  pending={pending}
+                  retry={() => setRetry((n) => n + 1)}
+                />
+              )}
+              {(!profile.fixturesIncomplete || profile.fixtures.length > 0) && (
+                <FootballFixtureList fixtures={profile.fixtures} />
+              )}
             </View>
           </>
         )}

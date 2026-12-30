@@ -494,6 +494,16 @@
         "operationId": "listFootballComparisonOptions",
         "parameters": [
           {
+            "name": "source",
+            "required": false,
+            "in": "query",
+            "description": "Keep the search ordering of the previous page.",
+            "schema": {
+              "type": "string",
+              "enum": ["provider", "saved"]
+            }
+          },
+          {
             "name": "entityType",
             "required": false,
             "in": "query",
@@ -578,6 +588,16 @@
       "get": {
         "operationId": "exploreFootballCatalog",
         "parameters": [
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "description": "Continue the same query, entity types and limit using the previous nextCursor.",
+            "schema": {
+              "maxLength": 1024,
+              "type": "string"
+            }
+          },
           {
             "name": "q",
             "required": false,
@@ -2595,6 +2615,11 @@
       "FootballExploreQueryDto": {
         "type": "object",
         "properties": {
+          "cursor": {
+            "type": "string",
+            "description": "Continue the same query, entity types and limit using the previous nextCursor.",
+            "maxLength": 1024
+          },
           "q": {
             "type": "string",
             "description": "Case-insensitive catalog search. Omit to browse ranked entities.",
@@ -2621,6 +2646,11 @@
       "FootballComparisonOptionsQueryDto": {
         "type": "object",
         "properties": {
+          "source": {
+            "type": "string",
+            "description": "Keep the search ordering of the previous page.",
+            "enum": ["provider", "saved"]
+          },
           "entityType": {
             "type": "string",
             "default": "player",
@@ -4529,6 +4559,28 @@
             "format": "date-time",
             "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
           },
+          "message": {
+            "type": ["string", "null"]
+          },
+          "nextCursor": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 1024
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unavailableTypes": {
+            "maxItems": 3,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": ["league", "team", "player"]
+            }
+          },
           "query": {
             "type": ["string", "null"]
           }
@@ -4539,6 +4591,13 @@
       "FootballComparisonOptionsResponse": {
         "type": "object",
         "properties": {
+          "message": {
+            "type": ["string", "null"]
+          },
+          "source": {
+            "type": "string",
+            "enum": ["provider", "saved"]
+          },
           "data": {
             "maxItems": 50,
             "type": "array",
@@ -4662,6 +4721,9 @@
       "FootballLeagueProfile": {
         "type": "object",
         "properties": {
+          "fixturesIncomplete": {
+            "type": "boolean"
+          },
           "seasons": {
             "maxItems": 50,
             "type": "array",
@@ -5133,6 +5195,9 @@
       "FootballPlayerProfile": {
         "type": "object",
         "properties": {
+          "fixturesIncomplete": {
+            "type": "boolean"
+          },
           "player": {
             "type": "object",
             "properties": {
@@ -5176,6 +5241,61 @@
             "items": {
               "type": "object",
               "properties": {
+                "assists": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "goals": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "minutes": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "participation": {
+                  "type": "string",
+                  "enum": ["starter", "substitute", "unused", "unknown"]
+                },
+                "rating": {
+                  "anyOf": [
+                    {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 10
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "teamName": {
+                  "type": ["string", "null"]
+                },
                 "fixtureId": {
                   "type": "integer",
                   "exclusiveMinimum": 0,
@@ -5337,6 +5457,9 @@
       "FootballTeamProfile": {
         "type": "object",
         "properties": {
+          "fixturesIncomplete": {
+            "type": "boolean"
+          },
           "fixtures": {
             "type": "array",
             "items": {

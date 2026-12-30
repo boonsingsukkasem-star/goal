@@ -13,6 +13,7 @@ import type { FootballLeagueProfileStandingsItem } from "./footballLeagueProfile
 import type { FootballLeagueProfileStandingsStatus } from "./footballLeagueProfileStandingsStatus";
 
 export interface FootballLeagueProfile {
+  fixturesIncomplete?: boolean;
   /** @maxItems 50 */
   seasons?: FootballLeagueProfileSeasonsItem[];
   standingsStatus?: FootballLeagueProfileStandingsStatus;

@@ -266,14 +266,22 @@ export const footballStandingsSchema = z.object({
 });
 
 export const footballTeamProfileSchema = z.object({
+  fixturesIncomplete: z.boolean().optional(),
   fixtures: z.array(footballFixtureSummarySchema),
   team: footballTeamSchema,
 });
 
 export const footballPlayerProfileSchema = z.object({
+  fixturesIncomplete: z.boolean().optional(),
   player: footballPlayerSchema,
   recentFixtures: z.array(
     z.object({
+      assists: z.number().int().nonnegative().nullable().optional(),
+      goals: z.number().int().nonnegative().nullable().optional(),
+      minutes: z.number().int().nonnegative().nullable().optional(),
+      participation: z.enum(["starter", "substitute", "unused", "unknown"]).optional(),
+      rating: z.number().min(0).max(10).nullable().optional(),
+      teamName: z.string().nullable().optional(),
       fixtureId: z.number().int().positive(),
       fixtureName: z.string(),
       jerseyNumber: z.number().int().nullable(),
@@ -284,6 +292,7 @@ export const footballPlayerProfileSchema = z.object({
 });
 
 export const footballLeagueProfileSchema = z.object({
+  fixturesIncomplete: z.boolean().optional(),
   seasons: z.array(footballSeasonSchema).max(50).optional(),
   standingsStatus: footballStandingsStatusSchema.optional(),
   fixtures: z.array(footballFixtureSummarySchema).max(20),
@@ -301,6 +310,9 @@ export const footballCatalogItemSchema = z.discriminatedUnion("entityType", [
 export const footballCatalogResponseSchema = z.object({
   data: z.array(footballCatalogItemSchema).max(50),
   generatedAt: z.iso.datetime(),
+  message: z.string().nullable().optional(),
+  nextCursor: z.string().max(1024).nullable().optional(),
+  unavailableTypes: z.array(footballCatalogEntityTypeSchema).max(3).optional(),
   query: z.string().nullable(),
 });
 
@@ -309,6 +321,8 @@ export const footballComparisonOptionSchema = z.discriminatedUnion("entityType",
   footballPlayerSchema.extend({ entityType: z.literal("player") }),
 ]);
 export const footballComparisonOptionsResponseSchema = z.object({
+  message: z.string().nullable().optional(),
+  source: z.enum(["provider", "saved"]).optional(),
   data: z.array(footballComparisonOptionSchema).max(50),
   generatedAt: z.iso.datetime(),
   hasMore: z.boolean(),

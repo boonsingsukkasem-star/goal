@@ -1,9 +1,13 @@
 import { ApiRequestError } from "@goal-app/api-client";
+import { getTeamForm } from "@goal-app/config";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 
 import { FavoriteButton } from "@/components/community/favorite-button";
 import { FixtureList } from "@/components/football/fixture-list";
+import { FixtureScoreRow } from "@/components/football/fixture-score-row";
+import { FixturesIncomplete } from "@/components/football/profile-navigation";
 import {
   FootballProfileHeader,
   FootballProfilePage,
@@ -13,18 +17,42 @@ import { goalApi } from "@/lib/api";
 
 export default async function TeamPage({ params }: { params: Promise<{ teamId: string }> }) {
   await connection();
-  const id = Number((await params).teamId);
-  if (!Number.isSafeInteger(id) || id <= 0) notFound();
+  const { teamId } = await params;
+  const id = Number(teamId);
+  if (!/^[1-9]\d*$/.test(teamId) || !Number.isSafeInteger(id)) notFound();
   const profile = await goalApi()
     .getFootballTeam(id)
     .catch((error: unknown) => {
       if (error instanceof ApiRequestError && error.status === 404) notFound();
       throw error;
     });
+  const form = getTeamForm(profile.fixtures, id);
   return (
     <FootballProfilePage>
       <FootballProfileHeader
-        action={<FavoriteButton entityId={profile.team.id} entityType="team" />}
+        action={
+          <div className="flex flex-wrap items-center gap-4">
+            <FavoriteButton entityId={profile.team.id} entityType="team" />
+            {form.length > 0 && (
+              <div>
+                <p className="mb-1 text-xs text-muted-foreground">ฟอร์มล่าสุด · นัดล่าสุดทางซ้าย</p>
+                <nav aria-label="ฟอร์มล่าสุด" className="flex flex-wrap gap-1">
+                  {form.map(({ fixtureId, result }) => (
+                    <Link
+                      key={fixtureId}
+                      href={`/match/${fixtureId}`}
+                      prefetch={false}
+                      aria-label={`${{ W: "ชนะ", D: "เสมอ", L: "แพ้" }[result]} · ${profile.fixtures.find(({ id }) => id === fixtureId)?.name}`}
+                      className="grid size-9 place-items-center border border-border bg-background font-label text-sm font-semibold hover:border-primary hover:text-primary"
+                    >
+                      {result}
+                    </Link>
+                  ))}
+                </nav>
+              </div>
+            )}
+          </div>
+        }
         description={
           [profile.team.shortCode, profile.team.founded ? `ก่อตั้ง ${profile.team.founded}` : null]
             .filter(Boolean)
@@ -35,7 +63,45 @@ export default async function TeamPage({ params }: { params: Promise<{ teamId: s
         title={profile.team.name}
       />
       <FootballProfilePanel className="mt-5" title="โปรแกรมและผลการแข่งขัน">
-        <FixtureList fixtures={profile.fixtures} />
+        {profile.fixturesIncomplete && <FixturesIncomplete />}
+        {!profile.fixturesIncomplete && profile.fixtures.length === 0 && (
+          <FixtureList fixtures={profile.fixtures} />
+        )}
+        <div className="space-y-3">
+          {profile.fixtures.map((fixture) => {
+            const opponent = fixture.participants.find(({ team }) => team.id !== id)?.team;
+            return (
+              <article
+                className="border border-border bg-background [overflow-wrap:anywhere]"
+                key={fixture.id}
+              >
+                <FixtureScoreRow
+                  className="border-0 pb-1 hover:text-primary"
+                  fixture={fixture}
+                  variant="compact"
+                />
+                <div className="flex flex-wrap gap-x-4 px-4 pb-2 text-xs text-primary">
+                  <Link
+                    className="py-2 hover:underline"
+                    prefetch={false}
+                    href={`/league/${fixture.league.id}?seasonId=${fixture.seasonId}`}
+                  >
+                    ดูลีก · {fixture.league.name}
+                  </Link>
+                  {opponent && (
+                    <Link
+                      className="py-2 hover:underline"
+                      prefetch={false}
+                      href={`/team/${opponent.id}`}
+                    >
+                      คู่แข่ง · {opponent.name}
+                    </Link>
+                  )}
+                </div>
+              </article>
+            );
+          })}
+        </div>
       </FootballProfilePanel>
     </FootballProfilePage>
   );

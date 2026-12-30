@@ -6,8 +6,13 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { ListFootballComparisonOptionsEntityType } from "./listFootballComparisonOptionsEntityType";
+import type { ListFootballComparisonOptionsSource } from "./listFootballComparisonOptionsSource";
 
 export type ListFootballComparisonOptionsParams = {
+  /**
+   * Keep the search ordering of the previous page.
+   */
+  source?: ListFootballComparisonOptionsSource;
   /**
    * Football entity catalog to browse
    */

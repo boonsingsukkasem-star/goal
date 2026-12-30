@@ -5,13 +5,13 @@ import Link from "next/link";
 import { StatePanel } from "@/components/shared/state-panel";
 import { Button } from "@/components/ui/button";
 
-export default function ExploreError({ reset }: { error: Error; reset: () => void }) {
+export default function ExploreError({ retry }: { error: unknown; retry: () => void }) {
   return (
     <main className="mx-auto grid min-h-screen w-full max-w-3xl place-items-center px-5">
       <StatePanel
         action={
           <div className="flex gap-3">
-            <Button onClick={reset} type="button">
+            <Button onClick={retry} type="button">
               ลองใหม่
             </Button>
             <Button asChild variant="outline">

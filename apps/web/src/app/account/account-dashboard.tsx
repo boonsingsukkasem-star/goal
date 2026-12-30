@@ -11,6 +11,7 @@ import {
   unfollowMatch,
   updateNotificationPreferences,
   type FavoritesResponseDataItem,
+  type FootballCatalogResponse,
   type FootballCatalogResponseDataItem,
   type MatchFollowsResponseDataItem,
   type NotificationPreferences,
@@ -34,6 +35,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useId, useMemo, useState } from "react";
 
+import { allTypes, catalogQuery } from "@/app/explore/catalog-route";
 import { FavoriteChip } from "@/components/community/favorite-chip";
 import { FollowedMatchRow } from "@/components/community/followed-match-row";
 import { FootballEntityAvatar } from "@/components/football/entity-avatar";
@@ -169,7 +171,19 @@ export function AccountDashboard({
   const [attempt, setAttempt] = useState(0);
   const [searchError, setSearchError] = useState(false);
   const [query, setQuery] = useState("");
-  const [results, setResults] = useState<FootballCatalogResponseDataItem[]>([]);
+  const [catalog, setCatalog] = useState<FootballCatalogResponse | null>(null);
+  const english = user.locale.toLowerCase().startsWith("en");
+  const typeNames = english
+    ? { league: "Leagues", team: "Teams", player: "Players" }
+    : { league: "ลีก", team: "ทีม", player: "นักเตะ" };
+  const unavailable = catalog?.unavailableTypes?.map((type) => typeNames[type]).join(" · ");
+  const searchWarning = [
+    catalog?.message && (english ? "Showing saved results" : catalog.message),
+    unavailable &&
+      (english ? `Could not load ${unavailable}` : `โหลดข้อมูลได้ไม่ครบ · ${unavailable}`),
+  ]
+    .filter(Boolean)
+    .join(" · ");
   const [searching, setSearching] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -240,11 +254,14 @@ export function AccountDashboard({
           { signal },
         );
         if (!signal.aborted) {
-          setResults(result.data);
+          setCatalog(result);
           setSearchError(false);
         }
       } catch {
-        if (!signal.aborted) setSearchError(true);
+        if (!signal.aborted) {
+          setCatalog(null);
+          setSearchError(true);
+        }
       } finally {
         if (!signal.aborted) setSearching(false);
       }
@@ -287,7 +304,7 @@ export function AccountDashboard({
       if (favoriteResult) setFavorites(favoriteResult.data);
       else setFailed((current) => ({ ...current, favorites: true }));
       setQuery("");
-      setResults([]);
+      setCatalog(null);
       setSearchOpen(false);
       setMessage({ text: `ติดตาม ${catalogName(item)} แล้ว`, error: false });
     } catch {
@@ -530,10 +547,33 @@ export function AccountDashboard({
             <CardContent>
               <div className="relative z-20">
                 <SearchCombobox
-                  aria-label="ค้นหาทีม นักเตะ หรือลีกเพื่อติดตาม"
+                  aria-label={
+                    english
+                      ? "Search teams, players or leagues to follow"
+                      : "ค้นหาทีม นักเตะ หรือลีกเพื่อติดตาม"
+                  }
                   autoComplete="off"
                   disabled={favoritesDisabled}
                   className="border-0 border-b-2 border-[#4c4546] bg-surface-elevated focus-within:ring-0"
+                  emptyContent={english ? "No matching results" : "ไม่พบข้อมูลที่ตรงกับคำค้นหา"}
+                  footer={
+                    !searching && (
+                      <div className="space-y-2 border-t border-border px-4 py-3 text-sm">
+                        {searchWarning && (
+                          <p role="status" className="text-muted-foreground">
+                            {searchWarning}
+                          </p>
+                        )}
+                        <Link
+                          className="inline-block text-primary hover:underline"
+                          href={`/explore${catalogQuery(query, allTypes)}`}
+                          prefetch={false}
+                        >
+                          {english ? "See all results in Explore" : "ดูผลทั้งหมดใน Explore"}
+                        </Link>
+                      </div>
+                    )
+                  }
                   getItemKey={(item) => `${item.entityType}-${item.id}`}
                   getItemValue={(item) => `${catalogName(item)} ${item.entityType}`}
                   inputClassName="font-label text-xs"
@@ -543,7 +583,7 @@ export function AccountDashboard({
                         favorite.entityType === item.entityType && favorite.entityId === item.id,
                     ) || busyKey !== null
                   }
-                  items={results}
+                  items={catalog?.data ?? []}
                   loading={searching}
                   maxLength={80}
                   onChange={(event) => {
@@ -551,7 +591,7 @@ export function AccountDashboard({
                     setQuery(nextQuery);
                     const ready = nextQuery.trim().length >= 2;
                     setSearchOpen(ready);
-                    setResults([]);
+                    setCatalog(null);
                     setSearching(ready);
                     setSearchError(false);
                   }}
@@ -587,9 +627,15 @@ export function AccountDashboard({
                   }}
                   statusContent={
                     searching ? (
-                      <span className="font-label text-xs text-primary uppercase">Searching…</span>
+                      <span className="font-label text-xs text-primary uppercase">
+                        {english ? "Searching…" : "กำลังค้นหา…"}
+                      </span>
                     ) : searchError ? (
-                      <span className="text-destructive">ค้นหาไม่สำเร็จ กรุณาลองใหม่</span>
+                      <span role="alert" className="text-destructive">
+                        {english
+                          ? "Search failed. Please try again."
+                          : "ค้นหาไม่สำเร็จ กรุณาลองใหม่"}
+                      </span>
                     ) : undefined
                   }
                   type="search"

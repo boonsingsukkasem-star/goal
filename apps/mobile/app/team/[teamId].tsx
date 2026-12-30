@@ -1,54 +1,74 @@
-import { ApiRequestError, type FootballTeamProfile } from "@goal-app/api-client";
-import { useLocalSearchParams } from "expo-router";
-import { useEffect, useState } from "react";
+import type { FootballTeamProfile } from "@goal-app/api-client";
+import { getTeamForm } from "@goal-app/config";
+import { Link, useLocalSearchParams } from "expo-router";
 import { ActivityIndicator, Pressable, Image, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { FootballFixtureList } from "@/components/football-fixture-list";
 import { FavoriteButton } from "@/components/favorite-button";
+import { IncompleteFixturesNotice, useFootballProfile } from "@/components/football-profile";
 import { BackButton } from "@/components/back-button";
 import { goalApi } from "@/lib/api";
 import { footballRouteId } from "@/lib/route-ids";
 
+const formLabels = { W: "ชนะ", D: "เสมอ", L: "แพ้" };
+const formColors = { W: "text-primary", D: "text-foreground", L: "text-[#FF7587]" };
+
+function TeamForm({ profile }: { profile: FootballTeamProfile }) {
+  const form = getTeamForm(profile.fixtures, profile.team.id);
+  if (!form.length) return null;
+  return (
+    <View className="mt-5">
+      <Text className="font-headline-thai text-lg text-foreground">ฟอร์มล่าสุด</Text>
+      <Text className="mt-1 font-body-thai text-xs text-muted">
+        เรียงจากนัดล่าสุด · แตะเพื่อดูรายละเอียด
+      </Text>
+      <View className="mt-3 flex-row flex-wrap gap-2">
+        {form.map(({ fixtureId, result }) => (
+          <Link
+            asChild
+            key={fixtureId}
+            href={{ pathname: "/match/[fixtureId]", params: { fixtureId } }}
+          >
+            <Pressable
+              className="rounded-xl border border-border bg-background p-3"
+              accessibilityLabel={[
+                formLabels[result],
+                profile.fixtures.find((item) => item.id === fixtureId)?.name,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            >
+              <Text className={`font-headline-thai text-sm ${formColors[result]}`}>
+                {formLabels[result]}
+              </Text>
+            </Pressable>
+          </Link>
+        ))}
+      </View>
+    </View>
+  );
+}
+
 export default function TeamScreen() {
   const { teamId } = useLocalSearchParams<{ teamId: string }>();
-  const [profile, setProfile] = useState<FootballTeamProfile | null>(null);
-  const [error, setError] = useState<"absent" | "unavailable" | null>(null);
-  const [retry, setRetry] = useState(0);
-  useEffect(() => {
-    const id = footballRouteId(teamId);
-    if (!id) {
-      setError("absent");
-      return;
-    }
-    setError(null);
-    setProfile(null);
-    let active = true;
-    void goalApi
-      .getFootballTeam(id)
-      .then((value) => active && setProfile(value))
-      .catch(
-        (reason: unknown) =>
-          active &&
-          setError(
-            reason instanceof ApiRequestError && reason.status === 404 ? "absent" : "unavailable",
-          ),
-      );
-    return () => {
-      active = false;
-    };
-  }, [teamId, retry]);
+  const id = footballRouteId(teamId);
+  return <TeamDetails key={id} id={id} />;
+}
+
+function TeamDetails({ id }: { id: number | null }) {
+  const { profile, error, pending, retry } = useFootballProfile(id, goalApi.getFootballTeam);
   return (
     <SafeAreaView className="flex-1 bg-background">
       <ScrollView contentContainerClassName="px-5 pb-10 pt-4">
         <BackButton fallback="/explore" />
-        {error === "unavailable" ? (
-          <Pressable className="mt-10 p-4" onPress={() => setRetry((n) => n + 1)}>
+        {!profile && error === "unavailable" ? (
+          <Pressable accessibilityRole="button" className="mt-10 p-4" onPress={retry}>
             <Text className="text-center font-body-thai text-primary">
               โหลดข้อมูลไม่ได้ · ลองใหม่
             </Text>
           </Pressable>
-        ) : error ? (
+        ) : !profile && error ? (
           <Text className="mt-10 text-center font-headline-thai text-2xl text-foreground">
             ไม่พบข้อมูลทีม
           </Text>
@@ -80,12 +100,18 @@ export default function TeamScreen() {
               <View className="mt-5">
                 <FavoriteButton entityId={profile.team.id} entityType="team" />
               </View>
+              <TeamForm profile={profile} />
             </View>
             <View className="mt-5 rounded-[24px] border border-border bg-surface p-5">
               <Text className="font-headline-thai text-2xl text-foreground">
                 โปรแกรมและผลการแข่งขัน
               </Text>
-              <FootballFixtureList fixtures={profile.fixtures} linkLeague />
+              {profile.fixturesIncomplete && (
+                <IncompleteFixturesNotice failed={Boolean(error)} pending={pending} retry={retry} />
+              )}
+              {(!profile.fixturesIncomplete || profile.fixtures.length > 0) && (
+                <FootballFixtureList fixtures={profile.fixtures} teamId={profile.team.id} />
+              )}
             </View>
           </>
         )}

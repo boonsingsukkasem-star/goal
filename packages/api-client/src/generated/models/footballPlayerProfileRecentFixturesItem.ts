@@ -5,8 +5,16 @@
  * Football data, AI companion, community, news, and notifications API
  * OpenAPI spec version: 0.1.0
  */
+import type { FootballPlayerProfileRecentFixturesItemParticipation } from "./footballPlayerProfileRecentFixturesItemParticipation";
 
 export type FootballPlayerProfileRecentFixturesItem = {
+  assists?: number | null;
+  goals?: number | null;
+  minutes?: number | null;
+  participation?: FootballPlayerProfileRecentFixturesItemParticipation;
+  rating?: number | null;
+  /** @nullable */
+  teamName?: string | null;
   /**
    * @maximum 9007199254740991
    * @exclusiveMinimum 0

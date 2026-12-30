@@ -1,4 +1,8 @@
-import { BadRequestException, NotFoundException } from "@nestjs/common";
+import {
+  BadRequestException,
+  NotFoundException,
+  ServiceUnavailableException,
+} from "@nestjs/common";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { describe, expect, it, vi } from "vitest";
 
@@ -16,7 +20,7 @@ function queryResult(data: unknown) {
     lte: vi.fn(() => query),
     lt: vi.fn(() => query),
     maybeSingle: vi.fn().mockResolvedValue({ data, error: null }),
-    or: vi.fn(() => query),
+    or: vi.fn((_filter: string) => query),
     order: vi.fn((_column: string, _options?: unknown) => query),
     select: vi.fn(() => query),
     then: (resolve: (value: unknown) => unknown) => resolve({ data, error: null }),
@@ -103,6 +107,42 @@ describe("FootballReadService", () => {
     expect(past.eq).toHaveBeenCalledWith("team_filter.team_id", 8);
     expect(future.eq).toHaveBeenCalledWith("team_filter.team_id", 8);
     expect(result.fixtures).toMatchObject([{ id: 7, state: { code: "FT" } }]);
+  });
+
+  it("keeps past team results with an explicit warning if only the schedule read fails", async () => {
+    const broken = queryResult([]);
+    broken.then = (resolve) => resolve({ data: null, error: { code: "57014" } });
+    const completed = {
+      id: 9,
+      league: { id: 3, name: "Cup", image_url: null },
+      name: "Club vs Opponent",
+      season_id: 41,
+      home_score: 2,
+      away_score: 0,
+      is_live: false,
+      starts_at: "2025-02-01T00:00:00Z",
+      state_id: 5,
+      state_code: "FT",
+      state_name: "Finished",
+    };
+    const sides = [queryResult([completed]), broken, queryResult([]), broken];
+    const from = vi.fn((table: string) =>
+      table === "football_fixtures" ? sides.shift()! : queryResult([]),
+    );
+    const get = vi.fn().mockResolvedValue({
+      entityType: "team",
+      id: 20,
+      founded: null,
+      imageUrl: null,
+      name: "Club",
+      shortCode: null,
+    });
+    const reader = service({ from } as unknown as Partial<SupabaseClient>, { get });
+    await expect(reader.getTeam(20)).resolves.toMatchObject({
+      fixturesIncomplete: true,
+      fixtures: [{ id: 9, homeScore: 2, awayScore: 0 }],
+    });
+    await expect(reader.getTeam(20)).rejects.toBeInstanceOf(ServiceUnavailableException);
   });
 
   it("preserves the league and fixture list when just the standings query fails", async () => {
@@ -397,82 +437,253 @@ describe("FootballReadService", () => {
     ).rejects.toBeInstanceOf(BadRequestException);
   });
 
-  it("loads player appearances from the chronological database RPC", async () => {
-    const rpc = vi.fn().mockResolvedValue({
-      data: [
-        {
-          fixture_id: 9002,
-          fixture_name: "Future starting XI",
-          jersey_number: 7,
-          starts_at: new Date(Date.now() + 86400_000).toISOString(),
-          team_id: 102,
-        },
-        {
-          fixture_id: 9001,
-          fixture_name: "Home vs Away",
-          jersey_number: 9,
-          starts_at: "2026-08-16T19:00:00.000Z",
-          team_id: 101,
-        },
-      ],
-      error: null,
-    });
-
-    const get = vi.fn().mockResolvedValue({
+  describe("player match history", () => {
+    const player = {
       dateOfBirth: null,
       displayName: "Player One",
-      entityType: "player",
+      entityType: "player" as const,
       id: 301,
       imageUrl: null,
+    };
+    const row = (id: number, state = "FT") => ({
+      fixture_id: id,
+      team_id: 101,
+      team: { name: "Home" },
+      fixture: {
+        name: "Home vs Away",
+        starts_at: new Date(Date.UTC(2025, 1, id, 17, 45)).toISOString(),
+        state_code: state,
+        api_football_id: 1000 + id,
+      },
     });
-    const result = await service({ rpc } as unknown as Partial<SupabaseClient>, { get }).getPlayer(
-      301,
+    function history(input: {
+      lineups?: unknown[];
+      stats?: unknown[];
+      events?: unknown[];
+      failure?: string;
+    }) {
+      const tables = {
+        football_fixture_player_statistics: queryResult(input.stats ?? []),
+        football_fixture_lineups: queryResult(input.lineups ?? []),
+        football_fixture_events: queryResult(input.events ?? []),
+      };
+      if (input.failure) {
+        tables[input.failure as keyof typeof tables].then = (resolve) =>
+          resolve({ data: null, error: { code: "57014" } });
+      }
+      const from = vi.fn((table: string) => tables[table as keyof typeof tables]);
+      const rpc = vi.fn().mockResolvedValue({ data: [], error: null });
+      const reader = service({ from, rpc } as unknown as Partial<SupabaseClient>, {
+        get: vi.fn().mockResolvedValue(player),
+      });
+      return { reader, tables };
+    }
+
+    it("merges lineup, newer statistics and event-only history by kickoff without duplicates", async () => {
+      const { reader, tables } = history({
+        lineups: [
+          { ...row(4), type_id: 11, jersey_number: 9 },
+          { ...row(3), type_id: 12, jersey_number: 7 },
+          { ...row(5, "PST"), type_id: 11, jersey_number: 8 },
+          {
+            ...row(11),
+            fixture: {
+              name: "Future XI",
+              starts_at: new Date(Date.now() + 86_400_000).toISOString(),
+            },
+          },
+        ],
+        stats: [
+          {
+            ...row(9),
+            statistics: [
+              {
+                games: { number: 11, minutes: 75, rating: "7.42" },
+                goals: { total: 0, assists: 1 },
+              },
+            ],
+          },
+          {
+            ...row(4),
+            statistics: [
+              { games: { minutes: 90, number: 90 }, goals: { total: 1, assists: null } },
+            ],
+          },
+        ],
+        events: [
+          { ...row(7), type_code: "GOAL", player_id: 301, related_player_id: 401 },
+          { ...row(7), type_code: "YELLOWCARD", player_id: 301 },
+          { ...row(3), type_code: "SUBSTITUTION", player_id: 302, related_player_id: 301 },
+        ],
+      });
+      const result = await reader.getPlayer(301);
+      expect(result.recentFixtures).toMatchObject([
+        {
+          fixtureId: 9,
+          teamId: 101,
+          teamName: "Home",
+          fixtureName: "Home vs Away",
+          jerseyNumber: 11,
+          minutes: 75,
+          goals: 0,
+          assists: 1,
+          rating: 7.42,
+          startsAt: "2025-02-09T17:45:00.000Z",
+        },
+        { fixtureId: 7, minutes: null, goals: null, participation: "unknown" },
+        { fixtureId: 4, jerseyNumber: 9, goals: 1, assists: null, participation: "starter" },
+        { fixtureId: 3, jerseyNumber: 7, participation: "substitute" },
+      ]);
+      expect(result.fixturesIncomplete).not.toBe(true);
+      for (const query of Object.values(tables)) {
+        expect(query.order).toHaveBeenCalledWith("fixture(starts_at)", { ascending: false });
+        expect(query.lte).toHaveBeenCalledWith("fixture.starts_at", expect.any(String));
+        expect(query.limit).toHaveBeenCalled();
+      }
+      expect(tables.football_fixture_player_statistics.eq).toHaveBeenCalledWith("player_id", 301);
+      expect(tables.football_fixture_events.or).toHaveBeenCalledWith(
+        "player_id.eq.301,related_player_id.eq.301",
+      );
+    });
+
+    it.each([
+      { source: "API-Football", apiId: 1008, player: 302, related: 301 },
+      { source: "archived", apiId: null, player: 301, related: 302 },
+    ])(
+      "identifies only the incoming $source player as a substitute",
+      async ({ apiId, player, related }) => {
+        const substitution = (id: number, playerId: number, relatedId: number) => ({
+          ...row(id),
+          fixture: { ...row(id).fixture, api_football_id: apiId === null ? null : apiId + id },
+          type_code: "SUBSTITUTION",
+          player_id: playerId,
+          related_player_id: relatedId,
+        });
+        const { reader, tables } = history({
+          events: [substitution(8, player, related), substitution(7, related, player)],
+        });
+        expect((await reader.getPlayer(301)).recentFixtures).toMatchObject([
+          { fixtureId: 8, participation: "substitute", goals: null, assists: null },
+          { fixtureId: 7, participation: "unknown", goals: null, assists: null },
+        ]);
+        expect(tables.football_fixture_events.select).toHaveBeenCalledWith(
+          expect.stringContaining("api_football_id"),
+        );
+      },
     );
 
-    expect(get).toHaveBeenCalledWith("player", 301);
-    expect(rpc).toHaveBeenCalledWith("get_football_player_recent_fixtures", {
-      p_limit: 50,
-      p_player_id: 301,
+    it("does not count unmarked shootout kicks as individual goals in live or archived matches", async () => {
+      const penalty = { type_code: "GOAL", type_name: "Penalty", player_id: 301, info: null };
+      const archived = row(6, "FT_PEN");
+      const { reader } = history({
+        events: [
+          { ...row(8, "P"), ...penalty },
+          { ...row(7, "PEN"), ...penalty },
+          { ...archived, fixture: { ...archived.fixture, api_football_id: null }, ...penalty },
+          { ...row(5, "AET"), ...penalty },
+        ],
+      });
+      expect((await reader.getPlayer(301)).recentFixtures).toMatchObject([
+        { fixtureId: 8, goals: null },
+        { fixtureId: 7, goals: null },
+        { fixtureId: 6, goals: null },
+        { fixtureId: 5, goals: 1 },
+      ]);
     });
-    expect(result.recentFixtures[0]).toMatchObject({
-      fixtureId: 9001,
-      startsAt: "2026-08-16T19:00:00.000Z",
-    });
-  });
 
-  it("uses stored player statistics when the league has no published lineup", async () => {
-    const rpc = vi.fn().mockResolvedValue({ data: [], error: null });
-    const statistics = queryResult([
-      {
-        fixture_id: 37,
-        team_id: 101,
-        statistics: [{ games: { number: 11, minutes: 75 } }],
-        fixture: { name: "Home vs Away", starts_at: "2025-02-09T17:45:00+00:00" },
-      },
-    ]);
-    const from = vi.fn(() => statistics);
-    const get = vi.fn().mockResolvedValue({
-      entityType: "player",
-      displayName: "Player",
-      dateOfBirth: null,
-      imageUrl: null,
-      id: 301,
+    it("fills missing goals and assists only from recorded scoring events, with official statistics taking priority", async () => {
+      const goal = {
+        ...row(8),
+        type_code: "GOAL",
+        type_name: "Normal Goal",
+        player_id: 301,
+        related_player_id: 401,
+      };
+      const { reader } = history({
+        events: [
+          goal,
+          { ...goal, type_name: "Penalty" },
+          { ...goal, type_name: "Missed Penalty" },
+          { ...goal, player_id: 401, related_player_id: 301 },
+          { ...goal, type_name: "Own Goal" },
+          { ...goal, ...row(7), type_name: "Missed Penalty" },
+          { ...goal, ...row(6) },
+          { ...goal, ...row(5, "PEN"), type_name: "Penalty", info: "Penalty Shootout" },
+        ],
+        stats: [{ ...row(6), statistics: [{ goals: { total: 0, assists: 0 } }] }],
+      });
+      expect((await reader.getPlayer(301)).recentFixtures).toMatchObject([
+        { fixtureId: 8, goals: 2, assists: 1 },
+        { fixtureId: 7, goals: null, assists: null },
+        { fixtureId: 6, goals: 0, assists: 0 },
+        { fixtureId: 5, goals: null, assists: null },
+      ]);
     });
-    const result = await service({ rpc, from } as unknown as Partial<SupabaseClient>, {
-      get,
-    }).getPlayer(301);
-    expect(from).toHaveBeenCalledWith("football_fixture_player_statistics");
-    expect(statistics.eq).toHaveBeenCalledWith("player_id", 301);
-    expect(statistics.order).toHaveBeenCalledWith("fixture(starts_at)", { ascending: false });
-    expect(result.recentFixtures).toEqual([
-      {
-        fixtureId: 37,
-        teamId: 101,
-        fixtureName: "Home vs Away",
-        jerseyNumber: 11,
-        startsAt: "2025-02-09T17:45:00.000Z",
-      },
-    ]);
+
+    it("distinguishes unused substitutes from live bench listings and absent player data", async () => {
+      const { reader } = history({
+        lineups: [8, 7, 6, 5].map((id) => ({
+          ...row(id, id === 7 ? "HT" : "FT"),
+          type_id: 12,
+          jersey_number: 8,
+        })),
+        stats: [
+          { ...row(8), statistics: [{ games: { minutes: 0, rating: "0" }, goals: { total: 0 } }] },
+          { ...row(7, "HT"), statistics: [{ games: { minutes: 0, rating: null } }] },
+          { ...row(5), statistics: [{ games: { minutes: 12, rating: "N/A", substitute: false } }] },
+        ],
+      });
+      const result = await reader.getPlayer(301);
+      expect(result.recentFixtures).toMatchObject([
+        { fixtureId: 8, participation: "unused", minutes: 0, rating: null },
+        { fixtureId: 7, participation: "unknown", minutes: 0 },
+        { fixtureId: 6, participation: "unknown", minutes: null },
+        { fixtureId: 5, participation: "substitute", minutes: 12, rating: null },
+      ]);
+    });
+
+    it("retains explicit zeroes for a player who played and never assigns an opposing club from an own goal", async () => {
+      const { reader } = history({
+        lineups: [{ ...row(9), type_id: 11, jersey_number: 6 }],
+        stats: [
+          {
+            ...row(9),
+            statistics: [{ games: { minutes: 90, rating: "0" }, goals: { total: 0, assists: 0 } }],
+          },
+          { ...row(6), team_id: 104, statistics: [{ games: { minutes: 90, rating: "7.0" } }] },
+        ],
+        events: [
+          { ...row(6), type_code: "GOAL", type_name: "Own Goal", player_id: 301 },
+          { ...row(7), type_code: "GOAL", type_name: "Own Goal", player_id: 301 },
+        ],
+      });
+      await expect(reader.getPlayer(301)).resolves.toMatchObject({
+        recentFixtures: [
+          { fixtureId: 9, rating: 0, goals: 0, assists: 0 },
+          { fixtureId: 6, teamId: 104, rating: 7 },
+        ],
+      });
+    });
+
+    it("keeps the latest ten real matches when another source failed and reports incomplete coverage", async () => {
+      const { reader } = history({
+        failure: "football_fixture_lineups",
+        stats: Array.from({ length: 12 }, (_, index) => ({
+          ...row(1 + index),
+          statistics: [{ games: { minutes: 90 }, goals: { total: 0 } }],
+        })),
+      });
+      const result = await reader.getPlayer(301);
+      expect(result.fixturesIncomplete).toBe(true);
+      expect(result.recentFixtures.map((match) => match.fixtureId)).toEqual([
+        12, 11, 10, 9, 8, 7, 6, 5, 4, 3,
+      ]);
+    });
+
+    it("never presents a failed player history read as a successful empty list", async () => {
+      const { reader } = history({ failure: "football_fixture_player_statistics" });
+      await expect(reader.getPlayer(301)).rejects.toBeInstanceOf(ServiceUnavailableException);
+    });
   });
 
   it("preserves rank and group order and normalizes numeric values in stored tables", async () => {

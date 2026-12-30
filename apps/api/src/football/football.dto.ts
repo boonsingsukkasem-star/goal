@@ -119,6 +119,17 @@ export class FixtureListQueryDto {
 
 export class FootballExploreQueryDto {
   @ApiPropertyOptional({
+    description: "Continue the same query, entity types and limit using the previous nextCursor.",
+    maxLength: 1024,
+    type: String,
+  })
+  @IsOptional()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(1024)
+  cursor?: string;
+
+  @ApiPropertyOptional({
     description: "Case-insensitive catalog search. Omit to browse ranked entities.",
     example: "Liverpool",
     maxLength: 80,
@@ -159,6 +170,14 @@ export class FootballExploreQueryDto {
 }
 
 export class FootballComparisonOptionsQueryDto {
+  @ApiPropertyOptional({
+    description: "Keep the search ordering of the previous page.",
+    enum: ["provider", "saved"],
+  })
+  @IsOptional()
+  @IsIn(["provider", "saved"])
+  source?: "provider" | "saved";
+
   @ApiPropertyOptional({
     default: "player",
     description: "Football entity catalog to browse",

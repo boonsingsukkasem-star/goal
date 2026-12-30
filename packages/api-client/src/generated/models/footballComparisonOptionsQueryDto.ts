@@ -6,8 +6,11 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { FootballComparisonOptionsQueryDtoEntityType } from "./footballComparisonOptionsQueryDtoEntityType";
+import type { FootballComparisonOptionsQueryDtoSource } from "./footballComparisonOptionsQueryDtoSource";
 
 export interface FootballComparisonOptionsQueryDto {
+  /** Keep the search ordering of the previous page. */
+  source?: FootballComparisonOptionsQueryDtoSource;
   /** Football entity catalog to browse */
   entityType?: FootballComparisonOptionsQueryDtoEntityType;
   /**

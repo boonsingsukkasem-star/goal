@@ -6,6 +6,7 @@ import { connection } from "next/server";
 
 import { FavoriteButton } from "@/components/community/favorite-button";
 import { FixtureList } from "@/components/football/fixture-list";
+import { FixturesIncomplete } from "@/components/football/profile-navigation";
 import {
   FootballProfileHeader,
   FootballProfilePage,
@@ -182,7 +183,10 @@ export default async function LeaguePage({
           )}
         </FootballProfilePanel>
         <FootballProfilePanel title="โปรแกรมล่าสุด">
-          <FixtureList fixtures={profile.fixtures} />
+          {profile.fixturesIncomplete && <FixturesIncomplete />}
+          {(!profile.fixturesIncomplete || profile.fixtures.length > 0) && (
+            <FixtureList fixtures={profile.fixtures} />
+          )}
         </FootballProfilePanel>
       </div>
     </FootballProfilePage>

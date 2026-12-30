@@ -2,6 +2,117 @@ import { describe, expect, it, vi } from "vitest";
 import { FootballProviderEntityService } from "./football-provider-entity.service";
 
 describe("API-Football search pagination", () => {
+  it("fills a numbered page across short provider batches without skipping players", async () => {
+    const ids: number[] = [];
+    let batches = 0;
+    const request = vi.fn(async (_path: string, params: { page: number }) => ({
+      response: [params.page * 2 - 1, params.page * 2],
+      paging: { current: params.page, total: 3 },
+    }));
+    const client = {
+      from: () => {
+        const q = {
+          select: () => q,
+          eq: () => q,
+          maybeSingle: async () => ({
+            data: batches
+              ? {
+                  entity_ids: [...ids],
+                  next_page: batches + 1,
+                  has_more: batches < 3,
+                  updated_at: new Date().toISOString(),
+                }
+              : null,
+            error: null,
+          }),
+          in: async (_key: string, matches: number[]) => ({
+            data: matches.map((id) => ({ id, display_name: "Player " + id })),
+            error: null,
+          }),
+        };
+        return q;
+      },
+      rpc: async (name: string, args: { p_items?: number[] }) => {
+        if (name === "store_football_catalog_page") {
+          batches += 1;
+          ids.push(...args.p_items!);
+        }
+        return { data: true, error: null };
+      },
+    };
+    const service = new FootballProviderEntityService(
+      { getClient: () => client } as never,
+      { request } as never,
+    );
+    const params = { page: 1, perPage: 3, query: "Player", source: "provider" as const };
+    const first = await service.list("player", params);
+    expect(first.data.map((row) => row.id)).toEqual([1, 2, 3]);
+    expect(first.hasMore).toBe(true);
+    const second = await service.list("player", { ...params, page: 2 });
+    expect(second.data.map((row) => row.id)).toEqual([4, 5, 6]);
+    expect(second.hasMore).toBe(false);
+    expect(request).toHaveBeenCalledTimes(3);
+  });
+
+  it("keeps the current numbered page retryable when another worker owns the next batch", async () => {
+    const q = {
+      select: () => q,
+      eq: () => q,
+      maybeSingle: async () => ({
+        data: {
+          entity_ids: [1, 2, 3, 4],
+          next_page: 2,
+          has_more: true,
+          updated_at: new Date().toISOString(),
+        },
+        error: null,
+      }),
+      in: async () => ({ data: [{ id: 4, display_name: "Player 4" }], error: null }),
+    };
+    const client = { from: () => q, rpc: async () => ({ data: false, error: null }) };
+    const service = new FootballProviderEntityService(
+      { getClient: () => client } as never,
+      {} as never,
+    );
+    await expect(
+      service.list("player", { page: 2, perPage: 3, query: "Player", source: "provider" }),
+    ).rejects.toThrow("refreshing");
+  });
+
+  it("supports paging through saved matches without re-probing or switching ordering", async () => {
+    const range = vi.fn(async () => ({
+      data: [1, 2, 3].map((id) => ({ id, name: "Team " + id })),
+      error: null,
+    }));
+    const q = {
+      select: () => q,
+      eq: () => q,
+      not: () => q,
+      order: () => q,
+      ilike: () => q,
+      maybeSingle: async () => ({ data: null, error: null }),
+      range,
+    };
+    const request = vi.fn().mockRejectedValue(new Error("unavailable"));
+    const client = { from: () => q, rpc: async () => ({ data: true, error: null }) };
+    const service = new FootballProviderEntityService(
+      { getClient: () => client } as never,
+      { request } as never,
+    );
+    const first = await service.list("team", { page: 1, perPage: 2, query: "United" });
+    expect(first).toMatchObject({ source: "saved", hasMore: true, message: expect.any(String) });
+    await service.list("team", { page: 2, perPage: 2, query: "United", source: first.source });
+    expect(range).toHaveBeenLastCalledWith(2, 4);
+    expect(request).toHaveBeenCalledTimes(1);
+    await service.list("team", {
+      page: 1,
+      perPage: 2,
+      query: "United",
+      source: "saved",
+      offset: 1,
+    });
+    expect(range).toHaveBeenLastCalledWith(1, 3);
+  });
   it("falls back to locally indexed matches when upstream search is unavailable", async () => {
     const q = {
       select: () => q,

@@ -47,6 +47,118 @@ const cursorSchema = z.object({
   startsAt: z.iso.datetime(),
 });
 type DataRow = Record<string, unknown>;
+type PlayerHistoryRow = {
+  fixture_id: number;
+  team_id: number;
+  fixture: {
+    name: string;
+    starts_at: string;
+    state_code: string | null;
+    api_football_id: number | null;
+  };
+  team: { name: string } | null;
+  type_id?: number;
+  jersey_number?: number | null;
+  type_code?: string;
+  type_name?: string;
+  player_id?: number | null;
+  info?: string | null;
+  related_player_id?: number | null;
+  statistics?: {
+    games?: { minutes?: number; rating?: string | number; number?: number };
+    goals?: { total?: number; assists?: number };
+  }[];
+};
+
+function playerHistory(playerId: number, sources: PlayerHistoryRow[][], now: number) {
+  const matches = new Map<
+    number,
+    {
+      row: PlayerHistoryRow;
+      lineup?: PlayerHistoryRow;
+      stats?: NonNullable<PlayerHistoryRow["statistics"]>[number];
+      subbedOn?: boolean;
+      eventGoals?: number;
+      eventAssists?: number;
+    }
+  >();
+  // Authoritative squad and statistics rows take precedence over event data.
+  for (const row of sources.flat()) {
+    if (!row.team_id || !row.fixture || Date.parse(row.fixture.starts_at) > now) continue;
+    if (["NS", "TBD", "PST", "CANC", "WO", "AWD"].includes(row.fixture.state_code ?? "")) continue;
+    // An own goal is credited to the opposing team. Its event alone cannot
+    // establish the player's team for the match.
+    if (row.type_name?.toLowerCase() === "own goal") continue;
+    if (!matches.has(row.fixture_id)) matches.set(row.fixture_id, { row });
+    const game = matches.get(row.fixture_id)!;
+    if (game.row.team_id !== row.team_id) continue;
+    if (row.type_id !== undefined) game.lineup = row;
+    if (Array.isArray(row.statistics)) game.stats = row.statistics[0];
+    if (row.type_code === "SUBSTITUTION") {
+      // Archived records use the inverse substitution order.
+      const incoming = row.fixture.api_football_id === null ? row.player_id : row.related_player_id;
+      if (incoming === playerId) game.subbedOn = true;
+    }
+    // The event feed labels misses as GOAL, too. Only use explicit scoring plays
+    // to fill absent totals, never infer a zero from a missing event.
+    if (
+      row.type_code === "GOAL" &&
+      (row.type_name === "Normal Goal" ||
+        (row.type_name === "Penalty" &&
+          !/shoot[- ]?out/i.test(row.info ?? "") &&
+          !["P", "PEN", "FT_PEN"].includes(row.fixture.state_code ?? "")))
+    ) {
+      if (row.player_id === playerId) game.eventGoals = (game.eventGoals ?? 0) + 1;
+      if (row.type_name === "Normal Goal" && row.related_player_id === playerId)
+        game.eventAssists = (game.eventAssists ?? 0) + 1;
+    }
+  }
+  const count = (value: unknown) =>
+    typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
+  return [...matches.values()]
+    .sort(
+      (a, b) =>
+        Date.parse(b.row.fixture.starts_at) - Date.parse(a.row.fixture.starts_at) ||
+        b.row.fixture_id - a.row.fixture_id,
+    )
+    .slice(0, 10)
+    .map(({ row, stats, lineup, subbedOn, eventGoals, eventAssists }) => {
+      const minutes = count(stats?.games?.minutes);
+      const rawRating = stats?.games?.rating;
+      const rating =
+        typeof rawRating === "string" && /^\d+(\.\d+)?$/.test(rawRating)
+          ? Number(rawRating)
+          : rawRating;
+      const bench = lineup?.type_id === 12;
+      const finished = ["FT", "AET", "PEN", "FT_PEN"].includes(row.fixture.state_code ?? "");
+      return {
+        fixtureId: row.fixture_id,
+        fixtureName: row.fixture.name,
+        jerseyNumber: lineup?.jersey_number ?? count(stats?.games?.number),
+        startsAt: new Date(row.fixture.starts_at).toISOString(),
+        teamId: row.team_id,
+        teamName: row.team?.name ?? null,
+        minutes,
+        goals: count(stats?.goals?.total) ?? eventGoals ?? null,
+        assists: count(stats?.goals?.assists) ?? eventAssists ?? null,
+        rating:
+          typeof rating === "number" &&
+          rating >= 0 &&
+          rating <= 10 &&
+          !(minutes === 0 && rating === 0)
+            ? rating
+            : null,
+        participation:
+          lineup?.type_id === 11
+            ? "starter"
+            : subbedOn || (bench && minutes !== null && minutes > 0)
+              ? "substitute"
+              : bench && minutes === 0 && finished
+                ? "unused"
+                : "unknown",
+      };
+    });
+}
 
 @Injectable()
 export class FootballReadService {
@@ -368,14 +480,21 @@ export class FootballReadService {
         .order("starts_at", { ascending: future })
         .order("id", { ascending: future })
         .limit(20);
-      if (error) this.unavailable(error);
-      return (data ?? []) as unknown as DataRow[];
+      return { rows: (data ?? []) as unknown as DataRow[], error };
     };
-    const [past, next] = await Promise.all([getSide(false), getSide(true)]);
+    const [results, upcoming] = await Promise.all([getSide(false), getSide(true)]);
+    const past = results.rows;
+    const next = upcoming.rows;
+    const failure = results.error ?? upcoming.error;
+    if (failure && !past.length && !next.length) this.unavailable(failure);
+    if (failure) this.logger.warn({ operation: "profile_fixtures", code: failure.code, ...scope });
     const recent = past.slice(0, Math.max(10, 20 - next.length)).reverse();
     const rows = [...recent, ...next.slice(0, 20 - recent.length)];
     const participants = await this.participantsFor(rows.map((row) => Number(row.id)));
-    return rows.map((row) => this.mapSummary(row, participants));
+    return {
+      fixtures: rows.map((row) => this.mapSummary(row, participants)),
+      ...(failure ? { fixturesIncomplete: true } : {}),
+    };
   }
 
   async getLeague(leagueId: number, seasonId?: number) {
@@ -409,7 +528,7 @@ export class FootballReadService {
     if (season === undefined) throw new NotFoundException("League season not found");
     const fixturesPromise = season
       ? this.profileFixtures({ leagueId, seasonId: season.id })
-      : Promise.resolve([]);
+      : Promise.resolve({ fixtures: [] });
     const standingsPromise = season
       ? this.getStandings(leagueId, season.id).catch((error: unknown) => {
           if (!(error instanceof ServiceUnavailableException)) throw error;
@@ -418,7 +537,7 @@ export class FootballReadService {
       : Promise.resolve({ data: [], leagueId, seasonId: 0 });
     const [fixtures, standings] = await Promise.all([fixturesPromise, standingsPromise]);
     return footballLeagueProfileSchema.parse({
-      fixtures,
+      ...fixtures,
       league: {
         id: league.id,
         imageUrl: league.imageUrl,
@@ -438,7 +557,7 @@ export class FootballReadService {
     if (team.entityType !== "team") throw new NotFoundException("Team not found");
     const fixtures = await this.profileFixtures({ teamId });
     return footballTeamProfileSchema.parse({
-      fixtures,
+      ...fixtures,
       team: {
         founded: team.founded,
         id: team.id,
@@ -453,40 +572,40 @@ export class FootballReadService {
     const client = this.supabase.getClient();
     const player = await this.entities.get("player", playerId);
     if (player.entityType !== "player") throw new NotFoundException("Player not found");
-    const { data: lineups, error: lineupError } = await client.rpc(
-      "get_football_player_recent_fixtures",
-      { p_limit: 50, p_player_id: playerId },
-    );
     const now = Date.now();
-    // A starting XI may be published before kickoff. Only show games that have started.
-    let recent = ((lineups ?? []) as DataRow[]).filter(
-      (row) => Date.parse(String(row.starts_at)) <= now,
-    );
-    if (!recent.length) {
-      // Some competitions deliver player statistics without a lineup.
-      const { data, error } = await client
-        .from("football_fixture_player_statistics")
-        .select("fixture_id,team_id,statistics,fixture:football_fixtures!inner(name,starts_at)")
-        .eq("player_id", playerId)
+    // Keep each query bounded and order by kickoff, not provider ingestion order.
+    // Events can include a player who never arrived in lineup or statistics feeds.
+    const history = (table: string, fields: string, limit: number) => {
+      const query = client
+        .from(table)
+        .select(
+          `fixture_id,team_id,team:football_teams(name),fixture:football_fixtures!inner(name,starts_at,state_code,api_football_id),${fields}`,
+        )
         .lte("fixture.starts_at", new Date(now).toISOString())
         .order("fixture(starts_at)", { ascending: false })
         .order("fixture_id", { ascending: false })
-        .limit(10);
-      if (error && lineupError) this.unavailable(lineupError);
-      if (error) this.logger.warn({ operation: "player_statistics", code: error.code, playerId });
-      recent = ((data ?? []) as unknown as DataRow[]).map((row) => {
-        const fixture = row.fixture as DataRow;
-        const number = Array.isArray(row.statistics) ? row.statistics[0]?.games?.number : null;
-        return {
-          fixture_id: row.fixture_id,
-          fixture_name: fixture.name,
-          starts_at: fixture.starts_at,
-          team_id: row.team_id,
-          jersey_number: Number.isInteger(number) ? number : null,
-        };
-      });
-      if (lineupError && !recent.length) this.unavailable(lineupError);
-    }
+        .limit(limit);
+      return table === "football_fixture_events"
+        ? query.or(`player_id.eq.${playerId},related_player_id.eq.${playerId}`)
+        : query.eq("player_id", playerId);
+    };
+    const sources = await Promise.all([
+      history("football_fixture_lineups", "type_id,jersey_number", 20),
+      history("football_fixture_player_statistics", "statistics", 20),
+      history(
+        "football_fixture_events",
+        "type_code,type_name,player_id,related_player_id,info",
+        50,
+      ),
+    ]);
+    const recentFixtures = playerHistory(
+      playerId,
+      sources.map(({ data }) => (data ?? []) as unknown as PlayerHistoryRow[]),
+      now,
+    );
+    const failure = sources.find((result) => result.error)?.error;
+    if (failure && !recentFixtures.length) this.unavailable(failure);
+    if (failure) this.logger.warn({ operation: "player_history", playerId, code: failure.code });
     return footballPlayerProfileSchema.parse({
       player: {
         dateOfBirth: player.dateOfBirth,
@@ -494,13 +613,8 @@ export class FootballReadService {
         id: player.id,
         imageUrl: player.imageUrl,
       },
-      recentFixtures: recent.slice(0, 10).map((row) => ({
-        fixtureId: row.fixture_id,
-        fixtureName: row.fixture_name,
-        jerseyNumber: row.jersey_number,
-        startsAt: new Date(String(row.starts_at)).toISOString(),
-        teamId: row.team_id,
-      })),
+      recentFixtures,
+      ...(failure ? { fixturesIncomplete: true } : {}),
     });
   }
 

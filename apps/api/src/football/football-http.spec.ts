@@ -48,6 +48,17 @@ describe("Football HTTP API", () => {
       expect.objectContaining({ limit: 10, q: "Liverpool", types: "team,player" }),
     );
     await request(app.getHttpServer()).get("/v1/football/explore?q=x&limit=51").expect(400);
+    await request(app.getHttpServer()).get("/v1/football/explore?cursor=abc").expect(200);
+    expect(explore).toHaveBeenCalledWith(expect.objectContaining({ cursor: "abc" }));
+    await request(app.getHttpServer())
+      .get("/v1/football/explore?cursor=" + "a".repeat(1025))
+      .expect(400);
+    await request(app.getHttpServer())
+      .get("/v1/football/comparison-options?q=United&source=saved&page=2")
+      .expect(200);
+    await request(app.getHttpServer())
+      .get("/v1/football/comparison-options?source=other")
+      .expect(400);
   });
 
   it("accepts optional league season selection and rejects invalid values before refresh", async () => {
@@ -75,7 +86,7 @@ describe("Football HTTP API", () => {
     ]);
   });
 
-  it("transforms and bounds Sportmonks comparison catalog pagination", async () => {
+  it("transforms and bounds API-Football comparison catalog pagination", async () => {
     await request(app.getHttpServer())
       .get("/v1/football/comparison-options?entityType=team&page=2&perPage=20&q=City")
       .expect(200);

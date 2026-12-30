@@ -21,6 +21,7 @@ export class FootballComparisonCatalogService {
     page?: number | string;
     perPage?: number | string;
     q?: string;
+    source?: "provider" | "saved";
   }) {
     const entityType = input.entityType ?? "player";
     const page = input.page === undefined ? 1 : Number(input.page);
@@ -40,7 +41,7 @@ export class FootballComparisonCatalogService {
     }
 
     const result = await this.entities
-      .list(entityType, { page, perPage, query })
+      .list(entityType, { page, perPage, query, ...(input.source && { source: input.source }) })
       .catch((error: unknown) => {
         // Subsequent pages cannot silently switch to the differently ordered local index.
         if (error instanceof ApiFootballRequestError)
@@ -51,6 +52,8 @@ export class FootballComparisonCatalogService {
       data: result.data,
       generatedAt: new Date().toISOString(),
       hasMore: result.hasMore,
+      message: result.message,
+      source: result.source,
       page,
       perPage,
       query,
