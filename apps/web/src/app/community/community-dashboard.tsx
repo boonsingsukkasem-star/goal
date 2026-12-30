@@ -70,7 +70,7 @@ export function CommunityDashboard() {
         เข้าสู่ระบบเพื่อติดตามทีม นักเตะ ลีก และแมตช์ พร้อมควบคุมการแจ้งเตือนทุกประเภท
       </p>
       <Button asChild className="mt-6">
-        <Link href="/login">เข้าสู่ระบบ</Link>
+        <Link href="/login?next=/community">เข้าสู่ระบบ</Link>
       </Button>
     </section>
   );

@@ -6,6 +6,21 @@ import NewsScreen from "../app/news";
 
 jest.mock("@/lib/api", () => ({
   goalApi: {
+    listTrendingFootballNews: jest.fn(async () => ({
+      data: [
+        {
+          id: "story",
+          category: "breaking",
+          headline: "Earlier report",
+          discoveredAt: "2026-12-01T00:00:00Z",
+          summary: "Saved",
+          summaryBullets: [],
+          sources: [],
+        },
+      ],
+      nextCursor: null,
+      feedStatus: "stale",
+    })),
     listFootballNews: jest.fn(async ({ articleId }: { articleId?: string }) => ({
       data: [],
       nextCursor: null,
@@ -18,6 +33,12 @@ jest.mock("@/lib/auth/auth-context", () => ({
 }));
 
 describe("NewsScreen", () => {
+  it("keeps saved articles visible and labels stale trending news when opened from Home", async () => {
+    const screen = await renderRouter({ news: NewsScreen }, { initialUrl: "/news?tab=trending" });
+    await waitFor(() => expect(screen.getByText("Earlier report")).toBeTruthy());
+    expect(screen.getByText(/ข่าวมาแรงยังไม่อัปเดต/)).toBeTruthy();
+  });
+
   it("opens a notification by article ID without forcing Thai and can return to the language feed", async () => {
     const id = "c7776560-bdac-4eb8-bf7e-f4dbde209ba2";
     const screen = await renderRouter(

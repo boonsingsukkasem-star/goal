@@ -20,11 +20,25 @@ import { configureGoalBrowserApi } from "@/lib/api-browser";
 
 type Team = { id: number; name: string };
 
-export function MatchCommunityPanel({ fixtureId, teams }: { fixtureId: number; teams: Team[] }) {
+export function canCheer(startsAt: string, now: number) {
+  const kickoff = Date.parse(startsAt);
+  return kickoff >= now - 12 * 3_600_000 && kickoff <= now + 24 * 3_600_000;
+}
+
+export function MatchCommunityPanel({
+  fixtureId,
+  teams,
+  startsAt,
+}: {
+  fixtureId: number;
+  teams: Team[];
+  startsAt: string;
+}) {
   const userId = useCommunityUser();
   return (
     <FanPanel
-      key={`${fixtureId}:${userId ?? "guest"}`}
+      key={`${fixtureId}:${startsAt}:${userId ?? "guest"}`}
+      startsAt={startsAt}
       fixtureId={fixtureId}
       teams={teams}
       signedIn={Boolean(userId)}
@@ -34,10 +48,12 @@ export function MatchCommunityPanel({ fixtureId, teams }: { fixtureId: number; t
 
 function FanPanel({
   fixtureId,
+  startsAt,
   teams,
   signedIn,
 }: {
   fixtureId: number;
+  startsAt: string;
   teams: Team[];
   signedIn: boolean;
 }) {
@@ -50,6 +66,23 @@ function FanPanel({
   const [selectedTeam, setSelectedTeam] = useState<number | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const revision = useRef(0);
+  const [open, setOpen] = useState(() => canCheer(startsAt, Date.now()));
+
+  useEffect(() => {
+    const kickoff = Date.parse(startsAt);
+    const boundary = open ? kickoff + 12 * 3_600_000 + 1 : kickoff - 24 * 3_600_000;
+    if (!Number.isFinite(boundary) || (!open && Date.now() > kickoff + 12 * 3_600_000)) return;
+    const check = () => setOpen(canCheer(startsAt, Date.now()));
+    // Browsers cap a single timer at ~24.8 days. Far-future fixtures can wait
+    // for the next visibility change or scheduled page refresh.
+    const delay = boundary - Date.now();
+    const timer = delay < 2_147_483_647 ? window.setTimeout(check, Math.max(0, delay)) : undefined;
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, [open, startsAt]);
 
   useEffect(() => {
     if (!signedIn) return;
@@ -66,6 +99,7 @@ function FanPanel({
   }, [fixtureId, signedIn, followAttempt]);
 
   useEffect(() => {
+    if (!open) return;
     const supabase = configureGoalBrowserApi({ optionalAuth: true });
     const controller = new AbortController();
     const { signal } = controller;
@@ -109,14 +143,14 @@ function FanPanel({
       document.removeEventListener("visibilitychange", refresh);
       if (channel) void supabase?.removeChannel(channel);
     };
-  }, [fixtureId]);
+  }, [fixtureId, open]);
 
   useEffect(() => {
-    if (!selectedTeam || !signedIn) return;
+    if (!open || !selectedTeam || !signedIn) return;
     const controller = new AbortController();
     const { signal } = controller;
     const heartbeat = window.setInterval(() => {
-      if (document.hidden) return;
+      if (document.hidden || !canCheer(startsAt, Date.now())) return;
       const version = revision.current;
       void cheerForMatchTeam(fixtureId, { teamId: selectedTeam }, { signal })
         .then((data) => {
@@ -135,7 +169,7 @@ function FanPanel({
       controller.abort();
       window.clearInterval(heartbeat);
     };
-  }, [fixtureId, selectedTeam, signedIn]);
+  }, [fixtureId, open, selectedTeam, signedIn, startsAt]);
 
   const toggleFollow = async () => {
     if (followError) {
@@ -162,7 +196,7 @@ function FanPanel({
   };
 
   const cheer = async (teamId: number) => {
-    if (busy) return;
+    if (busy || !signedIn || !open) return;
     setBusy(true);
     setMessage(null);
     revision.current += 1;
@@ -204,27 +238,29 @@ function FanPanel({
                   : "Follow match"}
           </Button>
         ) : (
-          <Link className="text-sm text-primary" href="/login">
+          <Link className="text-sm text-primary" href={`/login?next=/match/${fixtureId}`}>
             เข้าสู่ระบบเพื่อ Follow และเชียร์
           </Link>
         )}
       </div>
       <p className="mt-2 text-sm text-muted-foreground">
-        {heatmapError
-          ? "ข้อมูลการเชียร์อาจล่าช้า"
-          : heatmap
-            ? `ผู้เชียร์ที่ active ใน 5 นาทีล่าสุด ${heatmap.totalSupporters} คน`
-            : "กำลังโหลดข้อมูลการเชียร์…"}{" "}
+        {!open
+          ? "เปิดให้เชียร์ตั้งแต่ 24 ชั่วโมงก่อนแข่ง จนถึง 12 ชั่วโมงหลังเริ่มเกม"
+          : heatmapError
+            ? "ข้อมูลการเชียร์อาจล่าช้า"
+            : heatmap
+              ? `ผู้เชียร์ที่ active ใน 5 นาทีล่าสุด ${heatmap.totalSupporters} คน`
+              : "กำลังโหลดข้อมูลการเชียร์…"}{" "}
         · แสดงเฉพาะยอดรวม
       </p>
       <div className="mt-5 grid gap-3 sm:grid-cols-2">
         {teams.map((team) => {
-          const total = heatmap?.teams.find((item) => item.teamId === team.id);
+          const total = open ? heatmap?.teams.find((item) => item.teamId === team.id) : undefined;
           return (
             <Button
               className="h-auto w-full flex-col items-stretch overflow-hidden border-border bg-background p-0 text-left font-body normal-case tracking-normal"
-              disabled={!signedIn || busy}
-              aria-pressed={selectedTeam === team.id}
+              disabled={!signedIn || !open || busy}
+              aria-pressed={open && selectedTeam === team.id}
               key={team.id}
               onClick={() => cheer(team.id)}
               type="button"
@@ -233,7 +269,7 @@ function FanPanel({
               <div className="p-4">
                 <span className="font-semibold">
                   {team.name}
-                  {selectedTeam === team.id ? " ✓" : ""}
+                  {open && selectedTeam === team.id ? " ✓" : ""}
                 </span>
                 <span className="float-right font-headline text-2xl text-primary">
                   {total ? `${total.percentage}%` : "–"}

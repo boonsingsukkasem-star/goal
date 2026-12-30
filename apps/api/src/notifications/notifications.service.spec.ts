@@ -1,9 +1,11 @@
-import { UnauthorizedException } from "@nestjs/common";
+import { BadRequestException, UnauthorizedException } from "@nestjs/common";
+import { plainToInstance } from "class-transformer";
 import { describe, expect, it, vi } from "vitest";
 
 import type { SupabaseAdminService } from "../auth/supabase-admin.service";
 import type { SupabaseUserService } from "../auth/supabase-user.service";
 import type { VercelQueuePublisher } from "../platform/queue/vercel-queue.publisher";
+import { UpdateNotificationPreferencesDto } from "./notifications.dto";
 import { NotificationsService } from "./notifications.service";
 
 const payload = {
@@ -41,6 +43,128 @@ function setup(publish: ReturnType<typeof vi.fn>) {
   const queue = { publish } as unknown as VercelQueuePublisher;
   return { rpc, service: new NotificationsService(config as never, supabase, userData, queue) };
 }
+
+describe("NotificationsService preferences", () => {
+  const principal = {
+    accessToken: "test",
+    email: "test@example.org",
+    expiresAt: 1,
+    providers: [],
+    userId: payload.generationId,
+  };
+
+  it("keeps article links and precise Postgres timestamps when paging through history", async () => {
+    const first = {
+      id: payload.notificationId,
+      article_id: payload.correlationId,
+      category: "breaking_news",
+      fixture_id: null,
+      created_at: "2026-12-30T07:00:00.123456+00:00",
+      read_at: null,
+      title: "News",
+      body: "Latest result",
+      status: "sent",
+    };
+    const second = {
+      ...first,
+      id: payload.generationId,
+      article_id: null,
+      fixture_id: 42,
+      category: "goal",
+    };
+    const query = {
+      select: vi.fn(() => query),
+      eq: vi.fn(() => query),
+      order: vi.fn(() => query),
+      limit: vi.fn(() => query),
+      or: vi.fn(() => query),
+      then: vi
+        .fn()
+        .mockImplementationOnce((resolve) => resolve({ data: [first, second], error: null }))
+        .mockImplementationOnce((resolve) => resolve({ data: [second], error: null })),
+    };
+    const userData = { getClient: () => ({ from: () => query }) } as unknown as SupabaseUserService;
+    const service = new NotificationsService({} as never, {} as never, userData, {} as never);
+    const page = await service.listHistory({ limit: 1 }, principal);
+    expect(page.data).toMatchObject([{ articleId: first.article_id, fixtureId: null }]);
+    expect(page.nextCursor).toBeTruthy();
+    const next = await service.listHistory({ limit: 1, cursor: page.nextCursor! }, principal);
+    expect(query.or).toHaveBeenCalledWith(expect.stringContaining(first.created_at));
+    expect(next).toMatchObject({ data: [{ fixtureId: 42 }], nextCursor: null });
+  });
+
+  function preferences() {
+    const row = {
+      ai_context: true,
+      allow_live_during_quiet_hours: false,
+      goal: true,
+      halftime_fulltime: true,
+      kickoff_reminder: true,
+      lineup: false,
+      news_breaking: true,
+      quiet_hours_enabled: true,
+      quiet_hours_end: "07:00:00",
+      quiet_hours_start: "23:30:00",
+      red_card: true,
+      substitution: false,
+      timezone: "UTC",
+      trending_news: false,
+      yellow_card: true,
+    };
+    const query = {
+      eq: vi.fn(() => query),
+      select: vi.fn(() => query),
+      maybeSingle: vi.fn(async () => ({ data: row, error: null })),
+      single: vi.fn(async () => ({ data: row, error: null })),
+      update: vi.fn((patch: Partial<typeof row>) => {
+        Object.assign(row, patch);
+        return query;
+      }),
+    };
+    const rpc = vi.fn().mockResolvedValue({ error: null });
+    const userData = {
+      getClient: () => ({ from: () => query, rpc }),
+    } as unknown as SupabaseUserService;
+    const service = new NotificationsService({} as never, {} as never, userData, {} as never);
+    return { query, rpc, service };
+  }
+
+  it("only writes supplied fields from a transformed DTO and preserves false", async () => {
+    const { query, rpc, service } = preferences();
+    const input = plainToInstance(UpdateNotificationPreferencesDto, {
+      goal: false,
+      timezone: "Asia/Bangkok",
+    });
+    await expect(service.updatePreferences(input, principal)).resolves.toMatchObject({
+      goal: false,
+      timezone: "Asia/Bangkok",
+      quietHoursStart: "23:30",
+      aiContext: true,
+    });
+    expect(query.update).toHaveBeenCalledWith({ goal: false, timezone: "Asia/Bangkok" });
+    expect(query.eq).toHaveBeenCalledWith("user_id", principal.userId);
+    expect(rpc).toHaveBeenCalledWith("reschedule_my_notifications");
+  });
+
+  it("rejects explicit nulls without updating or rescheduling", async () => {
+    const { query, rpc, service } = preferences();
+    const input = plainToInstance(UpdateNotificationPreferencesDto, { goal: null });
+    await expect(service.updatePreferences(input, principal)).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+    expect(query.update).not.toHaveBeenCalled();
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it("returns unchanged preferences without scheduling work for an empty body", async () => {
+    const { query, rpc, service } = preferences();
+    await expect(
+      service.updatePreferences(new UpdateNotificationPreferencesDto(), principal),
+    ).resolves.toMatchObject({ goal: true, timezone: "UTC" });
+    expect(query.update).not.toHaveBeenCalled();
+    expect(rpc).not.toHaveBeenCalled();
+  });
+});
 
 describe("NotificationsService outbox", () => {
   it("publishes and acknowledges a generation-aware notification job", async () => {

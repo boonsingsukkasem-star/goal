@@ -3,9 +3,22 @@
 import { configureGoalApi, deleteMyAccount } from "@goal-app/api-client";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
+import { cookies } from "next/headers";
 
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { getAuthProviders } from "@/lib/supabase/providers";
+import { authReturnPath, returnPathCookie } from "./return-path";
+
+async function rememberReturnPath(next: string) {
+  const store = await cookies();
+  store.set(returnPathCookie, next, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax",
+    maxAge: 3600,
+    path: "/auth/callback",
+  });
+}
 
 function callbackUrl() {
   return new URL("/auth/callback", process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000");
@@ -17,27 +30,30 @@ function value(formData: FormData, key: string): string {
   return key === "password" || key === "passwordConfirmation" ? result : result.trim();
 }
 
-function loginError(code: string, mode?: "forgot" | "reset" | "signup"): never {
+function loginError(code: string, mode?: "forgot" | "reset" | "signup", next = "/account"): never {
   const params = new URLSearchParams({ error: code });
+  if (next !== "/account") params.set("next", next);
   if (mode) params.set("mode", mode);
   redirect(`/login?${params.toString()}`);
 }
 
 export async function signInWithPassword(formData: FormData): Promise<void> {
+  const next = authReturnPath(formData.get("next"));
   const email = value(formData, "email");
   const password = value(formData, "password");
   const supabase = await createSupabaseServerClient();
   const { error } = await supabase.auth.signInWithPassword({ email, password });
-  if (error) loginError("invalid-credentials");
-  redirect("/account");
+  if (error) loginError("invalid-credentials", undefined, next);
+  redirect(next);
 }
 
 export async function signUpWithPassword(formData: FormData): Promise<void> {
+  const next = authReturnPath(formData.get("next"));
   const email = value(formData, "email");
   const password = value(formData, "password");
   const displayName = value(formData, "displayName");
-  if (!displayName || displayName.length > 80) loginError("display-name", "signup");
-  if (password.length < 8) loginError("password-length", "signup");
+  if (!displayName || displayName.length > 80) loginError("display-name", "signup", next);
+  if (password.length < 8) loginError("password-length", "signup", next);
 
   const supabase = await createSupabaseServerClient();
   const { data, error } = await supabase.auth.signUp({
@@ -45,11 +61,14 @@ export async function signUpWithPassword(formData: FormData): Promise<void> {
     options: { data: { display_name: displayName }, emailRedirectTo: callbackUrl().toString() },
     password,
   });
-  if (error) loginError("signup-failed", "signup");
-  redirect(data.session ? "/account" : "/login?message=check-email");
+  if (error) loginError("signup-failed", "signup", next);
+  if (data.session) redirect(next);
+  await rememberReturnPath(next);
+  redirect(`/login?message=check-email&next=${encodeURIComponent(next)}`);
 }
 
 export async function continueWithProvider(formData: FormData): Promise<void> {
+  const next = authReturnPath(formData.get("next"));
   const provider = value(formData, "provider");
   if (provider !== "google" && provider !== "facebook") loginError("invalid-provider");
   if (!(await getAuthProviders()).providers.includes(provider)) loginError("invalid-provider");
@@ -61,7 +80,8 @@ export async function continueWithProvider(formData: FormData): Promise<void> {
     },
     provider,
   });
-  if (error || !data.url) loginError("oauth-start");
+  if (error || !data.url) loginError("oauth-start", undefined, next);
+  await rememberReturnPath(next);
   redirect(data.url);
 }
 

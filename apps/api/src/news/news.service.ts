@@ -112,7 +112,7 @@ export class NewsService {
   }
 
   async getTrending(language: NewsLanguage = "th", limit = 20) {
-    const key = `news:trending:${language}:${limit}`;
+    const key = `news:trending:v2:${language}:${limit}`;
     const cached = await this.cache.get<unknown>(key).catch((cause: unknown) => {
       this.logger.warn({
         cache: "runtime",
@@ -130,7 +130,17 @@ export class NewsService {
     const articles = await this.hydrateIds(
       ((data ?? []) as DataRow[]).map((row) => String(row.article_id)),
     );
-    const response = newsArticlePageSchema.parse({ data: articles, nextCursor: null });
+    // Trending is sorted by relevance. Its first article may not be the newest.
+    const newest = articles.reduce<string | undefined>(
+      (latest, article) =>
+        !latest || article.discoveredAt > latest ? article.discoveredAt : latest,
+      undefined,
+    );
+    const response = newsArticlePageSchema.parse({
+      data: articles,
+      feedStatus: await this.feedStatus(newest),
+      nextCursor: null,
+    });
     await this.cache.set(key, response, { tags: ["news"], ttl: 60 }).catch((cause: unknown) =>
       this.logger.warn({
         cache: "runtime",

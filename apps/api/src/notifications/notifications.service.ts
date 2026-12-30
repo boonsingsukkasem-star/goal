@@ -36,6 +36,25 @@ type OutboxRow = {
   publish_attempts: number;
 };
 
+const preferencePatchSchema = notificationPreferencesSchema.partial();
+const preferenceColumns = {
+  aiContext: "ai_context",
+  allowLiveDuringQuietHours: "allow_live_during_quiet_hours",
+  goal: "goal",
+  halftimeFulltime: "halftime_fulltime",
+  kickoffReminder: "kickoff_reminder",
+  lineup: "lineup",
+  newsBreaking: "news_breaking",
+  quietHoursEnabled: "quiet_hours_enabled",
+  quietHoursEnd: "quiet_hours_end",
+  quietHoursStart: "quiet_hours_start",
+  redCard: "red_card",
+  substitution: "substitution",
+  timezone: "timezone",
+  trendingNews: "trending_news",
+  yellowCard: "yellow_card",
+} satisfies Record<keyof NotificationPreferences, string>;
+
 const expoTicketSchema = z.object({
   data: z.array(
     z.union([
@@ -93,33 +112,24 @@ export class NotificationsService {
   }
 
   async updatePreferences(input: Partial<NotificationPreferences>, principal: AuthPrincipal) {
-    if (input.timezone) this.assertTimezone(input.timezone);
-    const current = await this.getPreferences(principal);
-    const merged = notificationPreferencesSchema.parse({ ...current, ...input });
+    const parsed = preferencePatchSchema.safeParse(input);
+    if (!parsed.success) throw new BadRequestException("Invalid notification preferences");
+    if (parsed.data.timezone) this.assertTimezone(parsed.data.timezone);
+    // Transformed DTOs can have own keys with undefined values for omitted fields.
+    const patch: Record<string, boolean | string> = {};
+    for (const key of Object.keys(preferenceColumns) as (keyof NotificationPreferences)[]) {
+      const value = parsed.data[key];
+      if (value !== undefined) patch[preferenceColumns[key]] = value;
+    }
+    if (!Object.keys(patch).length) return this.getPreferences(principal);
     const client = this.userData.getClient(principal);
     const { data, error } = await client
       .from("notification_preferences")
-      .update({
-        ai_context: merged.aiContext,
-        allow_live_during_quiet_hours: merged.allowLiveDuringQuietHours,
-        goal: merged.goal,
-        halftime_fulltime: merged.halftimeFulltime,
-        kickoff_reminder: merged.kickoffReminder,
-        lineup: merged.lineup,
-        news_breaking: merged.newsBreaking,
-        quiet_hours_enabled: merged.quietHoursEnabled,
-        quiet_hours_end: merged.quietHoursEnd,
-        quiet_hours_start: merged.quietHoursStart,
-        red_card: merged.redCard,
-        substitution: merged.substitution,
-        timezone: merged.timezone,
-        trending_news: merged.trendingNews,
-        yellow_card: merged.yellowCard,
-      })
+      .update(patch)
       .eq("user_id", principal.userId)
       .select("*")
       .single();
-    if (error) this.unavailable();
+    if (error || !data) this.unavailable();
     const { error: rescheduleError } = await client.rpc("reschedule_my_notifications");
     if (rescheduleError) this.unavailable();
     return notificationPreferencesSchema.parse(this.mapPreferences(data));
@@ -692,21 +702,11 @@ export class NotificationsService {
 
   private mapPreferences(row: DataRow) {
     return {
-      aiContext: row.ai_context,
-      allowLiveDuringQuietHours: row.allow_live_during_quiet_hours,
-      goal: row.goal,
-      halftimeFulltime: row.halftime_fulltime,
-      kickoffReminder: row.kickoff_reminder,
-      lineup: row.lineup,
-      newsBreaking: row.news_breaking,
-      quietHoursEnabled: row.quiet_hours_enabled,
+      ...Object.fromEntries(
+        Object.entries(preferenceColumns).map(([key, column]) => [key, row[column]]),
+      ),
       quietHoursEnd: String(row.quiet_hours_end).slice(0, 5),
       quietHoursStart: String(row.quiet_hours_start).slice(0, 5),
-      redCard: row.red_card,
-      substitution: row.substitution,
-      timezone: row.timezone,
-      trendingNews: row.trending_news,
-      yellowCard: row.yellow_card,
     };
   }
 

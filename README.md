@@ -89,11 +89,13 @@ Use the same project URL and publishable key across API, Web, and Mobile for eac
 environment. The secret key is server-only. Development/nonprod and production
 should use separate hosted projects and credentials.
 
-The example files already point Web and Mobile to the local API:
+The web example points to the local API. The mobile example uses public production hosts so a
+physical device can reach them. To test against your own API, set `EXPO_PUBLIC_API_URL` and
+`EXPO_PUBLIC_SITE_URL` to addresses reachable from that device.
 
 ```text
 Web:    http://localhost:3000 -> http://localhost:4000
-Mobile: Expo app             -> http://localhost:4000
+Mobile: Expo app             -> EXPO_PUBLIC_API_URL
 API:    http://localhost:4000 -> https://<PROJECT_REF>.supabase.co
 ```
 
@@ -103,6 +105,7 @@ return a configuration error until its key is supplied:
 - `API_FOOTBALL_API_KEY` — live football, fixtures, standings, teams, and players
 - `OPENAI_API_KEY` — AI match analysis, comparison, and news summaries
 - `EXPO_PUSH_ACCESS_TOKEN` — protected Expo push delivery
+- `EXPO_PUBLIC_EAS_PROJECT_ID` — Expo push registration when the native build has no embedded project ID
 - `APPLE_*` — Sign in with Apple token revocation during account deletion
 
 Do not add production secrets to local example files or commit any `.env` file.
@@ -125,8 +128,13 @@ terminal:
 pnpm news:run
 ```
 
-This reads `CRON_SECRET` from `apps/api/.env` and calls the local News Cron endpoint. The scheduled
-production Cron runs automatically after deployment; each topic is queued once per UTC day.
+This reads `CRON_SECRET` from `apps/api/.env` and calls the local News Cron endpoint. In standalone
+development (`NODE_ENV=development`, `APP_ENV=nonprod`), the API runs jobs in memory. Restarting
+it discards pending jobs. These jobs still use Supabase Cloud and the configured paid providers.
+Production uses Vercel Queues with a daily Cron and one deduplication key per topic and UTC day.
+Check the `NewsCron` event `run_completed` for enqueue counts and the `NewsIngestion` events
+`job_completed`, `job_skipped` or `job_failed` for the worker outcome. An accepted job can
+still fail, for example with `OPENAI_QUOTA_EXHAUSTED`.
 
 Terminal 2 — Web:
 
@@ -170,8 +178,22 @@ Look for `FootballLocalSync` / `local_football_page_synced` in API logs. If the 
 reports a missing migration, apply it once (use `pnpm exec supabase db push --linked`
 for the intended linked project). The runner retries after the migration is applied.
 Home shows the plan, refresh frequency, last live update, and sync/quota issues.
-An empty date can still mean there are no fixtures available under the API-Football plan;
-refreshing the UI alone does not import fixtures.
+An empty date can still mean there are no fixtures available under the API-Football plan.
+See the [production refresh rules](docs/runbooks/api-football-cutover.md#automatic-ingestion).
+
+### Vercel production builds
+
+Set the web project's `GOAL_API_URL` (server), `NEXT_PUBLIC_API_URL` (browser) and
+`NEXT_PUBLIC_SITE_URL` (web callbacks) to stable HTTPS production domains. Allow the web origin
+in the API project's `CORS_ORIGINS` and the callback URLs in Supabase Auth. Use the same Supabase
+Cloud project for the API and both clients.
+
+For `NEXT_PUBLIC_APP_ENV=prod`, set `LEGAL_ENTITY_NAME`, `LEGAL_ENTITY_ADDRESS`,
+`LEGAL_PRIVACY_EFFECTIVE_DATE` and `LEGAL_PRIVACY_REVIEW_DATE` on the web project. Dates use
+`YYYY-MM-DD`. Temporary values prefixed with `MOCK` remain a draft. Replace them before publishing
+the policy. Keep new build variables in the `@goal-app/web#build` allowlist in `turbo.json`.
+After an environment change, build a new deployment and check that `/account-deletion`,
+`/privacy` and `/support` were generated.
 
 ### 5. Open and verify the services
 

@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import { NewsCard } from "@/components/news/news-card";
 
-import { NewsFeed } from "./news-feed";
+import { NewsFeed, refreshTargets, visiblePersonalPage } from "./news-feed";
 
 const article: NewsArticle = {
   category: "general",
@@ -61,5 +61,22 @@ describe("NewsFeed", () => {
     expect(html).toContain("ระบบอัปเดตข่าวไม่พร้อมใช้งานชั่วคราว");
     expect(html).toContain("ลองใหม่");
     expect(html).not.toContain("ยังไม่มีข่าวในหมวดนี้");
+  });
+});
+
+describe("news refresh and session changes", () => {
+  it("does not display another account's stories or errors after logout or change of account", () => {
+    const page = { owner: "alice", data: [], error: true };
+    expect(visiblePersonalPage(page, "alice")).toBe(page);
+    expect(visiblePersonalPage(page, "bob")).toBeNull();
+    expect(visiblePersonalPage(page, null)).toBeNull();
+    expect(visiblePersonalPage(page, undefined)).toBeNull();
+  });
+  it("refreshes the visible source and feed status without requesting private data for guests", () => {
+    expect(refreshTargets("personalized", true)).toEqual(["latest", "personalized"]);
+    expect(refreshTargets("personalized", false)).toEqual(["latest"]);
+    expect(refreshTargets("transfer", false)).toEqual(["latest", "transfer"]);
+    expect(refreshTargets("trending", true)).toEqual(["latest", "trending"]);
+    expect(refreshTargets("latest", true)).toEqual(["latest"]);
   });
 });

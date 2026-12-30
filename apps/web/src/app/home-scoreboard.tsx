@@ -27,6 +27,7 @@ type HomeScoreboardProps = {
   initialLiveFixtures?: FootballFixturePageDataItem[];
   initialLiveError?: boolean;
   news: NewsArticlePageDataItem[];
+  newsStatus?: "current" | "stale" | "unavailable";
   todayKey: string;
 };
 
@@ -39,6 +40,7 @@ export function HomeScoreboard({
   initialLiveFixtures,
   initialLiveError = false,
   news,
+  newsStatus,
   todayKey,
 }: HomeScoreboardProps) {
   const [liveFixtures, setLiveFixtures] = useState(
@@ -142,7 +144,7 @@ export function HomeScoreboard({
             initialError={initialError}
             todayKey={todayKey}
           />
-          <FeaturedNews article={news[0]} />
+          <FeaturedNews article={news[0]} feedStatus={newsStatus} />
         </div>
         <aside className="flex min-w-0 flex-col lg:col-span-4">
           <AiMatchSpotlight

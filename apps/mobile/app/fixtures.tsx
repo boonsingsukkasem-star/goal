@@ -12,7 +12,7 @@ import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-nati
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { goalApi } from "@/lib/api";
-import { feedWarning } from "@/lib/fixture-status";
+import { feedWarning, fixtureLabel } from "@/lib/fixture-status";
 
 type RangeMode = "results" | "today" | "upcoming";
 
@@ -186,9 +186,7 @@ export default function FixturesScreen() {
                         {fixture.isLive
                           ? (fixture.state.name ?? "LIVE")
                           : [
-                              fixture.state.code && !["NS", "TBD"].includes(fixture.state.code)
-                                ? fixture.state.code
-                                : null,
+                              fixtureLabel(fixture),
                               new Date(fixture.startsAt).toLocaleString("th-TH", {
                                 timeZone: defaultTimeZone,
                                 day: "numeric",

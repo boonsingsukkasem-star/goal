@@ -20,6 +20,7 @@ export type HomeScoreData = {
   liveFixtures: FootballFixturePageDataItem[];
   liveError: boolean;
   news: NewsArticlePageDataItem[];
+  newsStatus?: "current" | "stale" | "unavailable";
   todayKey: string;
 };
 
@@ -64,6 +65,7 @@ export async function getHomeScoreData(): Promise<HomeScoreData> {
     liveError: liveResult.status === "rejected",
     fixturesError: fixturesResult.status === "rejected",
     news: newsResult.status === "fulfilled" ? newsResult.value.data : [],
+    newsStatus: newsResult.status === "fulfilled" ? newsResult.value.feedStatus : "unavailable",
     todayKey,
   };
 }

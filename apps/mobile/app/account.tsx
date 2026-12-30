@@ -21,7 +21,7 @@ import { linkOAuthIdentity } from "@/lib/auth/oauth";
 import { getSupabaseClient } from "@/lib/auth/supabase";
 import { useAuthSettings } from "@/lib/auth/providers";
 import { useAuth } from "@/lib/auth/auth-context";
-import { unregisterCurrentPushDevice } from "@/lib/notifications/register";
+import { endPushSession, PushRemovalError } from "@/lib/notifications/register";
 
 const identityProviders = [
   { icon: Google, label: "GOOGLE", provider: "google" },
@@ -65,12 +65,18 @@ export default function AccountScreen() {
   async function signOut() {
     setBusy(true);
     try {
-      await unregisterCurrentPushDevice().catch(() => undefined);
-      const result = await getSupabaseClient()?.auth.signOut();
-      if (result?.error) throw result.error;
+      await endPushSession(async () => {
+        const result = await getSupabaseClient()?.auth.signOut();
+        if (result?.error) throw result.error;
+      });
       router.replace("/");
-    } catch {
-      Alert.alert("ออกจากระบบไม่สำเร็จ", "กรุณาลองใหม่อีกครั้ง");
+    } catch (error) {
+      if (error instanceof PushRemovalError) {
+        Alert.alert(
+          "ยังไม่ได้ออกจากระบบ",
+          "ปิดการแจ้งเตือนของบัญชีนี้บนเซิร์ฟเวอร์ไม่ได้ กรุณาตรวจสอบการเชื่อมต่อแล้วลองออกจากระบบอีกครั้ง",
+        );
+      } else Alert.alert("ออกจากระบบไม่สำเร็จ", "กรุณาลองใหม่อีกครั้ง");
     } finally {
       setBusy(false);
     }
@@ -94,9 +100,14 @@ export default function AccountScreen() {
       const appleAuthorizationCode = providers.includes("apple")
         ? await getAppleDeletionCode()
         : undefined;
-      await goalApi.deleteMyAccount({ appleAuthorizationCode, confirmation: "DELETE" });
-      await unregisterCurrentPushDevice().catch(() => undefined);
-      await getSupabaseClient()?.auth.signOut({ scope: "local" });
+      await endPushSession(
+        async () => {
+          await getSupabaseClient()?.auth.signOut({ scope: "local" });
+        },
+        async () => {
+          await goalApi.deleteMyAccount({ appleAuthorizationCode, confirmation: "DELETE" });
+        },
+      );
       router.replace("/");
     } catch {
       Alert.alert("ลบบัญชีไม่สำเร็จ", "กรุณาลองใหม่อีกครั้ง");

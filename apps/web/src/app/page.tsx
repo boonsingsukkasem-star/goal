@@ -17,6 +17,7 @@ export default async function HomePage() {
       initialLiveFixtures={data.liveFixtures}
       initialLiveError={data.liveError}
       news={data.news}
+      newsStatus={data.newsStatus}
       todayKey={data.todayKey}
     />
   );

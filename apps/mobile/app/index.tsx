@@ -8,7 +8,8 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import { LegalLinks } from "@/components/legal-links";
 import { goalApi } from "@/lib/api";
-import { feedWarning } from "@/lib/fixture-status";
+import { newsWarning } from "@/lib/news-status";
+import { feedWarning, fixtureLabel } from "@/lib/fixture-status";
 
 function fixtureTeams(fixture: FootballFixturePageDataItem) {
   return {
@@ -23,6 +24,7 @@ export default function HomeScreen() {
   const [loading, setLoading] = useState(true);
   const [warning, setWarning] = useState<string | null>(null);
   const [fixtureError, setFixtureError] = useState(false);
+  const [newsNotice, setNewsNotice] = useState<string | null>(null);
   const [newsError, setNewsError] = useState(false);
   const [newsLoading, setNewsLoading] = useState(true);
   const [retryKey, setRetryKey] = useState(0);
@@ -75,6 +77,7 @@ export default function HomeScreen() {
         .then((result) => {
           if (!active) return;
           setNews(result.data);
+          setNewsNotice(newsWarning(result.feedStatus, result.data.length > 0, true));
           setNewsError(false);
         })
         .catch(() => active && setNewsError(true))
@@ -177,14 +180,12 @@ export default function HomeScreen() {
                                 : "font-label text-xs text-muted"
                             }
                           >
-                            {fixture.isLive ||
-                            (fixture.state.code && !["NS", "TBD"].includes(fixture.state.code))
-                              ? fixture.state.code || fixture.state.name || "LIVE"
-                              : new Date(fixture.startsAt).toLocaleTimeString("th-TH", {
-                                  hour: "2-digit",
-                                  timeZone: defaultTimeZone,
-                                  minute: "2-digit",
-                                })}
+                            {fixtureLabel(fixture) ??
+                              new Date(fixture.startsAt).toLocaleTimeString("th-TH", {
+                                hour: "2-digit",
+                                timeZone: defaultTimeZone,
+                                minute: "2-digit",
+                              })}
                           </Text>
                         </View>
                         <View className="mt-3 flex-row items-center gap-3">
@@ -205,7 +206,7 @@ export default function HomeScreen() {
 
             <View className="mt-10 flex-row items-center justify-between border-b border-border pb-3">
               <Text className="font-headline text-3xl text-foreground">TRENDING NEWS</Text>
-              <Link className="font-label text-xs text-primary" href="/news">
+              <Link className="font-label text-xs text-primary" href="/news?tab=trending">
                 VIEW ALL
               </Link>
             </View>
@@ -215,9 +216,14 @@ export default function HomeScreen() {
                   <Text className="font-body-thai text-primary">โหลดข่าวไม่ได้ · ลองใหม่</Text>
                 </Pressable>
               )}
+              {newsNotice && !newsError && (
+                <Pressable accessibilityRole="button" onPress={retry}>
+                  <Text className="font-body-thai text-primary">{newsNotice} · ลองใหม่</Text>
+                </Pressable>
+              )}
               {newsLoading ? (
                 <ActivityIndicator color="#FFD700" />
-              ) : news.length === 0 && !newsError ? (
+              ) : news.length === 0 && !newsError && !newsNotice ? (
                 <Text className="border border-border bg-surface p-5 text-center font-body-thai text-muted">
                   ยังไม่มีข่าวล่าสุด
                 </Text>

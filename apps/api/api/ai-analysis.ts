@@ -4,7 +4,7 @@ import type { INestApplication } from "@nestjs/common";
 import { aiAnalysisJobSchema } from "@goal-app/jobs";
 import { QueueClient } from "@vercel/queue";
 
-import { AiAnalysisService } from "../src/ai/ai-analysis.service";
+import { AI_MAX_DELIVERIES, AiAnalysisService } from "../src/ai/ai-analysis.service";
 import { sanitizeAiJobError } from "../src/ai/ai-job-error";
 import { createApplication } from "../src/app-factory";
 
@@ -33,7 +33,7 @@ export default queue.handleNodeCallback(
       await service.process(parsed.data, metadata);
     } catch (error) {
       const failure = sanitizeAiJobError(error);
-      if (failure.retryable && metadata.deliveryCount < 8) throw failure;
+      if (failure.retryable && metadata.deliveryCount < AI_MAX_DELIVERIES) throw failure;
       await service.recordDeadLetter(payload, metadata, failure);
     }
   },

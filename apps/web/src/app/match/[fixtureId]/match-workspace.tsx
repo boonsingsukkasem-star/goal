@@ -196,6 +196,16 @@ function TeamIdentity({
   );
 }
 
+export function freshestAnalysis(
+  server: AiMatchAnalysisResponse,
+  local: AiMatchAnalysisResponse | null,
+) {
+  if (!local || local.fixtureId !== server.fixtureId || !local.updatedAt) return server;
+  return !server.updatedAt || Date.parse(local.updatedAt) >= Date.parse(server.updatedAt)
+    ? local
+    : server;
+}
+
 export function MatchWorkspace({
   fixture,
   initialAi,
@@ -204,13 +214,15 @@ export function MatchWorkspace({
   initialAi: AiMatchAnalysisResponse;
 }) {
   const [activeTab, setActiveTab] = useState<MatchTab>("overview");
-  const [ai, setAi] = useState(initialAi);
+  const [localAi, setLocalAi] = useState<AiMatchAnalysisResponse | null>(null);
+  const ai = freshestAnalysis(initialAi, localAi);
   const [signedIn, setSignedIn] = useState(false);
   const [requesting, setRequesting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [polling, setPolling] = useState(
-    initialAi.status === "queued" || initialAi.status === "running",
-  );
+  const [requested, setRequested] = useState(false);
+  const [timedOutAt, setTimedOutAt] = useState<string | null | undefined>();
+  const timedOut = timedOutAt !== undefined && timedOutAt === ai.updatedAt;
+  const polling = requested || (!timedOut && (ai.status === "queued" || ai.status === "running"));
 
   useEffect(() => {
     const supabase = configureClient();
@@ -225,24 +237,26 @@ export function MatchWorkspace({
     return pollAiResult(
       (signal) => getAiMatchAnalysis(fixture.id, { language: "th" }, { signal }),
       (result) => {
-        setAi(result);
-        setPolling(false);
+        setLocalAi(result);
+        setRequested(false);
+        setTimedOutAt(undefined);
+        setError(null);
       },
       () => {
-        setPolling(false);
-        setError("การวิเคราะห์ใช้เวลานานกว่าปกติ กรุณาลองอีกครั้ง");
+        setRequested(false);
+        setTimedOutAt(ai.updatedAt);
       },
     );
-  }, [polling, fixture.id]);
+  }, [polling, fixture.id, ai.updatedAt]);
 
   const requestAnalysis = async () => {
     setRequesting(true);
     setError(null);
     try {
       configureClient();
-      const queued = await requestAiMatchAnalysis(fixture.id, { language: "th" });
-      setAi((current) => ({ ...current, status: queued.status }));
-      setPolling(true);
+      await requestAiMatchAnalysis(fixture.id, { language: "th" });
+      setTimedOutAt(undefined);
+      setRequested(true);
     } catch (requestError) {
       setError(
         requestError instanceof ApiRequestError && requestError.status === 429
@@ -288,9 +302,11 @@ export function MatchWorkspace({
           analysis={ai.analysis}
           error={
             error ??
-            (ai.status === "failed" && !requesting
-              ? "วิเคราะห์แมตช์ไม่สำเร็จ กรุณาลองอีกครั้ง"
-              : null)
+            (timedOut && !requesting
+              ? "การวิเคราะห์ใช้เวลานานกว่าปกติ กรุณาลองอีกครั้ง"
+              : ai.status === "failed" && !requesting && !polling
+                ? "วิเคราะห์แมตช์ไม่สำเร็จ กรุณาลองอีกครั้ง"
+                : null)
           }
           fixture={fixture}
           isWorking={requesting || polling}
@@ -993,7 +1009,7 @@ function AiLiveFeed({
           </Button>
         ) : (
           <Button asChild className="w-full rounded-none">
-            <Link href="/login">
+            <Link href={`/login?next=/match/${fixture.id}`}>
               <Sparkles /> เข้าสู่ระบบเพื่อใช้ AI Tactics
             </Link>
           </Button>

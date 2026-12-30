@@ -19,6 +19,7 @@ import {
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { hasSupabasePublicEnvironment } from "@/lib/supabase/env";
 import { getAuthProviders, type WebProvider } from "@/lib/supabase/providers";
+import { authReturnPath } from "@/lib/auth/return-path";
 
 export const metadata: Metadata = {
   description: "เข้าสู่ระบบ Goal เพื่อบันทึกทีมโปรด ติดตามแมตช์ และรับการวิเคราะห์ฟุตบอล",
@@ -56,7 +57,7 @@ const messageContent: Record<string, { body: string; title: string }> = {
   },
 };
 
-function SocialAuth({ enabled }: { enabled: WebProvider[] }) {
+function SocialAuth({ enabled, next }: { enabled: WebProvider[]; next: string }) {
   const providers = [
     { icon: Facebook, label: "Continue with Facebook", provider: "facebook" },
     { icon: Google, label: "Continue with Google", provider: "google" },
@@ -68,6 +69,7 @@ function SocialAuth({ enabled }: { enabled: WebProvider[] }) {
         .filter((item) => enabled.includes(item.provider))
         .map((item) => (
           <form action={continueWithProvider} key={item.provider}>
+            <input name="next" type="hidden" value={next} />
             <input name="provider" type="hidden" value={item.provider} />
             <AuthSubmitButton
               className="h-12 w-full normal-case"
@@ -138,10 +140,11 @@ function modeFrom(value?: string): LoginMode {
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string; message?: string; mode?: string }>;
+  searchParams: Promise<{ error?: string; message?: string; mode?: string; next?: string }>;
 }) {
   const params = await searchParams;
   const mode = modeFrom(params.mode);
+  const next = authReturnPath(params.next);
   if (!hasSupabasePublicEnvironment()) {
     return (
       <main className="mx-auto max-w-lg px-5 py-16">
@@ -156,13 +159,18 @@ export default async function LoginPage({
   if (mode !== "reset") {
     const supabase = await createSupabaseServerClient();
     const { data } = await supabase.auth.getUser();
-    if (data.user) redirect("/account");
+    if (data.user) redirect(next);
   }
   const auth = await social;
   const error = params.error
-    ? (errorMessages[params.error] ?? "ดำเนินการไม่สำเร็จ กรุณาลองอีกครั้ง")
+    ? typeof params.error === "string" && Object.hasOwn(errorMessages, params.error)
+      ? errorMessages[params.error]
+      : "ดำเนินการไม่สำเร็จ กรุณาลองอีกครั้ง"
     : null;
-  const message = params.message ? messageContent[params.message] : undefined;
+  const message =
+    typeof params.message === "string" && Object.hasOwn(messageContent, params.message)
+      ? messageContent[params.message]
+      : undefined;
   const heading =
     mode === "signup"
       ? "Create Your Account"
@@ -246,7 +254,7 @@ export default async function LoginPage({
             {auth && auth.providers.length > 0 && (
               <>
                 <div className="mt-8">
-                  <SocialAuth enabled={auth.providers} />
+                  <SocialAuth enabled={auth.providers} next={next} />
                 </div>
                 <div className="my-6 flex items-center gap-4">
                   <Separator className="flex-1" />
@@ -300,6 +308,7 @@ export default async function LoginPage({
                 action={mode === "signup" ? signUpWithPassword : signInWithPassword}
                 className="mt-6 space-y-5"
               >
+                <input name="next" type="hidden" value={next} />
                 {mode === "signup" && (
                   <AuthInput
                     autoComplete="name"
@@ -353,13 +362,16 @@ export default async function LoginPage({
                   Don&apos;t have an account?{" "}
                   <Link
                     className="font-bold text-primary hover:underline"
-                    href="/login?mode=signup"
+                    href={{ pathname: "/login", query: { mode: "signup", next } }}
                   >
                     Sign up
                   </Link>
                 </p>
               ) : (
-                <Link className="font-bold text-primary hover:underline" href="/login">
+                <Link
+                  className="font-bold text-primary hover:underline"
+                  href={{ pathname: "/login", query: { next } }}
+                >
                   กลับไปหน้าเข้าสู่ระบบ
                 </Link>
               )}

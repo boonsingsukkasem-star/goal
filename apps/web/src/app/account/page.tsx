@@ -62,7 +62,11 @@ export default async function AccountPage({
         updated: Boolean(params.updated),
       }}
       user={{
-        avatarUrl: apiProfile?.avatarUrl ?? profile?.avatar_url ?? metadataAvatar ?? null,
+        avatarUrl: apiProfile
+          ? apiProfile.avatarUrl
+          : profile
+            ? profile.avatar_url
+            : (metadataAvatar ?? null),
         createdAt: apiProfile?.createdAt ?? profile?.created_at ?? userData.user.created_at,
         displayName: apiProfile?.displayName ?? profile?.display_name ?? metadataName ?? "แฟนบอล",
         email: apiProfile?.email ?? userData.user.email ?? "",

@@ -7,6 +7,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import { BackButton } from "@/components/back-button";
 import { goalApi } from "@/lib/api";
+import { fixtureRefreshMs } from "@/lib/fixture-status";
 import { AiMatchPanel } from "@/components/match/ai-match-panel";
 import { MatchCommunityPanel } from "@/components/match/match-community-panel";
 import { MatchData } from "@/components/match/match-data";
@@ -37,9 +38,8 @@ export default function MatchScreen() {
         if (!active) return;
         setFixture(value);
         setError(null);
-        if (value.isLive) timer = setTimeout(refresh, 10_000);
-        else if (["NS", "TBD"].includes(value.state.code ?? ""))
-          timer = setTimeout(refresh, 60_000);
+        const delay = fixtureRefreshMs(value);
+        if (delay) timer = setTimeout(refresh, delay);
       } catch (reason) {
         if (!active) return;
         if (reason instanceof ApiRequestError && reason.status === 404) {
@@ -47,6 +47,7 @@ export default function MatchScreen() {
           setFixture(null);
         } else {
           setError("unavailable");
+          timer = setTimeout(refresh, 60_000);
         }
       } finally {
         if (active) setLoading(false);

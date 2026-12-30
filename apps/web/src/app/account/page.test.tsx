@@ -1,0 +1,42 @@
+import { describe, expect, it, vi } from "vitest";
+
+const { getProfile, single } = vi.hoisted(() => ({ getProfile: vi.fn(), single: vi.fn() }));
+vi.mock("@/lib/api", () => ({ goalApi: () => ({ getMyProfile: getProfile }) }));
+vi.mock("@/lib/supabase/env", () => ({ hasSupabasePublicEnvironment: () => true }));
+vi.mock("@/lib/supabase/providers", () => ({ getAuthProviders: async () => ({ providers: [] }) }));
+vi.mock("@/lib/supabase/server", () => ({
+  createSupabaseServerClient: async () => ({
+    auth: {
+      getUser: async () => ({
+        data: {
+          user: {
+            id: "user",
+            user_metadata: { picture: "https://example.com/provider.jpg" },
+            app_metadata: {},
+          },
+        },
+      }),
+      getSession: async () => ({ data: { session: { access_token: "session" } } }),
+    },
+    from: () => ({ select: () => ({ eq: () => ({ single }) }) }),
+  }),
+}));
+vi.mock("./account-dashboard", () => ({ AccountDashboard: () => null }));
+
+import AccountPage from "./page";
+
+describe("Account avatar", () => {
+  it("keeps a cleared profile image empty instead of restoring the provider image", async () => {
+    getProfile.mockResolvedValue({ avatarUrl: null });
+    single.mockResolvedValue({ data: { avatar_url: null } });
+    const page = await AccountPage({ searchParams: Promise.resolve({}) });
+    expect(page.props.user.avatarUrl).toBeNull();
+  });
+  it("uses provider metadata only if both profile reads are unavailable", async () => {
+    getProfile.mockRejectedValue(new Error("offline"));
+    single.mockResolvedValue({ data: null });
+    const page = await AccountPage({ searchParams: Promise.resolve({}) });
+    expect(page.props.user.avatarUrl).toBe("https://example.com/provider.jpg");
+    expect(page.props.profileAvailable).toBe(false);
+  });
+});

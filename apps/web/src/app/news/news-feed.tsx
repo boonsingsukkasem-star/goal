@@ -12,6 +12,7 @@ import { Brain as BrainCircuit, Refresh as RefreshCw, GraphUp as TrendingUp } fr
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
+import { useCommunityUser } from "@/components/community/use-community-user";
 import {
   NewsCard,
   NEWS_IMAGES,
@@ -65,6 +66,17 @@ const reasonLabels = {
 type FeedPage = NewsArticlePage & { error?: boolean; loading?: boolean };
 const emptyPage: FeedPage = { data: [], nextCursor: null };
 
+type PersonalPage = { owner: string; data: PersonalizedNewsResponse["data"]; error: boolean };
+
+export function visiblePersonalPage(page: PersonalPage | null, userId: string | null | undefined) {
+  return userId && page?.owner === userId ? page : null;
+}
+
+export function refreshTargets(mode: Mode, signedIn: boolean): Mode[] {
+  if (mode === "latest" || (mode === "personalized" && !signedIn)) return ["latest"];
+  return ["latest", mode];
+}
+
 export function NewsFeed({
   language = "th",
   aiContext = null,
@@ -80,32 +92,27 @@ export function NewsFeed({
     latest: { data: initialLatest, nextCursor: initialNextCursor, error: initialError, feedStatus },
     trending: { data: initialTrending, nextCursor: null, error: initialTrendingError },
   });
-  const [personalized, setPersonalized] = useState<PersonalizedNewsResponse["data"]>([]);
-  const [signedIn, setSignedIn] = useState<boolean | null>(null);
-  const [personalizationError, setPersonalizationError] = useState(false);
+  const userId = useCommunityUser();
+  const signedIn = userId === undefined ? null : Boolean(userId);
+  const [personalPage, setPersonalPage] = useState<PersonalPage | null>(null);
+  const visible = visiblePersonalPage(personalPage, userId);
+  const personalized = visible?.data ?? [];
+  const personalizationError = visible?.error ?? false;
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
+    if (!userId) return;
     const controller = new AbortController();
     const { signal } = controller;
-    async function initialize() {
-      const supabase = configureGoalBrowserApi({ optionalAuth: true });
-      const session = await supabase?.auth.getSession().catch(() => null);
-      if (signal.aborted) return;
-      const authenticated = Boolean(session?.data.session);
-      setSignedIn(authenticated);
-      if (authenticated) {
-        try {
-          const result = await listMyFootballNews({ language, limit: 50 }, { signal });
-          if (!signal.aborted) setPersonalized(result.data);
-        } catch {
-          if (!signal.aborted) setPersonalizationError(true);
-        }
-      }
-    }
-    void initialize();
+    void listMyFootballNews({ language, limit: 50 }, { signal })
+      .then(({ data }) => {
+        if (!signal.aborted) setPersonalPage({ owner: userId, data, error: false });
+      })
+      .catch(() => {
+        if (!signal.aborted) setPersonalPage({ owner: userId, data: [], error: true });
+      });
     return () => controller.abort();
-  }, [attempt, language]);
+  }, [attempt, language, userId]);
 
   const publicMode = mode === "personalized" ? "latest" : mode;
   const page = pages[publicMode] ?? emptyPage;
@@ -150,6 +157,14 @@ export function NewsFeed({
       }));
     } catch {
       setPages((current) => ({ ...current, [target]: { ...previous, error: true } }));
+    }
+  }
+
+  function refreshVisibleNews() {
+    // The unfiltered page is the source of the cross-category feed health signal.
+    for (const target of refreshTargets(mode, Boolean(userId))) {
+      if (target === "personalized") setAttempt((value) => value + 1);
+      else void loadPage(target);
     }
   }
 
@@ -215,7 +230,7 @@ export function NewsFeed({
             </span>
             <Button
               disabled={pages.latest?.loading}
-              onClick={() => void loadPage("latest")}
+              onClick={refreshVisibleNews}
               size="sm"
               variant="outline"
             >
@@ -227,7 +242,7 @@ export function NewsFeed({
         {mode === "personalized" && signedIn === false ? (
           <p className="-mt-7 font-label text-[0.65rem] tracking-[0.08em] text-muted-foreground uppercase">
             {stale ? "กำลังแสดงข่าวย้อนหลัง" : "กำลังแสดงข่าวล่าสุด"} ·{" "}
-            <Link className="text-primary hover:underline" href="/login">
+            <Link className="text-primary hover:underline" href="/login?next=/news">
               เข้าสู่ระบบ
             </Link>{" "}
             เพื่อปรับ feed ตามทีม นักเตะ และลีกโปรด
@@ -242,7 +257,7 @@ export function NewsFeed({
             โหลดข่าวเฉพาะคุณไม่สำเร็จ กำลังแสดงข่าวล่าสุด
             <Button
               onClick={() => {
-                setPersonalizationError(false);
+                setPersonalPage(null);
                 setAttempt((value) => value + 1);
               }}
               size="sm"
@@ -265,7 +280,7 @@ export function NewsFeed({
           <StatePanel
             action={
               page.error || unavailable ? (
-                <Button onClick={() => void loadPage(unavailable ? "latest" : publicMode)}>
+                <Button onClick={refreshVisibleNews}>
                   <RefreshCw /> ลองใหม่
                 </Button>
               ) : undefined

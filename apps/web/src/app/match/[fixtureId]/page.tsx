@@ -35,12 +35,13 @@ export default async function MatchPage({ params }: { params: Promise<{ fixtureI
       <LiveRefresh intervalMs={matchRefreshInterval(fixture)} />
       <main className="mx-auto flex min-h-screen w-full max-w-[1440px] flex-col px-4 py-6 md:px-8 md:py-8">
         <MatchHero fixture={fixture} />
-        <MatchWorkspace fixture={fixture} initialAi={ai} />
+        <MatchWorkspace key={id} fixture={fixture} initialAi={ai} />
 
         <div className="mt-8 grid gap-8 lg:grid-cols-12">
           <div className="lg:col-span-5">
             <MatchCommunityPanel
               fixtureId={id}
+              startsAt={fixture.startsAt}
               teams={fixture.participants.map(({ team }) => ({ id: team.id, name: team.name }))}
             />
           </div>

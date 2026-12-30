@@ -23,7 +23,7 @@
     "orval:generate": "pnpm openapi:generate && orval --config orval.config.ts",
     "orval:check": "node scripts/check-orval-generated.mjs",
     "test": "turbo run test",
-    "test:artifact": "node scripts/smoke-api-artifact.mjs",
+    "test:artifact": "node --no-experimental-require-module scripts/smoke-api-artifact.mjs",
     "test:secrets": "node scripts/scan-secrets.mjs",
     "test:security": "node scripts/verify-image-size-patch.mjs",
     "test:swagger-dev": "pnpm --filter @goal-app/api test:swagger-dev",

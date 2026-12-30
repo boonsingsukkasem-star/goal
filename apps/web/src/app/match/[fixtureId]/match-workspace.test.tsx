@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 import { formatKickoff, matchRefreshInterval } from "./match-presentation";
-import { MatchHero, MatchWorkspace } from "./match-workspace";
+import { freshestAnalysis, MatchHero, MatchWorkspace } from "./match-workspace";
 
 const fixture: FootballFixtureDetail = {
   id: 42,
@@ -90,5 +90,21 @@ describe("match presentation", () => {
         matchRefreshInterval({ ...fixture, state: { id, code: null, name: null } }),
       ).toBeNull();
     }
+  });
+});
+
+describe("match analysis updates", () => {
+  it("accepts a newer automatic analysis while retaining newer local poll results", () => {
+    const server = {
+      fixtureId: 42,
+      status: "completed" as const,
+      analysis: null,
+      updatedAt: "2026-12-30T13:01:00Z",
+    };
+    const local = { ...server, status: "queued" as const, updatedAt: "2026-12-30T13:00:00Z" };
+    expect(freshestAnalysis(server, local)).toBe(server);
+    expect(freshestAnalysis(local, server)).toBe(server);
+    expect(freshestAnalysis(local, { ...server, fixtureId: 43 })).toBe(local);
+    expect(freshestAnalysis({ ...local, updatedAt: null }, server)).toBe(server);
   });
 });

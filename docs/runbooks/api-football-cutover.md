@@ -17,13 +17,19 @@
 
 Standalone development API startup synchronizes to Supabase Cloud. Calendar pages are UTC; the UI
 uses Asia/Bangkok and groups early-morning fixtures with the previous football evening. Production
-uses the existing daily calendar and minute live Cron/Queue handlers. Opening a league hydrates stale standings and reports plan restrictions; opening a match hydrates stale
+uses daily Vercel Cron jobs for the calendar, live scores and standings. First-page fixture reads
+can queue a missing or stale calendar refresh or a live refresh near today's window. A shared
+Supabase lease limits scheduling across concurrent requests. Opening a league hydrates stale
+standings and reports plan restrictions. Opening a match hydrates stale
 or missing details under a per-match lease. The read response remains available on provider failure.
 
 Free plan detection comes from `/status`: new calendar requests are limited to yesterday/today/tomorrow;
 `ids` batches are unavailable, so one `id` detail is reconciled hourly. The verified Free key also denies 2026 standings (allows 2022–2024); fixture-date access does not imply standings-season access. Paid plans use batches of at most
-20 and a configurable development polling interval (default 60 seconds). Production Cron runs every
-minute. Final matches are reconciled from persisted rows after disappearing from the live endpoint.
+20 and a configurable live refresh interval (default 60 seconds). With no active readers, the
+daily schedule provides the fallback. After a quota or access failure, public reads can request
+one live check per hour and defer calendar fan-out until access recovers. When diagnosing a
+blocked account, check the provider's `/status` response for `errors.access` even on HTTP 200.
+Final matches are reconciled from persisted rows after disappearing from the live endpoint.
 
 `API_FOOTBALL_LEAGUE_IDS` optionally limits calendar/catalog/live ingestion using **upstream league IDs**.
 `AI_AUTO_LEAGUE_IDS` also uses upstream API-Football league IDs. Change old configured IDs before

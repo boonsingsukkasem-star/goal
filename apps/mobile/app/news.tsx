@@ -6,6 +6,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import { goalApi } from "@/lib/api";
 import { useAuth } from "@/lib/auth/auth-context";
+import { newsWarning } from "@/lib/news-status";
 import { MobileNewsCard } from "@/lib/news-card";
 
 import type { NewsArticle } from "@goal-app/contracts";
@@ -25,13 +26,26 @@ const categories = [
 ] as const;
 
 export default function NewsScreen() {
-  const { articleId } = useLocalSearchParams<{ articleId?: string }>();
-  return <NewsFeed key={articleId} initialArticleId={articleId} />;
+  const { articleId, tab } = useLocalSearchParams<{ articleId?: string; tab?: string }>();
+  const initialMode = !articleId && tab === "trending" ? "trending" : "latest";
+  return (
+    <NewsFeed
+      key={articleId ?? initialMode}
+      initialArticleId={articleId}
+      initialMode={initialMode}
+    />
+  );
 }
 
-function NewsFeed({ initialArticleId }: { initialArticleId?: string }) {
+function NewsFeed({
+  initialArticleId,
+  initialMode,
+}: {
+  initialArticleId?: string;
+  initialMode: Mode;
+}) {
   const { session, loading: authLoading } = useAuth();
-  const [mode, setMode] = useState<Mode>("latest");
+  const [mode, setMode] = useState<Mode>(initialMode);
   const [articleId, setArticleId] = useState(initialArticleId);
   const [language, setLanguage] = useState<"th" | "en">("th");
   const [category, setCategory] = useState<ListFootballNewsCategory | "all">("all");
@@ -42,6 +56,7 @@ function NewsFeed({ initialArticleId }: { initialArticleId?: string }) {
   const [loading, setLoading] = useState(true);
   const [feedStatus, setFeedStatus] = useState<"current" | "stale" | "unavailable">();
   const [error, setError] = useState(false);
+  const notice = newsWarning(feedStatus, items.length > 0, mode === "trending");
   const userId = mode === "personalized" ? session?.user.id : undefined;
   const reset = () => {
     setArticleId(undefined);
@@ -186,13 +201,7 @@ function NewsFeed({ initialArticleId }: { initialArticleId?: string }) {
             )}
           </View>
         )}
-        {(feedStatus === "stale" || feedStatus === "unavailable") && (
-          <Text className="mt-4 font-body-thai text-primary">
-            {items.length
-              ? "ข่าวล่าสุดยังไม่อัปเดต กำลังแสดงข่าวที่บันทึกไว้"
-              : "ข่าวล่าสุดไม่พร้อมให้บริการชั่วคราว"}
-          </Text>
-        )}
+        {notice && <Text className="mt-4 font-body-thai text-primary">{notice}</Text>}
         {(loading && !cursor) || (mode === "personalized" && authLoading) ? (
           <ActivityIndicator className="mt-16" color="#FFD700" />
         ) : error && !cursor ? (
@@ -221,7 +230,7 @@ function NewsFeed({ initialArticleId }: { initialArticleId?: string }) {
               </Pressable>
             </Link>
           </View>
-        ) : !items.length && (feedStatus === "unavailable" || feedStatus === "stale") ? (
+        ) : !items.length && notice ? (
           <Pressable className="mt-3" onPress={reset}>
             <Text className="font-body-thai text-primary">ลองใหม่</Text>
           </Pressable>

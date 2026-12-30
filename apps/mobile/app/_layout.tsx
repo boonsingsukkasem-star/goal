@@ -42,16 +42,17 @@ if (Platform.OS !== "web") {
 
 function PushRegistrationLifecycle() {
   const { session } = useAuth();
+  const userId = session?.user.id;
 
   useEffect(() => {
-    if (!session || Platform.OS === "web") return;
+    if (!userId || Platform.OS === "web") return;
     const refresh = () => void refreshPushRegistrationIfGranted().catch(() => undefined);
     refresh();
     const subscription = AppState.addEventListener("change", (state) => {
       if (state === "active") refresh();
     });
     return () => subscription.remove();
-  }, [session]);
+  }, [userId]);
 
   return null;
 }

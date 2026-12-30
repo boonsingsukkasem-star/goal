@@ -87,3 +87,59 @@ describe("AiAnalysisService reservations", () => {
     expect(dispatchPending).not.toHaveBeenCalled();
   });
 });
+
+describe("AI worker failure states", () => {
+  it.each([
+    [1, "rate_limit_exceeded", "queued"],
+    [8, "rate_limit_exceeded", "failed"],
+    [1, "insufficient_quota", "failed"],
+  ] as const)(
+    "keeps retriable delivery %i in the queue until terminal failure",
+    async (deliveryCount, code, expected) => {
+      const team = (id: number) => ({
+        team: { id, name: "Club", founded: null, shortCode: null, imageUrl: null },
+        fixtures: [],
+      });
+      const query = { update: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis() };
+      const client = {
+        from: vi.fn(() => query),
+        rpc: vi
+          .fn()
+          .mockResolvedValue({
+            data: [{ left_snapshot: team(1), right_snapshot: team(2) }],
+            error: null,
+          }),
+      };
+      const service = new AiAnalysisService(
+        {} as never,
+        { getClient: () => client } as never,
+        {} as never,
+        {} as never,
+        { compareEntities: vi.fn().mockRejectedValue({ status: 429, code }) } as never,
+        {} as never,
+        {} as never,
+      );
+      await expect(
+        service.process(
+          {
+            type: "compare-entities",
+            entityType: "team",
+            leftId: 1,
+            rightId: 2,
+            comparisonId: "comparison",
+            generationId: "generation",
+            sourceFingerprint: "fingerprint",
+            language: "th",
+            schemaVersion: 1,
+            requestedAt: new Date().toISOString(),
+            correlationId: "correlation",
+          },
+          { deliveryCount, messageId: "message" },
+        ),
+      ).rejects.toThrow(/OPENAI_/);
+      expect(query.update).toHaveBeenCalledWith(expect.objectContaining({ status: expected }));
+      expect(query.eq).toHaveBeenCalledWith("generation_id", "generation");
+      expect(query.eq).toHaveBeenCalledWith("source_fingerprint", "fingerprint");
+    },
+  );
+});

@@ -18,7 +18,7 @@ export function FavoriteButton({
   if (userId === null) {
     return (
       <Button asChild variant="outline">
-        <Link href="/login">เข้าสู่ระบบเพื่อเพิ่มรายการโปรด</Link>
+        <Link href={`/login?next=/${entityType}/${entityId}`}>เข้าสู่ระบบเพื่อเพิ่มรายการโปรด</Link>
       </Button>
     );
   }

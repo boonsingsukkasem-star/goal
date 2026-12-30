@@ -31,6 +31,7 @@ import {
 import type { AuthPrincipal } from "../auth/auth-principal";
 import { AuthGuard } from "../auth/auth.guard";
 import { CurrentUser } from "../auth/current-user.decorator";
+import { assertPositiveId } from "../common/http/assert-positive-id";
 import { ApiAuthenticatedErrors, ApiPublicReadErrors } from "../common/openapi/api-error-responses";
 import { openApiSchemaNames, openApiSchemaRef } from "../common/openapi/contract-schemas";
 import {
@@ -110,6 +111,7 @@ export class CommunityController {
     @Body() input: MatchFollowDto,
     @CurrentUser() principal: AuthPrincipal,
   ): Promise<MatchFollowMutationResponse> {
+    assertPositiveId(fixtureId, "fixtureId");
     return this.community.setFollow(fixtureId, true, input, principal);
   }
 
@@ -124,6 +126,7 @@ export class CommunityController {
     @Param("fixtureId", ParseIntPipe) fixtureId: number,
     @CurrentUser() principal: AuthPrincipal,
   ): Promise<MatchFollowMutationResponse> {
+    assertPositiveId(fixtureId, "fixtureId");
     return this.community.setFollow(fixtureId, false, {}, principal);
   }
 

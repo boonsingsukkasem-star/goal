@@ -19,10 +19,12 @@ function setup(completed = false) {
   const runs = { ...articles, data: completed ? [{}] : [], gte: vi.fn().mockReturnThis() };
   const from = vi.fn((name: string) => (name === "news_articles" ? articles : runs));
   const service = new NewsService(
-    { getClient: () => ({ from }) } as never,
+    {
+      getClient: () => ({ from, rpc: vi.fn().mockResolvedValue({ data: [], error: null }) }),
+    } as never,
     {} as never,
     { getFixtureSummariesByIds: vi.fn().mockResolvedValue([]) } as never,
-    {} as never,
+    { get: vi.fn().mockResolvedValue(null), set: vi.fn().mockResolvedValue(undefined) } as never,
   );
   return { articles, from, service };
 }
@@ -59,6 +61,10 @@ describe("NewsService", () => {
     async (completed, expected) => {
       const { service } = setup(completed);
       await expect(service.listFeed({})).resolves.toMatchObject({ data: [], feedStatus: expected });
+      await expect(service.getTrending()).resolves.toMatchObject({
+        data: [],
+        feedStatus: expected,
+      });
     },
   );
 

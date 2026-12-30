@@ -1,3 +1,4 @@
+import { ApiRequestError } from "@goal-app/api-client";
 import Constants from "expo-constants";
 import * as Notifications from "expo-notifications";
 import { Platform } from "react-native";
@@ -6,8 +7,11 @@ import { goalApi } from "@/lib/api";
 import { secureSessionStorage } from "@/lib/auth/secure-storage";
 
 const deviceStorageKey = "push-device-id";
+const pendingDeviceKey = "push-device-id-pending";
 
-type PushRegistrationResult = "registered" | "denied" | "unsupported";
+export class PushRemovalError extends Error {}
+
+type PushRegistrationResult = "registered" | "denied" | "unsupported" | "signing-out";
 
 interface PushRegistrarDependencies {
   createAndroidChannel: () => Promise<unknown>;
@@ -21,36 +25,97 @@ interface PushRegistrarDependencies {
   }) => Promise<{ device: { id: string } }>;
   removeDevice: (deviceId: string) => Promise<unknown>;
   requestPermission: () => Promise<{ granted: boolean }>;
-  storage: Pick<typeof secureSessionStorage, "getItem" | "setItem">;
+  storage: Pick<typeof secureSessionStorage, "getItem" | "setItem" | "removeItem">;
   timezone: () => string;
 }
 
 export function createPushRegistrar(dependencies: PushRegistrarDependencies) {
-  return async (requestPermission: boolean): Promise<PushRegistrationResult> => {
-    if (dependencies.platform !== "ios" && dependencies.platform !== "android") {
-      return "unsupported";
+  let registration: Promise<PushRegistrationResult> | null = null;
+  let ending: Promise<void> | null = null;
+  let promptRequested = false;
+
+  async function disableDevice(id: string) {
+    try {
+      await dependencies.removeDevice(id);
+    } catch (error) {
+      if (error instanceof ApiRequestError && error.status === 404 && error.code === "NOT_FOUND")
+        return;
+      throw new PushRemovalError("Could not disable push on the server", { cause: error });
     }
+  }
+
+  // Keep both IDs until the server has confirmed removal of the old token.
+  async function finishRotation(next: string) {
+    const previous = await dependencies.storage.getItem(deviceStorageKey);
+    if (previous && previous !== next) await disableDevice(previous);
+    await dependencies.storage.setItem(deviceStorageKey, next);
+    await dependencies.storage.removeItem(pendingDeviceKey);
+  }
+
+  async function registerOnce(): Promise<PushRegistrationResult> {
+    if (dependencies.platform !== "ios" && dependencies.platform !== "android")
+      return "unsupported";
     if (dependencies.platform === "android") await dependencies.createAndroidChannel();
     const current = await dependencies.getPermission();
     const permission =
-      current.granted || !requestPermission ? current : await dependencies.requestPermission();
+      current.granted || !promptRequested ? current : await dependencies.requestPermission();
     if (!permission.granted) return "denied";
-
+    const pendingId = await dependencies.storage.getItem(pendingDeviceKey);
+    if (pendingId) await finishRotation(pendingId);
     const response = await dependencies.registerDevice({
       expoPushToken: await dependencies.getToken(),
       platform: dependencies.platform,
       timezone: dependencies.timezone(),
     });
-    const previousDeviceId = await dependencies.storage.getItem(deviceStorageKey);
-    await dependencies.storage.setItem(deviceStorageKey, response.device.id);
-    if (previousDeviceId && previousDeviceId !== response.device.id) {
-      await dependencies.removeDevice(previousDeviceId).catch(() => undefined);
+    const id = response.device.id;
+    if ((await dependencies.storage.getItem(deviceStorageKey)) !== id) {
+      await dependencies.storage.setItem(pendingDeviceKey, id);
+      await finishRotation(id);
     }
     return "registered";
-  };
+  }
+
+  function register(requestPermission: boolean): Promise<PushRegistrationResult> {
+    if (ending) return Promise.resolve("signing-out");
+    promptRequested ||= requestPermission;
+    registration ??= registerOnce().finally(() => {
+      promptRequested = false;
+      registration = null;
+    });
+    return registration;
+  }
+
+  function endSession(signOut: () => Promise<void>, deleteAccount?: () => Promise<void>) {
+    if (ending) return ending;
+    ending = (async () => {
+      await registration?.catch(() => undefined);
+      if (deleteAccount) {
+        // Deleting the auth user cascades to all devices and revokes API access.
+        await deleteAccount();
+        await Promise.all(
+          [deviceStorageKey, pendingDeviceKey].map((key) =>
+            dependencies.storage.removeItem(key).catch(() => undefined),
+          ),
+        );
+      } else {
+        for (const key of [deviceStorageKey, pendingDeviceKey]) {
+          const id = await dependencies.storage.getItem(key);
+          if (!id) continue;
+          await disableDevice(id);
+          await dependencies.storage.removeItem(key);
+        }
+      }
+      await signOut();
+    })().finally(() => {
+      ending = null;
+    });
+    return ending;
+  }
+
+  return { register, endSession };
 }
 
-const registerPush = createPushRegistrar({
+const registrar = createPushRegistrar({
   createAndroidChannel: () =>
     Notifications.setNotificationChannelAsync("match-updates", {
       importance: Notifications.AndroidImportance.HIGH,
@@ -75,19 +140,11 @@ const registerPush = createPushRegistrar({
 });
 
 export function registerPushAfterFollow(): Promise<PushRegistrationResult> {
-  return registerPush(true);
+  return registrar.register(true);
 }
 
 export function refreshPushRegistrationIfGranted(): Promise<PushRegistrationResult> {
-  return registerPush(false);
+  return registrar.register(false);
 }
 
-export async function unregisterCurrentPushDevice(): Promise<void> {
-  const deviceId = await secureSessionStorage.getItem(deviceStorageKey);
-  if (!deviceId) return;
-  try {
-    await goalApi.removePushDevice(deviceId);
-  } finally {
-    await secureSessionStorage.removeItem(deviceStorageKey);
-  }
-}
+export const endPushSession = registrar.endSession;

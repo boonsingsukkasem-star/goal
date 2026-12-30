@@ -31,6 +31,7 @@ import { NotificationsService } from "../notifications/notifications.service";
 import { sanitizeAiJobError } from "./ai-job-error";
 import { OpenAiFootballService } from "./openai-football.service";
 
+export const AI_MAX_DELIVERIES = 8;
 export const AI_MATCH_PROMPT_VERSION = "match-companion-v1";
 export const AI_COMPARE_PROMPT_VERSION = "entity-compare-v1";
 type DataRow = Record<string, unknown>;
@@ -122,10 +123,10 @@ export class AiAnalysisService {
 
   async process(
     job: QueueJobData[typeof queueNames.aiAnalysis],
-    _metadata: unknown,
+    metadata: AiAnalysisMetadata,
   ): Promise<void> {
     if (job.type === "compare-entities") {
-      await this.processComparison(job);
+      await this.processComparison(job, metadata);
       return;
     }
     const client = this.supabase.getClient();
@@ -179,7 +180,11 @@ export class AiAnalysisService {
       const failure = sanitizeAiJobError(error);
       await client
         .from("ai_match_analyses")
-        .update({ error_code: failure.message, status: "failed" })
+        .update({
+          error_code: failure.message,
+          status:
+            failure.retryable && metadata.deliveryCount < AI_MAX_DELIVERIES ? "queued" : "failed",
+        })
         .eq("id", job.analysisId)
         .eq("generation_id", job.generationId)
         .eq("source_updated_at", job.sourceUpdatedAt);
@@ -256,6 +261,7 @@ export class AiAnalysisService {
 
   private async processComparison(
     job: Extract<QueueJobData[typeof queueNames.aiAnalysis], { type: "compare-entities" }>,
+    metadata: AiAnalysisMetadata,
   ): Promise<void> {
     const client = this.supabase.getClient();
     const { data: claimedRows, error: claimError } = await client.rpc("claim_ai_comparison", {
@@ -300,7 +306,11 @@ export class AiAnalysisService {
       const failure = sanitizeAiJobError(error);
       await client
         .from("ai_comparisons")
-        .update({ error_code: failure.message, status: "failed" })
+        .update({
+          error_code: failure.message,
+          status:
+            failure.retryable && metadata.deliveryCount < AI_MAX_DELIVERIES ? "queued" : "failed",
+        })
         .eq("id", job.comparisonId)
         .eq("generation_id", job.generationId)
         .eq("source_fingerprint", job.sourceFingerprint);

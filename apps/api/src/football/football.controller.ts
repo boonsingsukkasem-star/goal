@@ -11,6 +11,7 @@ import type {
 } from "@goal-app/contracts";
 import { ApiExtraModels, ApiOkResponse, ApiOperation, ApiTags } from "@nestjs/swagger";
 
+import { assertPositiveId } from "../common/http/assert-positive-id";
 import { ApiPublicReadErrors } from "../common/openapi/api-error-responses";
 import { openApiSchemaNames, openApiSchemaRef } from "../common/openapi/contract-schemas";
 import {
@@ -99,6 +100,8 @@ export class FootballController {
     @Param("leagueId", ParseIntPipe) leagueId: number,
     @Query("seasonId", ParseIntPipe) seasonId: number,
   ): Promise<FootballStandings> {
+    assertPositiveId(leagueId, "leagueId");
+    assertPositiveId(seasonId, "seasonId");
     await this.sync.refreshStandingsIfDue(leagueId, seasonId);
     return this.football.getStandings(leagueId, seasonId);
   }

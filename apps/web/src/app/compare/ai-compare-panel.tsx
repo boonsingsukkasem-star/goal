@@ -12,6 +12,7 @@ import {
   type FootballPlayerProfile,
   type FootballTeamProfile,
 } from "@goal-app/api-client";
+import { footballComparisonOptionSchema } from "@goal-app/contracts";
 import {
   Activity,
   ArrowSeparate as ArrowRightLeft,
@@ -31,6 +32,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { configureGoalBrowserApi } from "@/lib/api-browser";
+import { isFixtureFinished } from "@/lib/fixture-status";
 import { footballCatalogName as itemName } from "@/lib/football-catalog";
 
 type EntityType = "player" | "team";
@@ -40,6 +42,36 @@ type ComparableItem = Extract<
 >;
 type EntityProfile = FootballPlayerProfile | FootballTeamProfile;
 const emptyCatalogItems: FootballComparisonOptionsResponseDataItem[] = [];
+
+const pendingComparisonKey = "goal.pending-comparison";
+
+export function pendingComparison(raw: string | null, now: number) {
+  if (!raw) return null;
+  try {
+    const saved = JSON.parse(raw);
+    if (
+      typeof saved.savedAt !== "number" ||
+      now < saved.savedAt ||
+      now - saved.savedAt > 30 * 60_000
+    )
+      return null;
+    const left = saved.left ? footballComparisonOptionSchema.parse(saved.left) : null;
+    const right = saved.right ? footballComparisonOptionSchema.parse(saved.right) : null;
+    if (!left && !right) return null;
+    if (left && right && (left.entityType !== right.entityType || left.id === right.id))
+      return null;
+    return { left, right };
+  } catch {
+    return null;
+  }
+}
+
+export function recentTeamFixtures(fixtures: FootballTeamProfile["fixtures"]) {
+  return fixtures
+    .filter(isFixtureFinished)
+    .sort((a, b) => Date.parse(b.startsAt) - Date.parse(a.startsAt))
+    .slice(0, 5);
+}
 
 function itemMeta(item: ComparableItem) {
   if (item.entityType === "player") {
@@ -143,6 +175,43 @@ export function AiComparePanel({
       else setRightProfile(null);
     }
   }, []);
+
+  const rememberSelection = () => {
+    try {
+      sessionStorage.setItem(
+        pendingComparisonKey,
+        JSON.stringify({ left, right, savedAt: Date.now() }),
+      );
+    } catch {
+      // Authentication still works if storage is unavailable.
+    }
+  };
+
+  useEffect(() => {
+    if (!signedIn) return;
+    let canceled = false;
+    void Promise.resolve().then(() => {
+      if (canceled) return;
+      try {
+        const selection = pendingComparison(
+          sessionStorage.getItem(pendingComparisonKey),
+          Date.now(),
+        );
+        sessionStorage.removeItem(pendingComparisonKey);
+        if (!selection || left || right) return;
+        setEntityType(selection.left?.entityType ?? selection.right!.entityType);
+        setLeft(selection.left);
+        setRight(selection.right);
+        if (selection.left) void loadProfile("left", selection.left);
+        if (selection.right) void loadProfile("right", selection.right);
+      } catch {
+        // The user can select profiles manually if storage is unavailable.
+      }
+    });
+    return () => {
+      canceled = true;
+    };
+  }, [signedIn, left, right, loadProfile]);
 
   const selectEntity = (side: "left" | "right", item: ComparableItem | null) => {
     setComparison(null);
@@ -300,7 +369,9 @@ export function AiComparePanel({
         <div className="flex flex-col items-stretch justify-center gap-3 sm:flex-row sm:items-center">
           {!signedIn ? (
             <Button asChild className="rounded-none" size="lg">
-              <Link href="/login">เข้าสู่ระบบเพื่อใช้ AI Compare</Link>
+              <Link href="/login?next=/compare" onClick={rememberSelection}>
+                เข้าสู่ระบบเพื่อใช้ AI Compare
+              </Link>
             </Button>
           ) : (
             <Button
@@ -437,7 +508,8 @@ function EntitySearch({
   label: "A" | "B";
   onSelect: (item: ComparableItem | null) => void;
 }) {
-  const [query, setQuery] = useState(item ? itemName(item) : "");
+  const [input, setQuery] = useState("");
+  const query = item ? itemName(item) : input;
   const [items, setItems] = useState(initialItems);
   const [hasMore, setHasMore] = useState(initialHasMore);
   const [page, setPage] = useState(1);
@@ -730,6 +802,7 @@ function RecentContext({
   profile: EntityProfile | null;
   side: "A" | "B";
 }) {
+  const recent = profile && !isPlayerProfile(profile) ? recentTeamFixtures(profile.fixtures) : [];
   return (
     <Card className="bg-surface-elevated">
       <CardHeader className="flex flex-row items-center justify-between gap-3">
@@ -776,9 +849,9 @@ function RecentContext({
               ยังไม่มีการแข่งขันล่าสุด
             </p>
           )
-        ) : profile.fixtures.length > 0 ? (
+        ) : recent.length > 0 ? (
           <div className="divide-y divide-border font-label text-xs">
-            {profile.fixtures.slice(0, 5).map((fixture) => (
+            {recent.map((fixture) => (
               <Link
                 className="grid grid-cols-[4.5rem_1fr_auto] gap-3 py-3 hover:text-primary"
                 href={`/match/${fixture.id}`}

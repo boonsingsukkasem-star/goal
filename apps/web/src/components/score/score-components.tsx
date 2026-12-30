@@ -154,7 +154,14 @@ export function LeagueFixtures({
   );
 }
 
-export function FeaturedNews({ article }: { article?: NewsArticlePageDataItem }) {
+export function FeaturedNews({
+  article,
+  feedStatus,
+}: {
+  article?: NewsArticlePageDataItem;
+  feedStatus?: "current" | "stale" | "unavailable";
+}) {
+  const delayed = feedStatus === "stale" || feedStatus === "unavailable";
   return (
     <Link href={article ? `/news?articleId=${encodeURIComponent(article.id)}` : "/news"}>
       <Card className="group relative min-h-[25rem] overflow-hidden">
@@ -165,7 +172,9 @@ export function FeaturedNews({ article }: { article?: NewsArticlePageDataItem })
         />
         <div className="absolute inset-0 bg-gradient-to-t from-background via-background/80 to-transparent" />
         <div className="relative flex min-h-[25rem] flex-col justify-end p-5 sm:p-6">
-          <Badge className="self-start">{article?.isBreaking ? "Breaking" : "ข่าวฟุตบอล"}</Badge>
+          <Badge className="self-start">
+            {delayed ? "ข่าวใหม่อัปเดตล่าช้า" : article?.isBreaking ? "Breaking" : "ข่าวฟุตบอล"}
+          </Badge>
           {article?.discoveredAt && (
             <time className="mt-2 text-xs text-muted-foreground" dateTime={article.discoveredAt}>
               {new Date(article.discoveredAt).toLocaleString("th-TH", {
@@ -176,14 +185,17 @@ export function FeaturedNews({ article }: { article?: NewsArticlePageDataItem })
             </time>
           )}
           <h2 className="mt-4 max-w-3xl font-headline text-[2rem] leading-9 tracking-[0.04em] uppercase md:text-[2.5rem] md:leading-11">
-            {article?.headline ?? "ทุกแมตช์มีเรื่องราวที่มากกว่าสกอร์"}
+            {article?.headline ??
+              (delayed ? "ข่าวเด่นยังไม่พร้อมใช้งาน" : "ทุกแมตช์มีเรื่องราวที่มากกว่าสกอร์")}
           </h2>
           <div className="mt-5 flex max-w-2xl gap-3 border border-white/10 bg-white/[0.045] p-4 backdrop-blur-xl">
             <Sparkles className="mt-0.5 size-5 shrink-0 text-primary" />
             <p className="text-sm leading-6 text-foreground-warm sm:text-base">
-              <strong className="text-foreground">AI Summary: </strong>
+              {article && <strong className="text-foreground">AI Summary: </strong>}
               {article?.summary ??
-                "ติดตามแท็กติก โมเมนตัม และจุดเปลี่ยนของเกมจากข้อมูลการแข่งขันที่ตรวจสอบแล้ว"}
+                (delayed
+                  ? "เปิดหน้าข่าวเพื่อดูบทความที่บันทึกไว้และเวลาที่เผยแพร่"
+                  : "ติดตามแท็กติก โมเมนตัม และจุดเปลี่ยนของเกมจากข้อมูลการแข่งขันที่ตรวจสอบแล้ว")}
             </p>
           </div>
         </div>
