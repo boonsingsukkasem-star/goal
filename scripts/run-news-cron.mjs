@@ -8,20 +8,35 @@ if (!secret || secret.length < 16) {
   try {
     const response = await fetch(`${baseUrl}/v1/internal/cron/news`, {
       headers: { authorization: `Bearer ${secret}` },
+      redirect: "error",
       signal: AbortSignal.timeout(60_000),
     });
-    const body = await response.text();
+    const result = await response.json().catch(() => null);
     if (!response.ok) {
-      console.error(`News Cron returned HTTP ${response.status}: ${body.slice(0, 500)}`);
+      const requestId = result?.error?.requestId;
+      const trace =
+        typeof requestId === "string" && /^[a-f\d-]{36}$/i.test(requestId)
+          ? ` (request ${requestId})`
+          : "";
+      console.error(`News Cron returned HTTP ${response.status}${trace}`);
+      process.exitCode = 1;
+    } else if (!Number.isSafeInteger(result?.enqueued) || result.enqueued < 0) {
+      console.error(
+        "Unexpected response from News Cron. Check NEWS_CRON_URL and deployment access.",
+      );
       process.exitCode = 1;
     } else {
-      console.log(`News Cron completed: ${body}`);
+      console.log(
+        result.skipped
+          ? "News scheduler skipped this run."
+          : `News jobs enqueued: ${result.enqueued}`,
+      );
+      console.log("Run pnpm news:status to check worker outcomes and published stories.");
     }
-  } catch (error) {
+  } catch {
     console.error(
-      `Could not call News Cron at ${baseUrl}. Start the API with pnpm dev:api first.`,
+      "Could not reach News Cron. Check NEWS_CRON_URL or start the local API with pnpm dev:api.",
     );
-    if (error instanceof Error) console.error(error.message);
     process.exitCode = 1;
   }
 }

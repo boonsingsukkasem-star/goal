@@ -1,4 +1,4 @@
-import type { FootballFixturePageDataItem, NewsArticlePageDataItem } from "@goal-app/api-client";
+import type { FootballFixturePageDataItem, NewsArticlePage } from "@goal-app/api-client";
 import { defaultTimeZone, getFixtureRange } from "@goal-app/config";
 import { Link, useFocusEffect } from "expo-router";
 import { StatusBar } from "expo-status-bar";
@@ -21,15 +21,19 @@ function fixtureTeams(fixture: FootballFixturePageDataItem) {
 
 export default function HomeScreen() {
   const [fixtures, setFixtures] = useState<FootballFixturePageDataItem[]>([]);
-  const [news, setNews] = useState<NewsArticlePageDataItem[]>([]);
+  const [newsFeed, setNewsFeed] = useState<{
+    page: NewsArticlePage;
+    tab: "latest" | "trending";
+  } | null>(null);
   const [loading, setLoading] = useState(true);
   const [warning, setWarning] = useState<string | null>(null);
   const [fixtureError, setFixtureError] = useState(false);
-  const [newsNotice, setNewsNotice] = useState<string | null>(null);
   const [newsError, setNewsError] = useState(false);
   const [newsLoading, setNewsLoading] = useState(true);
   const [retryKey, setRetryKey] = useState(0);
   const retry = () => setRetryKey((key) => key + 1);
+  const [newsRetry, setNewsRetry] = useState(0);
+  const retryNews = () => setNewsRetry((key) => key + 1);
 
   useFocusEffect(
     useCallback(() => {
@@ -73,16 +77,6 @@ export default function HomeScreen() {
         }
       }
       void loadFixtures();
-      void goalApi
-        .listTrendingFootballNews({ language: "th", limit: 3 })
-        .then((result) => {
-          if (!active) return;
-          setNews(result.data);
-          setNewsNotice(newsWarning(result.feedStatus, result.data.length > 0, true));
-          setNewsError(false);
-        })
-        .catch(() => active && setNewsError(true))
-        .finally(() => active && setNewsLoading(false));
       return () => {
         active = false;
         clearTimeout(timer);
@@ -90,6 +84,50 @@ export default function HomeScreen() {
     }, [retryKey]),
   );
 
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      async function loadNews() {
+        const params = { language: "th", limit: 3 } as const;
+        const trending = await goalApi.listTrendingFootballNews(params).catch(() => null);
+        if (!active) return;
+        const unavailable =
+          !trending ||
+          (!trending.data.length &&
+            (trending.feedStatus === "unavailable" || trending.feedStatus === "stale"));
+        const latest = unavailable ? await goalApi.listFootballNews(params) : null;
+        if (!active) return;
+        if (latest?.data.length) {
+          setNewsFeed({ page: latest, tab: "latest" });
+        } else if (trending) {
+          setNewsFeed({ page: trending, tab: "trending" });
+        } else {
+          setNewsError(true);
+          return;
+        }
+        setNewsError(false);
+      }
+      void loadNews()
+        .catch(() => active && setNewsError(true))
+        .finally(() => active && setNewsLoading(false));
+      return () => {
+        active = false;
+      };
+    }, [newsRetry]),
+  );
+
+  const news = newsFeed?.page.data ?? [];
+  const newsTab = newsFeed?.tab ?? "trending";
+  const status = newsFeed?.page.feedStatus;
+  const newsNotice =
+    newsTab === "latest"
+      ? status === "current"
+        ? "ข่าวมาแรงไม่พร้อมให้บริการชั่วคราว กำลังแสดงข่าวล่าสุด"
+        : "ข่าวมาแรงไม่พร้อมให้บริการชั่วคราว กำลังแสดงข่าวที่บันทึกไว้"
+      : newsWarning(status, news.length > 0, "trending");
+  const saved =
+    news.length > 0 &&
+    (newsError || (newsTab === "latest" ? status !== "current" : Boolean(newsNotice)));
   const live = fixtures.some((fixture) => fixture.isLive);
   return (
     <SafeAreaView className="flex-1 bg-background">
@@ -139,7 +177,13 @@ export default function HomeScreen() {
             <Text className="text-center font-headline-thai text-2xl text-foreground">
               โหลดข้อมูลฟุตบอลไม่ได้
             </Text>
-            <Pressable className="mx-auto mt-4 bg-primary px-6 py-3" onPress={retry}>
+            <Pressable
+              className="mx-auto mt-4 bg-primary px-6 py-3"
+              onPress={() => {
+                retry();
+                retryNews();
+              }}
+            >
               <Text className="font-label text-black">ลองใหม่</Text>
             </Pressable>
             <LatestResultsButton />
@@ -208,19 +252,24 @@ export default function HomeScreen() {
             </View>
 
             <View className="mt-10 flex-row items-center justify-between border-b border-border pb-3">
-              <Text className="font-headline text-3xl text-foreground">TRENDING NEWS</Text>
-              <Link className="font-label text-xs text-primary" href="/news?tab=trending">
+              <Text className="font-headline text-3xl text-foreground">
+                {saved ? "SAVED NEWS" : newsTab === "latest" ? "LATEST NEWS" : "TRENDING NEWS"}
+              </Text>
+              <Link
+                className="font-label text-xs text-primary"
+                href={{ pathname: "/news", params: { tab: newsTab, language: "th" } }}
+              >
                 VIEW ALL
               </Link>
             </View>
             <View className="mt-4 gap-3">
               {newsError && (
-                <Pressable onPress={retry}>
+                <Pressable accessibilityRole="button" onPress={retryNews}>
                   <Text className="font-body-thai text-primary">โหลดข่าวไม่ได้ · ลองใหม่</Text>
                 </Pressable>
               )}
               {newsNotice && !newsError && (
-                <Pressable accessibilityRole="button" onPress={retry}>
+                <Pressable accessibilityRole="button" onPress={retryNews}>
                   <Text className="font-body-thai text-primary">{newsNotice} · ลองใหม่</Text>
                 </Pressable>
               )}
@@ -241,6 +290,7 @@ export default function HomeScreen() {
                       {article.category.toUpperCase()} ·{" "}
                       {new Date(article.discoveredAt).toLocaleDateString("th-TH", {
                         timeZone: defaultTimeZone,
+                        dateStyle: "medium",
                       })}
                     </Text>
                     <Text className="mt-2 font-headline-thai text-2xl leading-8 text-foreground">

@@ -20,16 +20,31 @@ export type HomeScoreData = {
   liveFixtures: FootballFixturePageDataItem[];
   liveError: boolean;
   news: NewsArticlePageDataItem[];
+  newsMode: "trending" | "latest";
   newsStatus?: "current" | "stale" | "unavailable";
   todayKey: string;
 };
+
+async function loadHomeNews(api: ReturnType<typeof goalApi>) {
+  const query = { language: "th", limit: 4 } as const;
+  const trending = await api.listTrendingFootballNews(query).catch(() => null);
+  if (
+    trending &&
+    (trending.data.length ||
+      (trending.feedStatus !== "unavailable" && trending.feedStatus !== "stale"))
+  ) {
+    return { ...trending, mode: "trending" as const };
+  }
+  const latest = await api.listFootballNews(query);
+  return { ...latest, mode: "latest" as const };
+}
 
 export async function getHomeScoreData(): Promise<HomeScoreData> {
   const todayKey = getDateKey();
   const api = goalApi();
   const [fixturesResult, newsResult, liveResult] = await Promise.allSettled([
     api.listFootballFixtures(homeFixtureQuery(todayKey, "all")),
-    api.listTrendingFootballNews({ language: "th", limit: 4 }),
+    loadHomeNews(api),
     api.listFootballFixtures(liveHomeQuery()),
   ]);
   const fixtures = fixturesResult.status === "fulfilled" ? fixturesResult.value.data : [];
@@ -65,6 +80,7 @@ export async function getHomeScoreData(): Promise<HomeScoreData> {
     liveError: liveResult.status === "rejected",
     fixturesError: fixturesResult.status === "rejected",
     news: newsResult.status === "fulfilled" ? newsResult.value.data : [],
+    newsMode: newsResult.status === "fulfilled" ? newsResult.value.mode : "latest",
     newsStatus: newsResult.status === "fulfilled" ? newsResult.value.feedStatus : "unavailable",
     todayKey,
   };

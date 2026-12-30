@@ -9,6 +9,10 @@ import {
 } from "iconoir-react";
 import Link from "next/link";
 
+import { newsHref, storyHref } from "@/components/news/news-links";
+import { ReloadNews } from "@/components/news/reload-news";
+import { SectionHeading } from "@/components/shared/section-heading";
+import { StatePanel } from "@/components/shared/state-panel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -154,53 +158,100 @@ export function LeagueFixtures({
   );
 }
 
+function StoryDate({ date }: { date: string }) {
+  return (
+    <time className="mt-2 block text-xs text-muted-foreground" dateTime={date}>
+      {new Date(date).toLocaleString("th-TH", {
+        dateStyle: "medium",
+        timeStyle: "short",
+        timeZone: "Asia/Bangkok",
+      })}
+    </time>
+  );
+}
+
 export function FeaturedNews({
-  article,
+  articles,
+  mode = "trending",
   feedStatus,
 }: {
-  article?: NewsArticlePageDataItem;
+  articles: NewsArticlePageDataItem[];
+  mode?: "trending" | "latest";
   feedStatus?: "current" | "stale" | "unavailable";
 }) {
+  const [article, ...others] = articles;
+  const fallback = mode === "latest";
   const delayed = feedStatus === "stale" || feedStatus === "unavailable";
   return (
-    <Link href={article ? `/news?articleId=${encodeURIComponent(article.id)}` : "/news"}>
-      <Card className="group relative min-h-[25rem] overflow-hidden">
-        <div
-          aria-hidden="true"
-          className="absolute inset-0 bg-cover bg-center transition-transform duration-700 group-hover:scale-105"
-          style={{ backgroundImage: `url('${FEATURED_IMAGE_URL}')` }}
+    <section className="space-y-4">
+      <SectionHeading
+        action={
+          <Link
+            className="text-sm font-semibold text-primary hover:underline"
+            href={newsHref("th", mode)}
+          >
+            ดูข่าวทั้งหมด
+          </Link>
+        }
+      >
+        {article && (delayed || (fallback && feedStatus !== "current"))
+          ? "ข่าวที่บันทึกไว้"
+          : article && fallback
+            ? "ข่าวล่าสุด"
+            : "ข่าวฟุตบอล"}
+      </SectionHeading>
+      {!article ? (
+        <StatePanel
+          title={delayed || fallback ? "ข่าวเด่นยังไม่พร้อมใช้งาน" : "ยังไม่มีข่าวเด่น"}
+          action={delayed || fallback ? <ReloadNews label="ลองโหลดข่าวอีกครั้ง" /> : null}
         />
-        <div className="absolute inset-0 bg-gradient-to-t from-background via-background/80 to-transparent" />
-        <div className="relative flex min-h-[25rem] flex-col justify-end p-5 sm:p-6">
-          <Badge className="self-start">
-            {delayed ? "ข่าวใหม่อัปเดตล่าช้า" : article?.isBreaking ? "Breaking" : "ข่าวฟุตบอล"}
-          </Badge>
-          {article?.discoveredAt && (
-            <time className="mt-2 text-xs text-muted-foreground" dateTime={article.discoveredAt}>
-              {new Date(article.discoveredAt).toLocaleString("th-TH", {
-                dateStyle: "medium",
-                timeStyle: "short",
-                timeZone: "Asia/Bangkok",
-              })}
-            </time>
-          )}
-          <h2 className="mt-4 max-w-3xl font-headline text-[2rem] leading-9 tracking-[0.04em] uppercase md:text-[2.5rem] md:leading-11">
-            {article?.headline ??
-              (delayed ? "ข่าวเด่นยังไม่พร้อมใช้งาน" : "ทุกแมตช์มีเรื่องราวที่มากกว่าสกอร์")}
-          </h2>
-          <div className="mt-5 flex max-w-2xl gap-3 border border-white/10 bg-white/[0.045] p-4 backdrop-blur-xl">
-            <Sparkles className="mt-0.5 size-5 shrink-0 text-primary" />
-            <p className="text-sm leading-6 text-foreground-warm sm:text-base">
-              {article && <strong className="text-foreground">AI Summary: </strong>}
-              {article?.summary ??
-                (delayed
-                  ? "เปิดหน้าข่าวเพื่อดูบทความที่บันทึกไว้และเวลาที่เผยแพร่"
-                  : "ติดตามแท็กติก โมเมนตัม และจุดเปลี่ยนของเกมจากข้อมูลการแข่งขันที่ตรวจสอบแล้ว")}
-            </p>
-          </div>
-        </div>
-      </Card>
-    </Link>
+      ) : (
+        <>
+          <Link className="block" href={storyHref(article, mode)}>
+            <Card className="group relative min-h-[25rem] overflow-hidden">
+              <div
+                aria-hidden="true"
+                className="absolute inset-0 bg-cover bg-center transition-transform duration-700 group-hover:scale-105"
+                style={{ backgroundImage: `url('${FEATURED_IMAGE_URL}')` }}
+              />
+              <div className="absolute inset-0 bg-gradient-to-t from-background via-background/80 to-transparent" />
+              <div className="relative flex min-h-[25rem] flex-col justify-end p-5 sm:p-6">
+                <Badge className="self-start">
+                  {fallback
+                    ? "ข่าวมาแรงไม่พร้อมใช้งาน"
+                    : delayed
+                      ? "ข่าวใหม่อัปเดตล่าช้า"
+                      : article.isBreaking
+                        ? "Breaking"
+                        : "ข่าวฟุตบอล"}
+                </Badge>
+                <StoryDate date={article.discoveredAt} />
+                <h3 className="mt-4 max-w-3xl font-headline text-[2rem] leading-9 tracking-[0.04em] uppercase md:text-[2.5rem] md:leading-11">
+                  {article.headline}
+                </h3>
+                <div className="mt-5 flex max-w-2xl gap-3 border border-white/10 bg-white/[0.045] p-4 backdrop-blur-xl">
+                  <Sparkles className="mt-0.5 size-5 shrink-0 text-primary" />
+                  <p className="text-sm leading-6 text-foreground-warm sm:text-base">
+                    <strong className="text-foreground">สรุปโดย AI </strong>
+                    {article.summary}
+                  </p>
+                </div>
+              </div>
+            </Card>
+          </Link>
+          {others.map((item) => (
+            <Link
+              className="block border-b border-border pb-3 font-medium hover:text-primary"
+              key={item.id}
+              href={storyHref(item, mode)}
+            >
+              {item.headline}
+              <StoryDate date={item.discoveredAt} />
+            </Link>
+          ))}
+        </>
+      )}
+    </section>
   );
 }
 

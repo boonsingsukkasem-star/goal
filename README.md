@@ -136,6 +136,12 @@ Check the `NewsCron` event `run_completed` for enqueue counts and the `NewsInges
 `job_completed`, `job_skipped` or `job_failed` for the worker outcome. An accepted job can
 still fail, for example with `OPENAI_QUOTA_EXHAUSTED`.
 
+Run `pnpm news:status` to check the linked Supabase Cloud project without starting the API
+or scheduling another job. It shows worker outcomes for the last 36 hours, the most recent
+failure in that window, and the latest published Thai and English story timestamps in Bangkok
+time. One worker can publish both languages. Counts cover all runs in that window, including
+manual retries. Zero runs means no recent worker activity was recorded.
+
 Terminal 2 — Web:
 
 ```bash

@@ -57,7 +57,7 @@ describe("HomeScoreboard", () => {
     );
     expect(html).toContain("API-Football ปฏิเสธการเข้าถึง");
     expect(html).not.toContain("ยังไม่มีการแข่งขันสด");
-    expect(html).toContain("/news?articleId=article-01");
+    expect(html).toContain("/news?mode=trending&amp;articleId=article-01");
   });
 
   it("uses the provider status on calendar rows and hides placeholder scores", () => {
