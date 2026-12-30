@@ -197,7 +197,7 @@ After an environment change, build a new deployment and check that `/account-del
 
 ### Mobile production
 
-The app is linked to [@thongthatty/goal](https://expo.dev/accounts/thongthatty/projects/goal).
+The app is linked to [@boonsingsukkasem-star/goal](https://expo.dev/accounts/boonsingsukkasem-star/projects/goal).
 The `prod` profile uses EAS environment `production` and update channel `prod`. Keep the API URL,
 site URL, Supabase URL and Supabase publishable key in the project's public Expo variables.
 The app reads the project ID from its native config.

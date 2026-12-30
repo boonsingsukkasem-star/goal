@@ -45,7 +45,7 @@ deployment verification ยังต้องผ่านตามปกติ
 1. นำชื่อนิติบุคคล/ที่อยู่จริงมาใส่ใน Web environment, ให้ที่ปรึกษากฎหมายไทยตรวจ privacy policy
    และบันทึกวันที่มีผล/วันที่ตรวจจริง ห้ามใส่ข้อมูลสมมติ
 2. เพิ่ม production app icon, Android adaptive foreground icon, splash assets และตรวจ safe area ทุกขนาดจอ
-3. ตรวจสอบว่า `eas project:info` แสดง `@thongthatty/goal` และ Project ID ตรงกับ `apps/mobile/app.json`
+3. ตรวจสอบว่า `eas project:info` แสดง `@boonsingsukkasem-star/goal` และ Project ID ตรงกับ `apps/mobile/app.json`
 4. สร้าง Apple Developer/App Store Connect และ Google Play Console records ให้ตรงกับ `th.co.goal.app`
 5. ตั้ง APNs, FCM v1, App Store Connect API key และ Google Play service account credentials
 6. สร้าง production credentials จริงของ Supabase, Google, Facebook, Apple, Sportmonks, OpenAI, Expo และ SMTP
@@ -224,7 +224,7 @@ pnpm exec eas whoami
 pnpm exec eas project:info
 ```
 
-โปรเจกต์ผูกกับ [@thongthatty/goal](https://expo.dev/accounts/thongthatty/projects/goal) แล้ว
+โปรเจกต์ผูกกับ [@boonsingsukkasem-star/goal](https://expo.dev/accounts/boonsingsukkasem-star/projects/goal) แล้ว
 โปรไฟล์ `prod` ใช้ EAS environment `production` และช่องอัปเดต `prod` ให้ตรวจค่าต่อไปนี้ใน `app.json`
 
 - `expo.extra.eas.projectId`

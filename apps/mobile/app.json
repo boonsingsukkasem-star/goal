@@ -47,12 +47,12 @@
     "extra": {
       "router": {},
       "eas": {
-        "projectId": "c365015f-2298-44c6-b952-a7c193a58c61"
+        "projectId": "b43c91ba-112c-4288-a36f-b39225a4d102"
       }
     },
-    "owner": "thongthatty",
+    "owner": "boonsingsukkasem-star",
     "updates": {
-      "url": "https://u.expo.dev/c365015f-2298-44c6-b952-a7c193a58c61"
+      "url": "https://u.expo.dev/b43c91ba-112c-4288-a36f-b39225a4d102"
     }
   }
 }
