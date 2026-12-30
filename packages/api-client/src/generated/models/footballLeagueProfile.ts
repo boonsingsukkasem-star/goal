@@ -8,10 +8,13 @@
 import type { FootballLeagueProfileFixturesItem } from "./footballLeagueProfileFixturesItem";
 import type { FootballLeagueProfileLeague } from "./footballLeagueProfileLeague";
 import type { FootballLeagueProfileSeason } from "./footballLeagueProfileSeason";
+import type { FootballLeagueProfileSeasonsItem } from "./footballLeagueProfileSeasonsItem";
 import type { FootballLeagueProfileStandingsItem } from "./footballLeagueProfileStandingsItem";
 import type { FootballLeagueProfileStandingsStatus } from "./footballLeagueProfileStandingsStatus";
 
 export interface FootballLeagueProfile {
+  /** @maxItems 50 */
+  seasons?: FootballLeagueProfileSeasonsItem[];
   standingsStatus?: FootballLeagueProfileStandingsStatus;
   /** @maxItems 20 */
   fixtures: FootballLeagueProfileFixturesItem[];

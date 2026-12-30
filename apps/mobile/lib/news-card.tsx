@@ -1,8 +1,16 @@
 import { defaultTimeZone } from "@goal-app/config";
-import type { NewsArticle } from "@goal-app/contracts";
+import type { NewsArticle, PersonalizedNewsResponse } from "@goal-app/contracts";
 import { Alert, Linking, Pressable, Text, View } from "react-native";
 
 import { goalApi } from "@/lib/api";
+
+type Reason = PersonalizedNewsResponse["data"][number]["reasons"][number];
+const reasonLabels = {
+  favorite_team: { th: "ทีมโปรด", en: "Favorite team" },
+  favorite_player: { th: "นักเตะโปรด", en: "Favorite player" },
+  favorite_league: { th: "ลีกโปรด", en: "Favorite league" },
+  trending: { th: "ข่าวมาแรง", en: "Trending" },
+} satisfies Record<Reason, Record<"th" | "en", string>>;
 
 export function MobileNewsCard({
   article,
@@ -10,16 +18,22 @@ export function MobileNewsCard({
   signedIn = false,
 }: {
   article: NewsArticle;
-  reasons?: string[];
+  reasons?: Reason[];
   signedIn?: boolean;
 }) {
+  const en = article.language === "en";
   const openSource = async (url: string) => {
     try {
-      if (new URL(url).protocol !== "https:") throw new Error("Invalid news link");
+      const parsed = new URL(url);
+      if (parsed.protocol !== "https:" || parsed.username || parsed.password)
+        throw new Error("Invalid news link");
       await Linking.openURL(url);
       if (signedIn) void goalApi.recordNewsEngagement(article.id).catch(() => undefined);
     } catch {
-      Alert.alert("เปิดแหล่งข่าวไม่ได้", "กรุณาลองเปิดแหล่งข่าวอื่น");
+      Alert.alert(
+        en ? "Cannot open source" : "เปิดแหล่งข่าวไม่ได้",
+        en ? "Try another source." : "กรุณาลองเปิดแหล่งข่าวอื่น",
+      );
     }
   };
   return (
@@ -29,7 +43,8 @@ export function MobileNewsCard({
           {article.category.toUpperCase()}
         </Text>
         <Text className="font-label text-xs text-muted">
-          {new Date(article.discoveredAt).toLocaleDateString("th-TH", {
+          {new Date(article.discoveredAt).toLocaleDateString(en ? "en-GB" : "th-TH", {
+            dateStyle: "medium",
             timeZone: defaultTimeZone,
           })}
         </Text>
@@ -41,30 +56,46 @@ export function MobileNewsCard({
         <Text className="font-body-thai leading-7 text-[#D9CFAC]">✦ {article.summary}</Text>
       </View>
       {reasons.length > 0 && (
-        <Text className="mt-3 font-label text-xs text-accent">{reasons.join(" · ")}</Text>
+        <Text className="mt-3 font-body-thai text-xs text-accent">
+          {reasons.map((reason) => reasonLabels[reason][article.language]).join(" · ")}
+        </Text>
       )}
       <View className="mt-4 gap-1">
-        {article.summaryBullets.map((bullet) => (
-          <Text className="font-body-thai text-sm leading-6 text-muted" key={bullet}>
+        {article.summaryBullets.map((bullet, index) => (
+          <Text className="font-body-thai text-sm leading-6 text-muted" key={index}>
             • {bullet}
           </Text>
         ))}
       </View>
-      <Text className="mt-5 font-label text-xs tracking-[1px] text-muted">แหล่งข่าว</Text>
-      <View className="mt-2 flex-row flex-wrap gap-2">
+      <Pressable
+        className="mt-4 self-start py-2"
+        accessibilityRole="link"
+        onPress={() => void openSource(article.primaryUrl)}
+      >
+        <Text className="font-body-thai text-primary">
+          {en ? "Read original story ↗" : "อ่านต้นฉบับ ↗"}
+        </Text>
+      </Pressable>
+      <Text className="mt-5 font-label text-xs tracking-[1px] text-muted">
+        {en ? "Sources" : "แหล่งข่าว"}
+      </Text>
+      <View className="mt-2 gap-2">
         {article.sources.map((source) => (
           <Pressable
             accessibilityRole="link"
-            className="rounded-full border border-border px-3 py-2"
+            className="rounded-xl border border-border px-3 py-3"
             key={source.url}
             onPress={() => void openSource(source.url)}
           >
-            <Text className="font-label text-xs text-primary">{source.domain} ↗</Text>
+            <Text className="font-body-thai text-sm text-foreground">{source.title}</Text>
+            <Text className="mt-1 font-label text-xs text-primary">{source.domain} ↗</Text>
           </Pressable>
         ))}
       </View>
       <Text className="mt-3 font-body-thai text-xs leading-5 text-muted">
-        สรุปโดย AI โปรดตรวจสอบข่าวต้นฉบับก่อนตัดสินใจ
+        {en
+          ? "AI summary. Check the original reporting for details."
+          : "สรุปโดย AI โปรดตรวจสอบข่าวต้นฉบับก่อนตัดสินใจ"}
       </Text>
     </View>
   );

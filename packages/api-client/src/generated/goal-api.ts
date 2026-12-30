@@ -27,6 +27,7 @@ import type {
   FootballStandings,
   FootballTeamProfile,
   GetAiMatchAnalysisParams,
+  GetFootballLeagueParams,
   GetFootballStandingsParams,
   GetPersonalizedFootballFeedParams,
   HealthResponseDto,
@@ -356,8 +357,20 @@ export const getFootballStandings = async (
   });
 };
 
-export const getGetFootballLeagueUrl = (leagueId: number) => {
-  return `/v1/football/leagues/${leagueId}`;
+export const getGetFootballLeagueUrl = (leagueId: number, params?: GetFootballLeagueParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/v1/football/leagues/${leagueId}?${stringifiedParams}`
+    : `/v1/football/leagues/${leagueId}`;
 };
 
 /**
@@ -365,9 +378,10 @@ export const getGetFootballLeagueUrl = (leagueId: number) => {
  */
 export const getFootballLeague = async (
   leagueId: number,
+  params?: GetFootballLeagueParams,
   options?: RequestInit,
 ): Promise<FootballLeagueProfile> => {
-  return goalFetch<FootballLeagueProfile>(getGetFootballLeagueUrl(leagueId), {
+  return goalFetch<FootballLeagueProfile>(getGetFootballLeagueUrl(leagueId, params), {
     ...options,
     method: "GET",
   });

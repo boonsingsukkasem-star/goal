@@ -7,11 +7,13 @@ import {
   NavArrowDown as ChevronDown,
   OpenNewWindow as ExternalLink,
 } from "iconoir-react";
+import Link from "next/link";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { configureGoalBrowserApi } from "@/lib/api-browser";
+import { storyHref, type NewsMode } from "./news-links";
 
 export const NEWS_IMAGES = [
   "https://lh3.googleusercontent.com/aida-public/AB6AXuBHT1lW5scY9j-p0k7k3v4YNJ8iSMFqdQ8QwUnyDcDgvADPG55qEpVmnsUwtpc57NQ4SOULv8D-avLC_MV58g1GjL8f9BHK90SQ8TlTYkbzTW3GbvsBJl9ewUtUZ2mi1JMi_GaW2gfK2qdByuSiqzS4dPnc3bN8S5RLYa4paEj2eD8dfhzImMWwKOKvKuNCTdhQVLTpIZr6VPO_HNAoqv5avxg56mxSVBWyy_KShWA_Ks-mxhKlY4SBIA",
@@ -38,8 +40,8 @@ export function recordNewsOpen(articleId: string, signedIn?: boolean) {
     .catch(() => undefined);
 }
 
-function formatNewsDate(value: string) {
-  return new Intl.DateTimeFormat("th-TH", {
+function formatNewsDate(value: string, language: NewsArticle["language"]) {
+  return new Intl.DateTimeFormat(language === "en" ? "en-GB" : "th-TH", {
     day: "numeric",
     month: "short",
     timeZone: "Asia/Bangkok",
@@ -53,29 +55,43 @@ export function NewsCard({
   imageIndex = 1,
   reasons = [],
   signedIn,
+  mode,
+  fixtureId,
 }: {
   article: NewsArticle;
   expanded?: boolean;
   imageIndex?: number;
   reasons?: string[];
   signedIn?: boolean;
+  mode?: NewsMode;
+  fixtureId?: number;
 }) {
+  const link = expanded
+    ? {
+        href: article.primaryUrl,
+        rel: "noopener noreferrer",
+        target: "_blank",
+      }
+    : { href: storyHref(article, mode, fixtureId) };
+  const english = article.language === "en";
   return (
-    <Card className="group flex h-full min-h-[30rem] flex-col overflow-hidden">
-      <a
-        aria-label={`อ่านข่าว: ${article.headline}`}
+    <Card
+      className="group flex h-full min-h-[30rem] flex-col overflow-hidden"
+      lang={article.language}
+    >
+      <Link
+        aria-label={`${english ? "Read story" : "อ่านข่าว"}: ${article.headline}`}
         className="block h-48 overflow-hidden"
-        href={article.primaryUrl}
+        {...link}
+        prefetch={false}
         onClick={() => recordNewsOpen(article.id, signedIn)}
-        rel="noopener noreferrer"
-        target="_blank"
       >
         <div
           aria-hidden="true"
           className="h-full bg-cover bg-center transition-transform duration-500 group-hover:scale-105"
           style={{ backgroundImage: `url('${NEWS_IMAGES[imageIndex % NEWS_IMAGES.length]}')` }}
         />
-      </a>
+      </Link>
       <CardContent className="flex flex-1 flex-col gap-3">
         <div className="flex items-start justify-between gap-3">
           <span className="font-label text-[0.65rem] font-bold tracking-[0.12em] text-primary uppercase">
@@ -85,18 +101,13 @@ export function NewsCard({
             className="shrink-0 font-label text-[0.65rem] text-muted-foreground uppercase"
             dateTime={article.discoveredAt}
           >
-            {formatNewsDate(article.discoveredAt)}
+            {formatNewsDate(article.discoveredAt, article.language)}
           </time>
         </div>
         <h2 className="font-headline text-2xl leading-tight tracking-[0.03em] uppercase transition-colors group-hover:text-primary">
-          <a
-            href={article.primaryUrl}
-            onClick={() => recordNewsOpen(article.id, signedIn)}
-            rel="noopener noreferrer"
-            target="_blank"
-          >
+          <Link {...link} prefetch={false} onClick={() => recordNewsOpen(article.id, signedIn)}>
             {article.headline}
-          </a>
+          </Link>
         </h2>
         <p className={`text-sm leading-6 text-muted-foreground ${expanded ? "" : "line-clamp-3"}`}>
           {article.summary}

@@ -314,7 +314,7 @@ export class FootballSyncService {
     const client = this.supabase.getClient();
     let query = client
       .from("football_seasons")
-      .select("id,standings_checked_at,standings_status")
+      .select("id,coverage,is_current,ends_on,standings_checked_at,standings_status")
       .eq("league_id", leagueId)
       .not("year", "is", null);
     if (seasonId) query = query.eq("id", seasonId);
@@ -325,6 +325,17 @@ export class FootballSyncService {
       .maybeSingle();
     if (error) return "error";
     if (!data) return;
+    // No subscription probe is needed to explain explicitly unsupported
+    // coverage or to display a table already checked after the season ended.
+    if (data.coverage?.standings === false) return;
+    if (
+      data.is_current === false &&
+      data.standings_status === "available" &&
+      data.ends_on &&
+      data.standings_checked_at &&
+      Date.parse(data.standings_checked_at) >= Date.parse(data.ends_on) + 86400_000
+    )
+      return;
     // Avoid querying the provider for a table that cannot yet be due on any plan.
     if (
       data.standings_status !== "plan_limited" &&
@@ -391,10 +402,19 @@ export class FootballSyncService {
     try {
       const league = data.league as unknown as { api_football_id: number };
       const response = await this.provider.getStandings(league.api_football_id, data.year);
-      const tables = response.length
-        ? (response[0] as { league: { standings: unknown[] } }).league.standings
-        : [];
-      if (!Array.isArray(tables))
+      // The ingestion RPC replaces the entire stored table, including on a
+      // successful empty result. Never replace it with a different competition.
+      const upstream = (
+        response[0] as { league?: { id?: number; season?: number; standings?: unknown } } | null
+      )?.league;
+      const tables = response.length ? upstream?.standings : [];
+      if (
+        response.length > 1 ||
+        (response.length === 1 &&
+          (upstream?.id !== league.api_football_id || upstream.season !== data.year)) ||
+        !Array.isArray(tables) ||
+        !tables.every(Array.isArray)
+      )
         throw new ApiFootballRequestError("Invalid standings response", 502);
       const result = await client.rpc("ingest_api_football_standings", {
         p_season_id: seasonId,

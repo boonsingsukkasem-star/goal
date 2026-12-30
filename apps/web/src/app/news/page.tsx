@@ -1,8 +1,11 @@
+import { newsArticleSchema } from "@goal-app/contracts";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { connection } from "next/server";
 
 import { NewsCard } from "@/components/news/news-card";
+import { newsHref, newsMode, relatedHref } from "@/components/news/news-links";
+import { ReloadNews } from "@/components/news/reload-news";
 import { StatePanel } from "@/components/shared/state-panel";
 import { Button } from "@/components/ui/button";
 import { goalApi } from "@/lib/api";
@@ -18,54 +21,86 @@ export const metadata: Metadata = {
 export default async function NewsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ articleId?: string | string[]; language?: string | string[] }>;
+  searchParams: Promise<{
+    articleId?: string | string[];
+    language?: string | string[];
+    mode?: string | string[];
+    fixtureId?: string | string[];
+  }>;
 }) {
   await connection();
   const params = await searchParams;
+  const language = params.language === "en" ? "en" : "th";
+  const mode = newsMode(params.mode);
   if (params.articleId !== undefined) {
-    const { articleId } = params;
-    const result =
-      typeof articleId === "string" && /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(articleId)
-        ? await goalApi()
-            .listFootballNews({ articleId, limit: 1 })
-            .catch(() => null)
-        : { data: [] };
+    const articleId = newsArticleSchema.shape.id.safeParse(params.articleId);
+    const result = articleId.success
+      ? await goalApi()
+          .listFootballNews({
+            articleId: articleId.data,
+            limit: 1,
+            ...(params.language === "en" || params.language === "th" ? { language } : {}),
+          })
+          .catch(() => null)
+      : { data: [] };
     const article = result?.data[0];
+    const storyLanguage = article?.language ?? language;
+    const english = storyLanguage === "en";
+    const fixtureId =
+      typeof params.fixtureId === "string" && /^[1-9]\d{0,15}$/.test(params.fixtureId)
+        ? Number(params.fixtureId)
+        : null;
+    const fromMatch = fixtureId && Number.isSafeInteger(fixtureId);
     return (
       <main className="mx-auto min-h-screen w-full max-w-3xl space-y-6 px-4 py-8">
         <Button asChild variant="link">
-          <Link href={article?.language === "en" ? "/news?language=en" : "/news"}>
-            ← ข่าวทั้งหมด
+          <Link
+            href={fromMatch ? relatedHref(fixtureId, storyLanguage) : newsHref(storyLanguage, mode)}
+          >
+            ←{" "}
+            {fromMatch
+              ? english
+                ? "Related news"
+                : "ข่าวที่เกี่ยวข้อง"
+              : english
+                ? "All news"
+                : "ข่าวทั้งหมด"}
           </Link>
         </Button>
         {article ? (
           <NewsCard article={article} expanded />
         ) : (
           <StatePanel
-            title={result ? "ข่าวนี้หมดอายุหรือไม่พร้อมเผยแพร่แล้ว" : "โหลดข่าวไม่สำเร็จ"}
-            action={
-              !result ? (
-                <Button asChild>
-                  <Link href={{ pathname: "/news", query: { articleId } }}>ลองใหม่</Link>
-                </Button>
-              ) : null
+            title={
+              result
+                ? english
+                  ? "This story has expired or is no longer available"
+                  : "ข่าวนี้หมดอายุหรือไม่พร้อมเผยแพร่แล้ว"
+                : english
+                  ? "Could not load this story"
+                  : "โหลดข่าวไม่สำเร็จ"
             }
+            action={!result ? <ReloadNews label={english ? "Retry" : "ลองใหม่"} /> : null}
           />
         )}
       </main>
     );
   }
-  const language = params.language === "en" ? "en" : "th";
-  const data = await getNewsPageData(language);
+  const category =
+    mode === "personalized" || mode === "latest" || mode === "trending" ? undefined : mode;
+  const data = await getNewsPageData(language, category);
 
   return (
     <NewsFeed
-      key={language}
+      key={`${language}-${mode}`}
       language={language}
+      initialMode={mode}
+      initialCategoryPage={data.categoryPage}
       aiContext={data.aiContext}
       initialError={data.initialError}
       feedStatus={data.feedStatus}
       initialTrendingError={data.trendingError}
+      initialTrendingStatus={data.trendingStatus}
       initialLatest={data.latest}
       initialNextCursor={data.nextCursor}
       initialTrending={data.trending}

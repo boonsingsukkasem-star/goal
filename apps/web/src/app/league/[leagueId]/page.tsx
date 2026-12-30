@@ -1,4 +1,5 @@
 import { ApiRequestError } from "@goal-app/api-client";
+import { defaultTimeZone } from "@goal-app/config";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
@@ -21,16 +22,51 @@ import {
 } from "@/components/ui/table";
 import { goalApi } from "@/lib/api";
 
-export default async function LeaguePage({ params }: { params: Promise<{ leagueId: string }> }) {
+function routeId(value: string | string[] | undefined) {
+  if (typeof value !== "string" || !/^[1-9]\d*$/.test(value)) return null;
+  const id = Number(value);
+  return Number.isSafeInteger(id) ? id : null;
+}
+
+function MissingSeason({ leagueId }: { leagueId: number }) {
+  return (
+    <FootballProfilePage>
+      <FootballProfilePanel title="ไม่พบฤดูกาลนี้ในลีกที่เลือก">
+        <Link className="text-primary underline" href={`/league/${leagueId}`}>
+          ดูฤดูกาลหลักของลีก
+        </Link>
+      </FootballProfilePanel>
+    </FootballProfilePage>
+  );
+}
+
+export default async function LeaguePage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ leagueId: string }>;
+  searchParams?: Promise<{ seasonId?: string | string[] }>;
+}) {
   await connection();
-  const id = Number((await params).leagueId);
-  if (!Number.isSafeInteger(id) || id <= 0) notFound();
-  const profile = await goalApi()
-    .getFootballLeague(id)
-    .catch((error: unknown) => {
-      if (error instanceof ApiRequestError && error.status === 404) notFound();
-      throw error;
-    });
+  const id = routeId((await params).leagueId);
+  if (id === null) notFound();
+  const requested = (await searchParams)?.seasonId;
+  const seasonId = requested === undefined ? undefined : routeId(requested);
+  if (seasonId === null) return <MissingSeason leagueId={id} />;
+  const request =
+    seasonId === undefined
+      ? goalApi().getFootballLeague(id)
+      : goalApi().getFootballLeague(id, { seasonId });
+  const profile = await request.catch((error: unknown) => {
+    if (error instanceof ApiRequestError && error.status === 404) {
+      if (seasonId !== undefined) return null;
+      notFound();
+    }
+    throw error;
+  });
+  if (!profile || (seasonId !== undefined && profile.season?.id !== seasonId))
+    return <MissingSeason leagueId={id} />;
+  const checkedAt = profile.standingsStatus?.checkedAt;
   return (
     <FootballProfilePage className="max-w-6xl">
       <FootballProfileHeader
@@ -42,8 +78,41 @@ export default async function LeaguePage({ params }: { params: Promise<{ leagueI
         imageUrl={profile.league.imageUrl}
         title={profile.league.name}
       />
+      {profile.seasons && profile.seasons.length > 1 && (
+        <nav aria-label="เลือกฤดูกาล" className="mt-5 flex flex-wrap items-center gap-2">
+          <span className="mr-2 text-sm text-muted-foreground">ฤดูกาล</span>
+          {profile.seasons.map((season) => {
+            const selected = season.id === profile.season?.id;
+            return (
+              <Link
+                key={season.id}
+                aria-current={selected ? "page" : undefined}
+                className={`rounded-full border px-4 py-2 text-sm font-semibold ${selected ? "border-primary bg-primary text-primary-foreground" : "border-border hover:border-primary"}`}
+                href={`/league/${id}?seasonId=${season.id}`}
+                prefetch={false}
+              >
+                {season.name}
+                {season.isCurrent ? " · ปัจจุบัน" : ""}
+              </Link>
+            );
+          })}
+        </nav>
+      )}
       <div className="mt-5 grid gap-5 lg:grid-cols-[1.1fr_0.9fr]">
         <FootballProfilePanel title="ตารางคะแนน">
+          {checkedAt && (
+            <p className="mb-3 text-xs text-muted-foreground">
+              ตรวจสอบล่าสุด{" "}
+              <time dateTime={checkedAt}>
+                {new Date(checkedAt).toLocaleString("th-TH", {
+                  timeZone: defaultTimeZone,
+                  dateStyle: "medium",
+                  timeStyle: "short",
+                })}
+              </time>{" "}
+              น. ตามเวลาไทย
+            </p>
+          )}
           {profile.standings.length === 0 ? (
             <StatePanel
               className="min-h-40 border-0 bg-transparent"
@@ -54,7 +123,7 @@ export default async function LeaguePage({ params }: { params: Promise<{ leagueI
                     ? "ผู้ให้บริการไม่รองรับตารางคะแนนสำหรับรายการและฤดูกาลนี้"
                     : profile.standingsStatus?.state === "error"
                       ? "ดึงตารางคะแนนไม่สำเร็จ ระบบจะลองใหม่ภายหลัง"
-                      : "ตารางคะแนนจะแสดงเมื่อผู้ให้บริการมีข้อมูลสำหรับฤดูกาลปัจจุบัน"
+                      : "ยังไม่มีตารางคะแนนที่บันทึกไว้สำหรับฤดูกาลนี้"
               }
               title="ยังไม่มีข้อมูลตารางคะแนน"
             />

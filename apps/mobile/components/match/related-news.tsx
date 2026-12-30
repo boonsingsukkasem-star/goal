@@ -1,55 +1,83 @@
-import type { NewsArticle } from "@goal-app/contracts";
+import type { RelatedNewsResponse } from "@goal-app/api-client";
+import type { NewsLanguage } from "@goal-app/contracts";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
 
+import { NewsLanguagePicker } from "@/components/news-language-picker";
 import { useAuth } from "@/lib/auth/auth-context";
 import { goalApi } from "@/lib/api";
 import { MobileNewsCard } from "@/lib/news-card";
+import { newsWarning } from "@/lib/news-status";
 
 export function RelatedNews({ fixtureId }: { fixtureId: number }) {
-  const { session } = useAuth();
-  const [retry, setRetry] = useState(0);
-  const [state, setState] = useState<"loading" | "error" | "ready">("loading");
-  const [articles, setArticles] = useState<NewsArticle[]>([]);
-
-  useEffect(() => {
-    let active = true;
-    setState("loading");
-    void goalApi
-      .listMatchRelatedNews(fixtureId, { language: "th", limit: 4 })
-      .then((result) => {
-        if (active) {
-          setArticles(result.data);
-          setState("ready");
-        }
-      })
-      .catch(() => active && setState("error"));
-    return () => {
-      active = false;
-    };
-  }, [fixtureId, retry]);
-
+  const [language, setLanguage] = useState<NewsLanguage>("th");
   return (
     <View className="mt-4">
       <Text className="font-label text-xs tracking-[2px] text-accent">MATCH BRIEFING</Text>
-      <Text className="mt-1 font-headline-thai text-3xl text-foreground">ข่าวที่เกี่ยวข้อง</Text>
-      <View className="mt-3 gap-4">
-        {state === "loading" ? (
-          <ActivityIndicator color="#FFD700" />
-        ) : state === "error" ? (
-          <Pressable onPress={() => setRetry((n) => n + 1)}>
-            <Text className="font-body-thai text-primary">โหลดข่าวไม่ได้ · ลองใหม่</Text>
-          </Pressable>
-        ) : articles.length === 0 ? (
-          <Text className="rounded-[28px] border border-border bg-surface p-6 font-body-thai text-muted">
-            ยังไม่มีข่าวที่เชื่อมกับแมตช์นี้
+      <Text className="mb-3 mt-1 font-headline-thai text-3xl text-foreground">
+        {language === "en" ? "Related news" : "ข่าวที่เกี่ยวข้อง"}
+      </Text>
+      <NewsLanguagePicker language={language} onChange={setLanguage} />
+      <RelatedStories key={fixtureId + language} fixtureId={fixtureId} language={language} />
+    </View>
+  );
+}
+
+function RelatedStories({ fixtureId, language }: { fixtureId: number; language: NewsLanguage }) {
+  const { session } = useAuth();
+  const [retry, setRetry] = useState(0);
+  const [page, setPage] = useState<RelatedNewsResponse | null>(null);
+  const [failed, setFailed] = useState(false);
+  const en = language === "en";
+  useEffect(() => {
+    let active = true;
+    void goalApi
+      .listMatchRelatedNews(fixtureId, { language, limit: 4 })
+      .then((result) => {
+        if (active) setPage(result);
+      })
+      .catch(() => {
+        if (active) setFailed(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [fixtureId, language, retry]);
+
+  const notice = newsWarning(page?.feedStatus, Boolean(page?.data.length), "related", language);
+  return (
+    <View className="mt-3 gap-4">
+      {notice && <Text className="font-body-thai text-primary">{notice}</Text>}
+      {failed || (notice && !page?.data.length) ? (
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => {
+            setPage(null);
+            setFailed(false);
+            setRetry((n) => n + 1);
+          }}
+        >
+          <Text className="font-body-thai text-primary">
+            {failed
+              ? en
+                ? "Could not load related news · Retry"
+                : "โหลดข่าวไม่ได้ · ลองใหม่"
+              : en
+                ? "Retry"
+                : "ลองใหม่"}
           </Text>
-        ) : (
-          articles.map((article) => (
-            <MobileNewsCard signedIn={Boolean(session)} article={article} key={article.id} />
-          ))
-        )}
-      </View>
+        </Pressable>
+      ) : !page ? (
+        <ActivityIndicator color="#FFD700" />
+      ) : page.data.length === 0 ? (
+        <Text className="rounded-[28px] border border-border bg-surface p-6 font-body-thai text-muted">
+          {en ? "No stories linked to this match yet." : "ยังไม่มีข่าวที่เชื่อมกับแมตช์นี้"}
+        </Text>
+      ) : (
+        page.data.map((article) => (
+          <MobileNewsCard signedIn={Boolean(session)} article={article} key={article.id} />
+        ))
+      )}
     </View>
   );
 }

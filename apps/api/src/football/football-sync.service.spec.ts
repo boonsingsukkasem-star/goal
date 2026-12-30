@@ -220,6 +220,66 @@ describe("API-Football synchronization", () => {
       expect.objectContaining({ standings_status: "unsupported" }),
     );
   });
+  it("avoids even a subscription probe for unavailable seasons or a completed cached season", async () => {
+    const { service, provider, q, rpc } = setup();
+    provider.subscription.mockRejectedValue(new ApiFootballRequestError("access", 403));
+    for (const season of [
+      null,
+      { id: 500, coverage: { standings: false }, standings_status: "pending" },
+      {
+        id: 500,
+        is_current: false,
+        ends_on: "2025-05-31",
+        standings_status: "available",
+        standings_checked_at: "2025-06-02T01:00:00Z",
+      },
+    ]) {
+      q.maybeSingle!.mockResolvedValueOnce({ data: season, error: null });
+      await expect(service.refreshStandingsIfDue(8, 500)).resolves.toBeUndefined();
+    }
+    expect(q.eq).toHaveBeenCalledWith("league_id", 8);
+    expect(q.eq).toHaveBeenCalledWith("id", 500);
+    expect(provider.subscription).not.toHaveBeenCalled();
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it("requests only the selected season by its stored provider year", async () => {
+    const { service, provider, q, rpc } = setup();
+    q.maybeSingle!.mockResolvedValue({
+      data: { id: 500, standings_status: "pending" },
+      error: null,
+    });
+    q.single!.mockResolvedValue({
+      data: { year: 2025, coverage: { standings: true }, league: { api_football_id: 39 } },
+      error: null,
+    });
+    const tables = [[{ team: { id: 40, name: "Liverpool" }, rank: 1, points: 0, group: "A" }]];
+    provider.getStandings.mockResolvedValue([
+      { league: { id: 39, season: 2025, standings: tables } },
+    ]);
+    await service.refreshStandingsIfDue(8, 500);
+    expect(provider.getStandings.mock.calls).toEqual([[39, 2025]]);
+    expect(rpc).toHaveBeenCalledWith("ingest_api_football_standings", {
+      p_season_id: 500,
+      payload: tables,
+    });
+  });
+
+  it.each([
+    { id: 40, season: 2026, standings: [] },
+    { id: 39, season: 2025, standings: [] },
+    { id: 39, season: 2026, standings: [null] },
+  ])("rejects inconsistent standings before replacing the stored table", async (league) => {
+    const { service, provider, q, rpc } = setup();
+    q.single!.mockResolvedValue({
+      data: { year: 2026, coverage: { standings: true }, league: { api_football_id: 39 } },
+      error: null,
+    });
+    provider.getStandings.mockResolvedValue([{ league }]);
+    await expect(service.syncStandings(500)).rejects.toBeInstanceOf(ApiFootballRequestError);
+    expect(rpc).not.toHaveBeenCalledWith("ingest_api_football_standings", expect.anything());
+    expect(q.update).toHaveBeenCalledWith(expect.objectContaining({ standings_status: "error" }));
+  });
   it("reports plan denial on the status probe without erasing stored standings", async () => {
     const { service, provider, q } = setup();
     q.maybeSingle!.mockResolvedValue({

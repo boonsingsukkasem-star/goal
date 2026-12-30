@@ -10,7 +10,13 @@ import { LiveRefresh } from "./live-refresh";
 import { matchRefreshInterval } from "./match-presentation";
 import { RelatedNews } from "./related-news";
 
-export default async function MatchPage({ params }: { params: Promise<{ fixtureId: string }> }) {
+export default async function MatchPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ fixtureId: string }>;
+  searchParams: Promise<{ newsLanguage?: string | string[] }>;
+}) {
   await connection();
   const { fixtureId } = await params;
   const id = Number(fixtureId);
@@ -25,10 +31,10 @@ export default async function MatchPage({ params }: { params: Promise<{ fixtureI
   const ai = await goalApi()
     .getAiMatchAnalysis(id, { language: "th" })
     .catch(() => ({ analysis: null, fixtureId: id, status: null, updatedAt: null }) as const);
+  const newsLanguage = (await searchParams).newsLanguage === "en" ? "en" : "th";
   const relatedNews = await goalApi()
-    .listMatchRelatedNews(id, { language: "th", limit: 4 })
-    .then((result) => result.data)
-    .catch(() => []);
+    .listMatchRelatedNews(id, { language: newsLanguage, limit: 4 })
+    .catch(() => null);
 
   return (
     <>
@@ -46,7 +52,7 @@ export default async function MatchPage({ params }: { params: Promise<{ fixtureI
             />
           </div>
           <div className="lg:col-span-7">
-            <RelatedNews articles={relatedNews} />
+            <RelatedNews fixtureId={id} language={newsLanguage} result={relatedNews} />
           </div>
         </div>
       </main>

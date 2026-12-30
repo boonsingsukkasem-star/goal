@@ -9,6 +9,65 @@ vi.mock("next/server", () => ({ connection: async () => undefined }));
 vi.mock("@/components/community/favorite-button", () => ({ FavoriteButton: () => null }));
 
 describe("league standings", () => {
+  it("uses the requested season for the entire page and links each alternative without prefetching", async () => {
+    const seasons = [
+      { id: 94, name: "2026", isCurrent: true },
+      { id: 55, name: "2025", isCurrent: false },
+    ];
+    getFootballLeague.mockResolvedValue({
+      league: { id: 8, name: "League" },
+      season: seasons[1],
+      seasons,
+      fixtures: [],
+      standings: [],
+      standingsStatus: { state: "unsupported", checkedAt: "2026-10-03T17:30:00Z" },
+    });
+    const html = renderToStaticMarkup(
+      await LeaguePage({
+        params: Promise.resolve({ leagueId: "8" }),
+        searchParams: Promise.resolve({ seasonId: "55" }),
+      }),
+    );
+    expect(getFootballLeague).toHaveBeenLastCalledWith(8, { seasonId: 55 });
+    expect(html).toContain('href="/league/8?seasonId=94"');
+    expect(html).toContain('aria-current="page"');
+    expect(html).toContain("ผู้ให้บริการไม่รองรับ");
+    expect(html).toContain('dateTime="2026-10-03T17:30:00Z"');
+    expect(html).toContain("4 ต.ค.");
+  });
+
+  it.each(
+    ["00", "1e2", "0x12", "9007199254740993", ["42", "43"]].map((seasonId) => ({ seasonId })),
+  )("offers a default season for malformed input $seasonId", async ({ seasonId }) => {
+    getFootballLeague.mockClear();
+    const html = renderToStaticMarkup(
+      await LeaguePage({
+        params: Promise.resolve({ leagueId: "8" }),
+        searchParams: Promise.resolve({ seasonId }),
+      }),
+    );
+    expect(getFootballLeague).not.toHaveBeenCalled();
+    expect(html).toContain("ไม่พบฤดูกาล");
+    expect(html).toContain('href="/league/8"');
+  });
+
+  it("never presents a different season returned by an older API as the requested season", async () => {
+    getFootballLeague.mockResolvedValue({
+      league: { id: 8, name: "League" },
+      season: { id: 94, name: "2026" },
+      fixtures: [],
+      standings: [],
+    });
+    const html = renderToStaticMarkup(
+      await LeaguePage({
+        params: Promise.resolve({ leagueId: "8" }),
+        searchParams: Promise.resolve({ seasonId: "55" }),
+      }),
+    );
+    expect(html).toContain("ไม่พบฤดูกาล");
+    expect(html).not.toContain("2026");
+  });
+
   it("marks cached standings when refresh fails, keeping zero values and the team link", async () => {
     getFootballLeague.mockResolvedValue({
       league: { id: 8, name: "Premier League" },

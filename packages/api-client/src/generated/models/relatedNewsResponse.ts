@@ -6,8 +6,10 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { RelatedNewsResponseDataItem } from "./relatedNewsResponseDataItem";
+import type { RelatedNewsResponseFeedStatus } from "./relatedNewsResponseFeedStatus";
 
 export interface RelatedNewsResponse {
+  feedStatus?: RelatedNewsResponseFeedStatus;
   data: RelatedNewsResponseDataItem[];
   /**
    * @maximum 9007199254740991

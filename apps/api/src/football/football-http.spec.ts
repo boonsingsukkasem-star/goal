@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createApplication } from "../app-factory";
 import { FootballComparisonCatalogService } from "./football-comparison-catalog.service";
 import { FootballReadService } from "./football-read.service";
+import { FootballSyncService } from "./football-sync.service";
 import { FootballExploreService } from "./football-explore.service";
 
 describe("Football HTTP API", () => {
@@ -47,6 +48,31 @@ describe("Football HTTP API", () => {
       expect.objectContaining({ limit: 10, q: "Liverpool", types: "team,player" }),
     );
     await request(app.getHttpServer()).get("/v1/football/explore?q=x&limit=51").expect(400);
+  });
+
+  it("accepts optional league season selection and rejects invalid values before refresh", async () => {
+    const refresh = vi
+      .spyOn(app.get(FootballSyncService), "refreshStandingsIfDue")
+      .mockResolvedValue(undefined);
+    const league = vi.spyOn(app.get(FootballReadService), "getLeague").mockResolvedValue({
+      league: { id: 8, name: "League", type: "League", imageUrl: null, shortCode: null },
+      season: null,
+      seasons: [],
+      fixtures: [],
+      standings: [],
+    });
+    await request(app.getHttpServer()).get("/v1/football/leagues/8").expect(200);
+    await request(app.getHttpServer()).get("/v1/football/leagues/8?seasonId=17").expect(200);
+    await request(app.getHttpServer()).get("/v1/football/leagues/8?seasonId=0").expect(400);
+    await request(app.getHttpServer()).get("/v1/football/leagues/8?seasonId=no").expect(400);
+    expect(refresh.mock.calls).toEqual([
+      [8, undefined],
+      [8, 17],
+    ]);
+    expect(league.mock.calls).toEqual([
+      [8, undefined],
+      [8, 17],
+    ]);
   });
 
   it("transforms and bounds Sportmonks comparison catalog pagination", async () => {

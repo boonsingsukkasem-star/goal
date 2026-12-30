@@ -23,6 +23,7 @@ import { z } from "zod";
 import type { AuthPrincipal } from "../auth/auth-principal";
 import { SupabaseAdminService } from "../auth/supabase-admin.service";
 import { SupabaseUserService } from "../auth/supabase-user.service";
+import { assertPositiveId } from "../common/http/assert-positive-id";
 import { FootballReadService } from "../football/football-read.service";
 import { RuntimeCacheService } from "../platform/cache/runtime-cache.service";
 
@@ -75,9 +76,11 @@ export class NewsService {
     const page = rows.slice(0, limit);
     const [articles, feedStatus] = await Promise.all([
       this.hydrateRows(page),
-      !input.cursor && !input.category && !input.articleId
-        ? this.feedStatus(page[0]?.discovered_at)
-        : undefined,
+      input.cursor || input.articleId
+        ? undefined
+        : input.category && language
+          ? this.languageFeedStatus(language)
+          : this.feedStatus(page[0]?.discovered_at),
     ]);
     const last = page.at(-1);
     return newsArticlePageSchema.parse({
@@ -86,6 +89,25 @@ export class NewsService {
       nextCursor:
         hasMore && last ? this.encodeCursor(String(last.discovered_at), String(last.id)) : null,
     });
+  }
+
+  // A quiet category can have old or no articles even while other categories are updating.
+  private async languageFeedStatus(language: NewsLanguage) {
+    try {
+      const { data, error } = await this.supabase
+        .getClient()
+        .from("news_articles")
+        .select("discovered_at")
+        .eq("status", "published")
+        .eq("language", language)
+        .gt("expires_at", new Date().toISOString())
+        .order("discovered_at", { ascending: false })
+        .limit(1);
+      if (error) return undefined;
+      return this.feedStatus(data?.[0]?.discovered_at);
+    } catch {
+      return undefined;
+    }
   }
 
   private async feedStatus(
@@ -130,15 +152,9 @@ export class NewsService {
     const articles = await this.hydrateIds(
       ((data ?? []) as DataRow[]).map((row) => String(row.article_id)),
     );
-    // Trending is sorted by relevance. Its first article may not be the newest.
-    const newest = articles.reduce<string | undefined>(
-      (latest, article) =>
-        !latest || article.discoveredAt > latest ? article.discoveredAt : latest,
-      undefined,
-    );
     const response = newsArticlePageSchema.parse({
       data: articles,
-      feedStatus: await this.feedStatus(newest),
+      feedStatus: await this.rankedFeedStatus(articles),
       nextCursor: null,
     });
     await this.cache.set(key, response, { tags: ["news"], ttl: 60 }).catch((cause: unknown) =>
@@ -149,6 +165,16 @@ export class NewsService {
       }),
     );
     return response;
+  }
+
+  private rankedFeedStatus(articles: NewsArticle[]) {
+    // Relevance and recency are independent. Compare all normalized timestamps.
+    const newest = articles.reduce<string | undefined>(
+      (latest, article) =>
+        !latest || article.discoveredAt > latest ? article.discoveredAt : latest,
+      undefined,
+    );
+    return this.feedStatus(newest);
   }
 
   async getPersonalized(language: NewsLanguage, limit: number, principal: AuthPrincipal) {
@@ -163,6 +189,7 @@ export class NewsService {
     const articles = await this.hydrateIds(ranked.map((row) => String(row.article_id)));
     const articleById = new Map(articles.map((article) => [article.id, article]));
     return personalizedNewsResponseSchema.parse({
+      feedStatus: await this.rankedFeedStatus(articles),
       data: ranked.flatMap((row) => {
         const article = articleById.get(String(row.article_id));
         return article ? [{ article, reasons: row.reasons }] : [];
@@ -172,6 +199,7 @@ export class NewsService {
   }
 
   async getRelated(fixtureId: number, language: NewsLanguage = "th", limit = 8) {
+    assertPositiveId(fixtureId, "fixtureId");
     const [fixture] = await this.football.getFixtureSummariesByIds([fixtureId]);
     if (!fixture) throw new NotFoundException("Fixture not found");
     const { data, error } = await this.supabase.getClient().rpc("get_related_news_ids", {
@@ -183,7 +211,11 @@ export class NewsService {
     const articles = await this.hydrateIds(
       ((data ?? []) as DataRow[]).map((row) => String(row.article_id)),
     );
-    return relatedNewsResponseSchema.parse({ data: articles, fixtureId });
+    return relatedNewsResponseSchema.parse({
+      data: articles,
+      feedStatus: await this.rankedFeedStatus(articles),
+      fixtureId,
+    });
   }
 
   async recordEngagement(articleId: string, principal: AuthPrincipal) {

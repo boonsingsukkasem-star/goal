@@ -1,0 +1,47 @@
+import type { NewsArticle, NewsCategory, NewsLanguage } from "@goal-app/contracts";
+
+export type NewsMode = NewsCategory | "latest" | "trending" | "personalized";
+
+export const newsFilters = [
+  { label: "For You", mode: "personalized" },
+  { label: "Latest", mode: "latest" },
+  { label: "Trending", mode: "trending" },
+  { label: "Transfers", mode: "transfer" },
+  { label: "Match Analysis", mode: "match" },
+  { label: "Breaking", mode: "breaking" },
+  { label: "Injuries", mode: "injury" },
+  { label: "Lineups", mode: "lineup" },
+  { label: "Interviews", mode: "interview" },
+  { label: "General", mode: "general" },
+] as const satisfies ReadonlyArray<{ label: string; mode: NewsMode }>;
+
+export function newsMode(value: unknown): NewsMode {
+  return newsFilters.find(({ mode }) => mode === value)?.mode ?? "personalized";
+}
+
+function newsParams(language: NewsLanguage, mode: NewsMode) {
+  const params = new URLSearchParams();
+  if (language === "en") params.set("language", language);
+  if (mode !== "personalized") params.set("mode", mode);
+  return params;
+}
+
+export function newsHref(language: NewsLanguage, mode: NewsMode = "personalized") {
+  const query = newsParams(language, mode);
+  return query.size ? `/news?${query}` : "/news";
+}
+
+export function storyHref(
+  article: NewsArticle,
+  mode: NewsMode = "personalized",
+  fixtureId?: number,
+) {
+  const params = newsParams(article.language, mode);
+  params.set("articleId", article.id);
+  if (fixtureId) params.set("fixtureId", String(fixtureId));
+  return `/news?${params}`;
+}
+
+export function relatedHref(fixtureId: number, language: NewsLanguage) {
+  return `/match/${fixtureId}${language === "en" ? "?newsLanguage=en" : ""}#related-news`;
+}

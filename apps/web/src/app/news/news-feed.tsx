@@ -14,6 +14,12 @@ import { useEffect, useState } from "react";
 
 import { useCommunityUser } from "@/components/community/use-community-user";
 import {
+  newsFilters,
+  newsHref,
+  storyHref,
+  type NewsMode as Mode,
+} from "@/components/news/news-links";
+import {
   NewsCard,
   NEWS_IMAGES,
   newsCategoryLabels,
@@ -31,42 +37,44 @@ import { configureGoalBrowserApi } from "@/lib/api-browser";
 import type { NewsAiContext } from "./news-data";
 
 type PublicMode = NewsCategory | "latest" | "trending";
-type Mode = PublicMode | "personalized";
 
 type NewsFeedProps = {
   language?: NewsLanguage;
+  initialMode?: Mode;
+  initialCategoryPage?: NewsArticlePage | null;
   aiContext?: NewsAiContext | null;
   initialError?: boolean;
   feedStatus?: "current" | "stale" | "unavailable";
   initialTrendingError?: boolean;
+  initialTrendingStatus?: NewsArticlePage["feedStatus"];
   initialLatest?: NewsArticle[];
   initialNextCursor?: string | null;
   initialTrending?: NewsArticle[];
 };
 
-const filters: ReadonlyArray<{ label: string; mode: Mode }> = [
-  { label: "For You", mode: "personalized" },
-  { label: "Latest", mode: "latest" },
-  { label: "Trending", mode: "trending" },
-  { label: "Transfers", mode: "transfer" },
-  { label: "Match Analysis", mode: "match" },
-  { label: "Breaking", mode: "breaking" },
-  { label: "Injuries", mode: "injury" },
-  { label: "Lineups", mode: "lineup" },
-  { label: "Interviews", mode: "interview" },
-  { label: "General", mode: "general" },
-];
-
 const reasonLabels = {
-  favorite_team: "ทีมโปรด",
-  favorite_player: "นักเตะโปรด",
-  favorite_league: "ลีกโปรด",
-  trending: "กำลังมาแรง",
+  th: {
+    favorite_team: "ทีมโปรด",
+    favorite_player: "นักเตะโปรด",
+    favorite_league: "ลีกโปรด",
+    trending: "กำลังมาแรง",
+  },
+  en: {
+    favorite_team: "Favorite team",
+    favorite_player: "Favorite player",
+    favorite_league: "Favorite league",
+    trending: "Trending",
+  },
 };
 type FeedPage = NewsArticlePage & { error?: boolean; loading?: boolean };
 const emptyPage: FeedPage = { data: [], nextCursor: null };
 
-type PersonalPage = { owner: string; data: PersonalizedNewsResponse["data"]; error: boolean };
+type PersonalPage = {
+  owner: string;
+  data: PersonalizedNewsResponse["data"];
+  error: boolean;
+  feedStatus?: NewsArticlePage["feedStatus"];
+};
 
 export function visiblePersonalPage(page: PersonalPage | null, userId: string | null | undefined) {
   return userId && page?.owner === userId ? page : null;
@@ -79,23 +87,37 @@ export function refreshTargets(mode: Mode, signedIn: boolean): Mode[] {
 
 export function NewsFeed({
   language = "th",
+  initialMode = "personalized",
+  initialCategoryPage,
   aiContext = null,
   initialError = false,
   feedStatus,
   initialTrendingError = false,
+  initialTrendingStatus,
   initialLatest = [],
   initialNextCursor = null,
   initialTrending = [],
 }: NewsFeedProps) {
-  const [mode, setMode] = useState<Mode>("personalized");
+  const english = language === "en";
+  const [mode, setMode] = useState<Mode>(initialMode);
   const [pages, setPages] = useState<Partial<Record<PublicMode, FeedPage>>>({
     latest: { data: initialLatest, nextCursor: initialNextCursor, error: initialError, feedStatus },
-    trending: { data: initialTrending, nextCursor: null, error: initialTrendingError },
+    trending: {
+      data: initialTrending,
+      nextCursor: null,
+      error: initialTrendingError,
+      feedStatus: initialTrendingStatus,
+    },
+    ...(initialCategoryPage !== undefined
+      ? { [initialMode]: initialCategoryPage ?? { ...emptyPage, error: true } }
+      : {}),
   });
   const userId = useCommunityUser();
   const signedIn = userId === undefined ? null : Boolean(userId);
   const [personalPage, setPersonalPage] = useState<PersonalPage | null>(null);
   const visible = visiblePersonalPage(personalPage, userId);
+  // Discard the old session's cache even if the same account signs back in.
+  if (personalPage && !visible) setPersonalPage(null);
   const personalized = visible?.data ?? [];
   const personalizationError = visible?.error ?? false;
   const [attempt, setAttempt] = useState(0);
@@ -105,8 +127,8 @@ export function NewsFeed({
     const controller = new AbortController();
     const { signal } = controller;
     void listMyFootballNews({ language, limit: 50 }, { signal })
-      .then(({ data }) => {
-        if (!signal.aborted) setPersonalPage({ owner: userId, data, error: false });
+      .then(({ data, feedStatus }) => {
+        if (!signal.aborted) setPersonalPage({ owner: userId, data, error: false, feedStatus });
       })
       .catch(() => {
         if (!signal.aborted) setPersonalPage({ owner: userId, data: [], error: true });
@@ -116,16 +138,29 @@ export function NewsFeed({
 
   const publicMode = mode === "personalized" ? "latest" : mode;
   const page = pages[publicMode] ?? emptyPage;
+  const personalLoading = mode === "personalized" && signedIn && !visible;
   const showingPersonalized = mode === "personalized" && signedIn && personalized.length > 0;
   const items = showingPersonalized
     ? personalized.map(({ article, reasons }) => ({
         article,
-        reasons: reasons.map((reason) => reasonLabels[reason]),
+        reasons: reasons.map((reason) => reasonLabels[language][reason]),
       }))
     : page.data.map((article) => ({ article, reasons: [] as string[] }));
-  const stale = pages.latest?.feedStatus === "stale";
-  const unavailable = pages.latest?.feedStatus === "unavailable";
-  const lastUpdate = pages.latest?.data[0]?.discoveredAt;
+  // An empty personalized response can be current while its public fallback is stale.
+  const status = showingPersonalized
+    ? (visible?.feedStatus ?? page.feedStatus)
+    : (page.feedStatus ?? pages.latest?.feedStatus);
+  const personalUnavailable = mode === "personalized" && visible?.feedStatus === "unavailable";
+  const stale = status === "stale";
+  const unavailable = status === "unavailable" || (personalUnavailable && !page.data.length);
+  const lastUpdate =
+    showingPersonalized || mode === "trending"
+      ? items.reduce<string | undefined>(
+          (latest, { article }) =>
+            !latest || article.discoveredAt > latest ? article.discoveredAt : latest,
+          undefined,
+        )
+      : pages.latest?.data[0]?.discoveredAt;
   const featured = items[0];
   const feedItems = items.slice(1);
 
@@ -163,22 +198,33 @@ export function NewsFeed({
   function refreshVisibleNews() {
     // The unfiltered page is the source of the cross-category feed health signal.
     for (const target of refreshTargets(mode, Boolean(userId))) {
-      if (target === "personalized") setAttempt((value) => value + 1);
-      else void loadPage(target);
+      if (target === "personalized") {
+        setPersonalPage(null);
+        setAttempt((value) => value + 1);
+      } else void loadPage(target);
     }
   }
 
   const selectMode = (nextMode: Mode) => {
     setMode(nextMode);
+    window.history.replaceState(null, "", newsHref(language, nextMode));
     if (nextMode !== "personalized" && !pages[nextMode]) void loadPage(nextMode);
   };
 
   return (
-    <main className="mx-auto grid min-h-screen w-full max-w-[1440px] grid-cols-4 gap-4 px-4 py-6 md:grid-cols-12 md:px-8 md:py-16">
-      <h1 className="sr-only">ข่าวฟุตบอลและบทวิเคราะห์ AI</h1>
+    <main
+      lang={language}
+      className="mx-auto grid min-h-screen w-full max-w-[1440px] grid-cols-4 gap-4 px-4 py-6 md:grid-cols-12 md:px-8 md:py-16"
+    >
+      <h1 className="sr-only">
+        {english ? "Football news and AI analysis" : "ข่าวฟุตบอลและบทวิเคราะห์ AI"}
+      </h1>
       <div className="col-span-4 flex min-w-0 flex-col gap-10 md:col-span-8">
-        <section aria-label="ตัวกรองข่าว" className="flex flex-wrap items-center gap-3">
-          <nav aria-label="ภาษาข่าว" className="flex gap-1">
+        <section
+          aria-label={english ? "News filters" : "ตัวกรองข่าว"}
+          className="flex flex-wrap items-center gap-3"
+        >
+          <nav aria-label={english ? "News language" : "ภาษาข่าว"} className="flex gap-1">
             {(["th", "en"] as const).map((code) => (
               <Button
                 asChild
@@ -188,7 +234,8 @@ export function NewsFeed({
               >
                 <Link
                   aria-current={language === code ? "page" : undefined}
-                  href={code === "th" ? "/news" : "/news?language=en"}
+                  href={newsHref(code, mode)}
+                  prefetch={false}
                 >
                   {code === "th" ? "ไทย" : "English"}
                 </Link>
@@ -196,14 +243,14 @@ export function NewsFeed({
             ))}
           </nav>
           <ToggleGroup
-            aria-label="ตัวกรองข่าว"
+            aria-label={english ? "News filters" : "ตัวกรองข่าว"}
             className="max-w-full flex-wrap"
             onValueChange={(value) => value && selectMode(value as Mode)}
             type="single"
             value={mode}
             variant="outline"
           >
-            {filters.map((filter) => (
+            {newsFilters.map((filter) => (
               <ToggleGroupItem key={filter.mode} value={filter.mode}>
                 {filter.label}
               </ToggleGroupItem>
@@ -211,7 +258,7 @@ export function NewsFeed({
           </ToggleGroup>
         </section>
 
-        {stale && lastUpdate ? (
+        {stale && lastUpdate && !personalLoading ? (
           <div
             className="flex flex-wrap items-center gap-3 border border-border bg-surface p-4 text-sm"
             role="status"
@@ -229,7 +276,7 @@ export function NewsFeed({
               </time>
             </span>
             <Button
-              disabled={pages.latest?.loading}
+              disabled={pages.latest?.loading || page.loading}
               onClick={refreshVisibleNews}
               size="sm"
               variant="outline"
@@ -241,71 +288,131 @@ export function NewsFeed({
 
         {mode === "personalized" && signedIn === false ? (
           <p className="-mt-7 font-label text-[0.65rem] tracking-[0.08em] text-muted-foreground uppercase">
-            {stale ? "กำลังแสดงข่าวย้อนหลัง" : "กำลังแสดงข่าวล่าสุด"} ·{" "}
-            <Link className="text-primary hover:underline" href="/login?next=/news">
-              เข้าสู่ระบบ
+            {page.data.length
+              ? (english
+                  ? stale
+                    ? "Showing archived news"
+                    : "Showing latest news"
+                  : stale
+                    ? "กำลังแสดงข่าวย้อนหลัง"
+                    : "กำลังแสดงข่าวล่าสุด") + " · "
+              : ""}
+            <Link
+              className="text-primary hover:underline"
+              href={
+                english
+                  ? `/login?next=${encodeURIComponent(newsHref(language))}`
+                  : "/login?next=/news"
+              }
+            >
+              {english ? "Sign in" : "เข้าสู่ระบบ"}
             </Link>{" "}
-            เพื่อปรับ feed ตามทีม นักเตะ และลีกโปรด
+            {english
+              ? "for news about your favorite teams, players and leagues"
+              : "เพื่อปรับ feed ตามทีม นักเตะ และลีกโปรด"}
           </p>
         ) : null}
 
-        {mode === "personalized" && personalizationError ? (
+        {mode === "personalized" &&
+        visible &&
+        !showingPersonalized &&
+        (!personalUnavailable || page.data.length > 0) ? (
           <div
             className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground"
             role="status"
           >
-            โหลดข่าวเฉพาะคุณไม่สำเร็จ กำลังแสดงข่าวล่าสุด
-            <Button
-              onClick={() => {
-                setPersonalPage(null);
-                setAttempt((value) => value + 1);
-              }}
-              size="sm"
-              variant="outline"
-            >
-              ลองใหม่
-            </Button>
+            {personalizationError || personalUnavailable
+              ? english
+                ? "Could not load your news"
+                : "โหลดข่าวเฉพาะคุณไม่สำเร็จ"
+              : english
+                ? "No personalized stories yet"
+                : "ยังไม่มีข่าวเฉพาะคุณ"}
+            {page.data.length > 0
+              ? english
+                ? " · Showing public news"
+                : " · กำลังแสดงข่าวทั่วไป"
+              : null}
+            {personalizationError || personalUnavailable ? (
+              <Button
+                onClick={() => {
+                  setPersonalPage(null);
+                  setAttempt((value) => value + 1);
+                }}
+                size="sm"
+                variant="outline"
+              >
+                {english ? "Retry" : "ลองใหม่"}
+              </Button>
+            ) : null}
           </div>
         ) : null}
 
-        {page.loading && !featured ? (
+        {personalLoading || (page.loading && !featured) ? (
           <StatePanel
             action={<Spinner className="text-primary" />}
             className="min-h-[25rem]"
-            title="กำลังรวบรวมข่าว…"
+            title={
+              personalLoading
+                ? english
+                  ? "Loading your news…"
+                  : "กำลังโหลดข่าวเฉพาะคุณ…"
+                : english
+                  ? "Loading news…"
+                  : "กำลังรวบรวมข่าว…"
+            }
           />
         ) : featured ? (
-          <FeaturedStory article={featured.article} signedIn={Boolean(signedIn)} stale={stale} />
+          <FeaturedStory
+            article={featured.article}
+            mode={mode}
+            reasons={featured.reasons}
+            signedIn={Boolean(signedIn)}
+            stale={stale}
+          />
         ) : (
           <StatePanel
             action={
               page.error || unavailable ? (
                 <Button onClick={refreshVisibleNews}>
-                  <RefreshCw /> ลองใหม่
+                  <RefreshCw /> {english ? "Retry" : "ลองใหม่"}
                 </Button>
               ) : undefined
             }
             className="min-h-[25rem]"
             description={
-              page.error || unavailable ? "กรุณาลองโหลดข่าวอีกครั้ง" : "ลองเลือกหมวดหรือภาษาอื่น"
+              page.error || unavailable
+                ? english
+                  ? "Please try again."
+                  : "กรุณาลองโหลดข่าวอีกครั้ง"
+                : english
+                  ? "Try another category or language."
+                  : "ลองเลือกหมวดหรือภาษาอื่น"
             }
             title={
               page.error
-                ? "โหลดข่าวไม่สำเร็จ"
+                ? english
+                  ? "Could not load news"
+                  : "โหลดข่าวไม่สำเร็จ"
                 : unavailable
-                  ? "ระบบอัปเดตข่าวไม่พร้อมใช้งานชั่วคราว"
-                  : "ยังไม่มีข่าวในหมวดนี้"
+                  ? english
+                    ? "News updates are temporarily unavailable"
+                    : "ระบบอัปเดตข่าวไม่พร้อมใช้งานชั่วคราว"
+                  : english
+                    ? "No stories in this category yet"
+                    : "ยังไม่มีข่าวในหมวดนี้"
             }
           />
         )}
 
-        {feedItems.length > 0 ? (
+        {!personalLoading && feedItems.length > 0 ? (
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             {feedItems.map(({ article, reasons }, index) => (
               <NewsCard
                 article={article}
                 imageIndex={(index + 1) % NEWS_IMAGES.length}
                 key={article.id}
+                mode={mode}
                 reasons={reasons}
                 signedIn={Boolean(signedIn)}
               />
@@ -313,33 +420,69 @@ export function NewsFeed({
           </div>
         ) : null}
 
-        {!showingPersonalized && page.error && featured ? (
+        {!personalLoading && !showingPersonalized && page.error && featured ? (
           <p className="text-center text-sm text-destructive" role="alert">
-            โหลดข่าวเพิ่มเติมไม่สำเร็จ โปรดลองอีกครั้ง
+            {english
+              ? "Could not load news. Please try again."
+              : "โหลดข่าวไม่สำเร็จ โปรดลองอีกครั้ง"}
+            {!page.nextCursor ? (
+              <Button variant="link" onClick={refreshVisibleNews}>
+                {english ? "Retry" : "ลองใหม่"}
+              </Button>
+            ) : null}
           </p>
         ) : null}
-        {!showingPersonalized && page.nextCursor ? (
+        {!personalLoading && !showingPersonalized && page.nextCursor ? (
           <Button
             className="self-center rounded-none"
             disabled={page.loading}
             onClick={() => void loadPage(publicMode, page.nextCursor ?? undefined)}
             variant="outline"
           >
-            {page.loading ? "กำลังโหลด…" : "โหลดข่าวเพิ่มเติม"}
+            {page.loading
+              ? english
+                ? "Loading…"
+                : "กำลังโหลด…"
+              : english
+                ? "Load more stories"
+                : "โหลดข่าวเพิ่มเติม"}
           </Button>
         ) : null}
       </div>
 
       <aside className="col-span-4 mt-10 flex min-w-0 flex-col gap-10 md:col-span-4 md:mt-0">
-        {pages.trending?.error ? (
+        {pages.trending?.loading && !pages.trending.data.length ? (
           <StatePanel
-            title="โหลดข่าวมาแรงไม่สำเร็จ"
-            action={<Button onClick={() => void loadPage("trending")}>ลองใหม่</Button>}
+            title={english ? "Loading trending news…" : "กำลังโหลดข่าวมาแรง…"}
+            action={<Spinner />}
+          />
+        ) : pages.trending?.error || pages.trending?.feedStatus === "unavailable" ? (
+          <StatePanel
+            title={
+              pages.trending.error
+                ? english
+                  ? "Could not load trending news"
+                  : "โหลดข่าวมาแรงไม่สำเร็จ"
+                : english
+                  ? "Trending news is temporarily unavailable"
+                  : "ข่าวมาแรงไม่พร้อมใช้งานชั่วคราว"
+            }
+            action={
+              <Button onClick={() => void loadPage("trending")}>
+                {english ? "Retry" : "ลองใหม่"}
+              </Button>
+            }
           />
         ) : (
-          <TrendingTopics articles={pages.trending?.data ?? []} signedIn={Boolean(signedIn)} />
+          <TrendingTopics
+            articles={pages.trending?.data ?? []}
+            english={english}
+            mode={mode}
+            stale={pages.trending?.feedStatus === "stale"}
+            signedIn={Boolean(signedIn)}
+          />
         )}
-        <AiFeedWidget context={aiContext} />
+        <AiFeedWidget context={aiContext} english={english} />
       </aside>
     </main>
   );
@@ -347,10 +490,14 @@ export function NewsFeed({
 
 function FeaturedStory({
   article,
+  mode,
+  reasons,
   signedIn,
   stale,
 }: {
   article: NewsArticle;
+  mode: Mode;
+  reasons: string[];
   signedIn: boolean;
   stale: boolean;
 }) {
@@ -374,8 +521,17 @@ function FeaturedStory({
           <Badge variant="outline">{newsCategoryLabels[article.category]}</Badge>
         </div>
         <h2 className="font-headline text-3xl leading-[1.08] tracking-[0.035em] uppercase transition-colors group-hover:text-primary sm:text-4xl md:text-[2.6rem]">
-          {article.headline}
+          <Link
+            href={storyHref(article, mode)}
+            prefetch={false}
+            onClick={() => recordNewsOpen(article.id, signedIn)}
+          >
+            {article.headline}
+          </Link>
         </h2>
+        {reasons.length ? (
+          <p className="font-label text-xs text-primary">{reasons.join(" · ")}</p>
+        ) : null}
         <p className="max-w-2xl text-base leading-7 text-foreground-warm md:text-lg">
           {article.summary}
         </p>
@@ -411,7 +567,19 @@ function FeaturedStory({
   );
 }
 
-function TrendingTopics({ articles, signedIn }: { articles: NewsArticle[]; signedIn: boolean }) {
+function TrendingTopics({
+  articles,
+  signedIn,
+  english,
+  mode,
+  stale,
+}: {
+  articles: NewsArticle[];
+  signedIn: boolean;
+  english: boolean;
+  mode: Mode;
+  stale: boolean;
+}) {
   return (
     <Card>
       <CardHeader className="flex flex-row items-center gap-2">
@@ -419,16 +587,20 @@ function TrendingTopics({ articles, signedIn }: { articles: NewsArticle[]; signe
         <CardTitle className="tracking-[0.04em]">Trending Topics</CardTitle>
       </CardHeader>
       <CardContent className="p-3">
+        {stale && mode !== "trending" ? (
+          <p className="px-2 text-sm text-muted-foreground">
+            {english ? "News updates are delayed" : "ข่าวใหม่อัปเดตล่าช้า"}
+          </p>
+        ) : null}
         {articles.length > 0 ? (
           <ol>
             {articles.slice(0, 5).map((article, index) => (
               <li className="border-b border-border last:border-0" key={article.id}>
-                <a
+                <Link
                   className="grid grid-cols-[1fr_auto] items-center gap-3 px-2 py-4 transition-colors hover:bg-surface-elevated"
-                  href={article.primaryUrl}
+                  href={storyHref(article, mode)}
+                  prefetch={false}
                   onClick={() => recordNewsOpen(article.id, signedIn)}
-                  rel="noopener noreferrer"
-                  target="_blank"
                 >
                   <span className="min-w-0">
                     <span className="block font-label text-[0.6rem] tracking-[0.1em] text-muted-foreground uppercase">
@@ -439,13 +611,13 @@ function TrendingTopics({ articles, signedIn }: { articles: NewsArticle[]; signe
                     </span>
                   </span>
                   <span className="font-label text-xs text-muted-foreground">#{index + 1}</span>
-                </a>
+                </Link>
               </li>
             ))}
           </ol>
         ) : (
           <p className="p-4 text-sm leading-6 text-muted-foreground">
-            ยังไม่มีหัวข้อที่กำลังมาแรงจาก News API
+            {english ? "No trending topics yet" : "ยังไม่มีหัวข้อที่กำลังมาแรง"}
           </p>
         )}
       </CardContent>
@@ -453,7 +625,7 @@ function TrendingTopics({ articles, signedIn }: { articles: NewsArticle[]; signe
   );
 }
 
-function AiFeedWidget({ context }: { context: NewsAiContext | null }) {
+function AiFeedWidget({ context, english }: { context: NewsAiContext | null; english: boolean }) {
   const intensity = context?.intensity ?? null;
   return (
     <Card className="goal-news-ai-glow relative overflow-hidden">
@@ -492,12 +664,16 @@ function AiFeedWidget({ context }: { context: NewsAiContext | null }) {
               </p>
             ) : null}
             <Button asChild className="mt-1 rounded-none">
-              <Link href={`/match/${context.fixtureId}`}>เปิด Match Analysis</Link>
+              <Link href={`/match/${context.fixtureId}${english ? "?newsLanguage=en" : ""}`}>
+                {english ? "Open match analysis" : "เปิด Match Analysis"}
+              </Link>
             </Button>
           </>
         ) : (
           <p className="text-sm leading-6 text-muted-foreground">
-            ยังไม่มีการแข่งขันในช่วงเวลานี้ ระบบจะแสดง AI context เมื่อ Fixture API ส่งข้อมูลมา
+            {english
+              ? "No match is available for analysis right now."
+              : "ยังไม่มีการแข่งขันสำหรับบทวิเคราะห์ในช่วงเวลานี้"}
           </p>
         )}
       </CardContent>

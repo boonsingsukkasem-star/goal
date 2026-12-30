@@ -284,6 +284,7 @@ export const footballPlayerProfileSchema = z.object({
 });
 
 export const footballLeagueProfileSchema = z.object({
+  seasons: z.array(footballSeasonSchema).max(50).optional(),
   standingsStatus: footballStandingsStatusSchema.optional(),
   fixtures: z.array(footballFixtureSummarySchema).max(20),
   league: footballLeagueSchema,
@@ -636,6 +637,7 @@ export const personalizedNewsReasonSchema = z.enum([
   "trending",
 ]);
 export const personalizedNewsResponseSchema = z.object({
+  feedStatus: newsArticlePageSchema.shape.feedStatus,
   data: z.array(
     z.object({
       article: newsArticleSchema,
@@ -645,6 +647,7 @@ export const personalizedNewsResponseSchema = z.object({
   generatedAt: z.iso.datetime(),
 });
 export const relatedNewsResponseSchema = z.object({
+  feedStatus: newsArticlePageSchema.shape.feedStatus,
   data: z.array(newsArticleSchema),
   fixtureId: z.number().int().positive(),
 });

@@ -1,4 +1,5 @@
-import type { NewsArticlePageDataItem } from "@goal-app/api-client";
+import type { NewsArticlePage, NewsArticlePageDataItem } from "@goal-app/api-client";
+import type { NewsCategory } from "@goal-app/contracts";
 
 import { getFixtureTeams } from "@/components/score/score-components";
 import { goalApi } from "@/lib/api";
@@ -20,19 +21,26 @@ export type NewsPageData = {
   initialError: boolean;
   feedStatus?: "current" | "stale" | "unavailable";
   trendingError: boolean;
+  trendingStatus?: NewsArticlePage["feedStatus"];
+  categoryPage?: NewsArticlePage | null;
   latest: NewsArticlePageDataItem[];
   nextCursor: string | null;
   trending: NewsArticlePageDataItem[];
 };
 
-export async function getNewsPageData(language: "th" | "en" = "th"): Promise<NewsPageData> {
+export async function getNewsPageData(
+  language: "th" | "en" = "th",
+  category?: NewsCategory,
+): Promise<NewsPageData> {
   const api = goalApi();
-  const [latestResult, trendingResult, liveResult, upcomingResult] = await Promise.allSettled([
-    api.listFootballNews({ language, limit: 20 }),
-    api.listTrendingFootballNews({ language, limit: 20 }),
-    api.listFootballFixtures({ limit: 1, liveOnly: true, order: "desc" }),
-    api.listFootballFixtures({ limit: 1, status: "upcoming", from: new Date().toISOString() }),
-  ]);
+  const [latestResult, trendingResult, liveResult, upcomingResult, categoryResult] =
+    await Promise.allSettled([
+      api.listFootballNews({ language, limit: 20 }),
+      api.listTrendingFootballNews({ language, limit: 20 }),
+      api.listFootballFixtures({ limit: 1, liveOnly: true, order: "desc" }),
+      api.listFootballFixtures({ limit: 1, status: "upcoming", from: new Date().toISOString() }),
+      category ? api.listFootballNews({ language, category, limit: 20 }) : undefined,
+    ]);
 
   const fixture =
     (liveResult.status === "fulfilled" ? liveResult.value.data[0] : null) ??
@@ -70,6 +78,9 @@ export async function getNewsPageData(language: "th" | "en" = "th"): Promise<New
     initialError: latestResult.status === "rejected",
     feedStatus: latestResult.status === "fulfilled" ? latestResult.value.feedStatus : undefined,
     trendingError: trendingResult.status === "rejected",
+    trendingStatus:
+      trendingResult.status === "fulfilled" ? trendingResult.value.feedStatus : undefined,
+    categoryPage: categoryResult.status === "fulfilled" ? categoryResult.value : null,
     latest: latestResult.status === "fulfilled" ? latestResult.value.data : [],
     nextCursor:
       latestResult.status === "fulfilled" ? (latestResult.value.nextCursor ?? null) : null,

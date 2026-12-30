@@ -1,37 +1,72 @@
 import type { ListFootballNewsCategory, ListFootballNewsParams } from "@goal-app/api-client";
-import { Link, router, useLocalSearchParams } from "expo-router";
+import { Link, router, useIsFocused, useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { NewsLanguagePicker } from "@/components/news-language-picker";
 import { goalApi } from "@/lib/api";
 import { useAuth } from "@/lib/auth/auth-context";
 import { isArticleId } from "@/lib/route-ids";
 import { newsWarning } from "@/lib/news-status";
 import { MobileNewsCard } from "@/lib/news-card";
 
-import type { NewsArticle } from "@goal-app/contracts";
+import type { NewsLanguage, PersonalizedNewsResponse } from "@goal-app/contracts";
 
 type Mode = "latest" | "trending" | "personalized";
 
-type NewsItem = { article: NewsArticle; reasons: string[] };
+type NewsItem = PersonalizedNewsResponse["data"][number];
 const categories = [
-  ["all", "ทุกหมวด"],
-  ["breaking", "ข่าวด่วน"],
-  ["transfer", "ซื้อขาย"],
-  ["match", "ผลแข่ง"],
-  ["injury", "บาดเจ็บ"],
-  ["lineup", "รายชื่อ"],
-  ["interview", "สัมภาษณ์"],
-  ["general", "ทั่วไป"],
+  ["all", "ทุกหมวด", "All"],
+  ["breaking", "ข่าวด่วน", "Breaking"],
+  ["transfer", "ซื้อขาย", "Transfers"],
+  ["match", "ผลแข่ง", "Matches"],
+  ["injury", "บาดเจ็บ", "Injuries"],
+  ["lineup", "รายชื่อ", "Lineups"],
+  ["interview", "สัมภาษณ์", "Interviews"],
+  ["general", "ทั่วไป", "General"],
 ] as const;
 
 export default function NewsScreen() {
-  const { articleId, tab } = useLocalSearchParams<{ articleId?: string; tab?: string }>();
+  const { articleId, tab, language, category } = useLocalSearchParams<{
+    articleId?: string;
+    tab?: string;
+    language?: string;
+    category?: string;
+  }>();
   const mode = !articleId && (tab === "trending" || tab === "personalized") ? tab : "latest";
+  const { session } = useAuth();
+  const selectedLanguage = language === "en" ? "en" : "th";
+  const selectedCategory =
+    mode === "latest" && !articleId
+      ? (categories.find(([value]) => value === category)?.[0] ?? "all")
+      : "all";
+  const owner = mode === "personalized" ? session?.user.id : undefined;
+  return (
+    <NewsFeed
+      key={JSON.stringify([articleId, mode, selectedLanguage, selectedCategory, owner])}
+      articleId={articleId}
+      mode={mode}
+      language={selectedLanguage}
+      category={selectedCategory}
+    />
+  );
+}
+
+function NewsFeed({
+  articleId,
+  mode,
+  language,
+  category,
+}: {
+  articleId?: string;
+  mode: Mode;
+  language: NewsLanguage;
+  category: ListFootballNewsCategory | "all";
+}) {
   const { session, loading: authLoading } = useAuth();
-  const [language, setLanguage] = useState<"th" | "en">("th");
-  const [category, setCategory] = useState<ListFootballNewsCategory | "all">("all");
+  const focused = useIsFocused();
+  const activePersonalized = mode !== "personalized" || focused;
   const [items, setItems] = useState<NewsItem[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [cursor, setCursor] = useState<string>();
@@ -39,7 +74,9 @@ export default function NewsScreen() {
   const [loading, setLoading] = useState(true);
   const [feedStatus, setFeedStatus] = useState<"current" | "stale" | "unavailable">();
   const [error, setError] = useState(false);
-  const notice = newsWarning(feedStatus, items.length > 0, mode === "trending");
+  const displayLanguage = articleId ? (items[0]?.article.language ?? language) : language;
+  const en = displayLanguage === "en";
+  const notice = newsWarning(feedStatus, items.length > 0, mode, displayLanguage);
   const userId = mode === "personalized" ? session?.user.id : undefined;
   const reset = () => {
     setFeedStatus(undefined);
@@ -51,18 +88,25 @@ export default function NewsScreen() {
   };
 
   function selectTab(tab: Mode) {
-    reset();
-    router.setParams({ tab, articleId: undefined });
+    if (tab === mode && !articleId && category === "all") {
+      reset();
+      return;
+    }
+    router.setParams({ tab, articleId: undefined, language: displayLanguage, category: undefined });
   }
 
   useEffect(() => {
+    if (!activePersonalized) return;
     let active = true;
     setLoading(true);
     setError(false);
     async function load() {
       if (articleId && !isArticleId(articleId)) return [];
       if (mode === "personalized") {
-        return userId ? (await goalApi.listMyFootballNews({ language, limit: 20 })).data : [];
+        if (!userId) return [];
+        const personalized = await goalApi.listMyFootballNews({ language, limit: 20 });
+        if (active) setFeedStatus(personalized.feedStatus);
+        return personalized.data;
       }
       const params: ListFootballNewsParams = articleId
         ? { articleId, limit: 1 }
@@ -78,7 +122,7 @@ export default function NewsScreen() {
           : await goalApi.listFootballNews(params);
       if (active && !cursor) setFeedStatus(page.feedStatus);
       if (active) setNextCursor(mode === "latest" && !articleId ? page.nextCursor : null);
-      return page.data.map((article) => ({ article, reasons: [] as string[] }));
+      return page.data.map((article) => ({ article, reasons: [] }));
     }
     void load()
       .then((data) => {
@@ -89,7 +133,7 @@ export default function NewsScreen() {
     return () => {
       active = false;
     };
-  }, [articleId, category, cursor, language, mode, retry, userId]);
+  }, [activePersonalized, articleId, category, cursor, language, mode, retry, userId]);
 
   return (
     <SafeAreaView className="flex-1 bg-background">
@@ -99,19 +143,22 @@ export default function NewsScreen() {
         </Link>
         <Text className="mt-7 font-label text-xs tracking-[2px] text-accent">AI-CURATED NEWS</Text>
         <Text className="mt-2 font-headline-thai text-5xl leading-[60px] text-foreground">
-          ข่าวที่สำคัญ{"\n"}
-          <Text className="text-primary">สำหรับคุณ</Text>
+          {en ? "Football news" : "ข่าวที่สำคัญ"}
+          {"\n"}
+          <Text className="text-primary">{en ? "for you" : "สำหรับคุณ"}</Text>
         </Text>
         <Text className="mt-3 font-body-thai leading-7 text-[#D9CFAC]">
-          สรุปจากหลายแหล่ง พร้อมลิงก์ต้นฉบับที่ตรวจสอบได้
+          {en
+            ? "AI summaries with links to the original reporting."
+            : "สรุปข่าวพร้อมลิงก์ต้นฉบับที่ตรวจสอบได้"}
         </Text>
 
         <View className="mt-6 flex-row flex-wrap gap-2">
           {(
             [
-              ["latest", "ล่าสุด"],
-              ["trending", "มาแรง"],
-              ["personalized", "สำหรับคุณ"],
+              ["latest", en ? "Latest" : "ล่าสุด"],
+              ["trending", en ? "Trending" : "มาแรง"],
+              ["personalized", en ? "For you" : "สำหรับคุณ"],
             ] as const
           ).map(([value, label]) => (
             <Pressable
@@ -134,41 +181,29 @@ export default function NewsScreen() {
 
         {articleId ? (
           <Pressable className="mt-4 self-start p-2" onPress={() => selectTab("latest")}>
-            <Text className="font-body-thai text-primary">← ดูข่าวทั้งหมด</Text>
+            <Text className="font-body-thai text-primary">
+              {en ? "← All news" : "← ดูข่าวทั้งหมด"}
+            </Text>
           </Pressable>
         ) : (
           <View className="mt-4 gap-3">
-            <View className="flex-row gap-2">
-              {(["th", "en"] as const).map((value) => (
-                <Pressable
-                  key={value}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: value === language }}
-                  className="rounded-xl border border-border px-4 py-2"
-                  onPress={() => {
-                    reset();
-                    setLanguage(value);
-                  }}
-                >
-                  <Text
-                    className={
-                      value === language ? "font-label text-primary" : "font-label text-muted"
-                    }
-                  >
-                    {value === "th" ? "ไทย" : "English"}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
+            <NewsLanguagePicker
+              language={language}
+              onChange={(value) => {
+                if (value !== language) router.setParams({ language: value });
+              }}
+            />
             {mode === "latest" && (
               <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                {categories.map(([value, label]) => (
+                {categories.map(([value, label, englishLabel]) => (
                   <Pressable
                     key={value}
                     className="mr-3 py-2"
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: category === value }}
                     onPress={() => {
-                      reset();
-                      setCategory(value);
+                      if (value === category) reset();
+                      else router.setParams({ category: value });
                     }}
                   >
                     <Text
@@ -178,7 +213,7 @@ export default function NewsScreen() {
                           : "font-body-thai text-muted"
                       }
                     >
-                      {label}
+                      {en ? englishLabel : label}
                     </Text>
                   </Pressable>
                 ))}
@@ -192,36 +227,44 @@ export default function NewsScreen() {
         ) : error && !cursor ? (
           <View className="mt-8 rounded-[28px] border border-primary/30 bg-surface p-7">
             <Text className="text-center font-body-thai text-foreground">
-              โหลดข่าวไม่ได้ชั่วคราว
+              {en ? "Could not load news." : "โหลดข่าวไม่ได้ชั่วคราว"}
             </Text>
             <Pressable
               className="mx-auto mt-4 rounded-full bg-primary px-5 py-3"
               onPress={() => setRetry((key) => key + 1)}
             >
-              <Text className="font-label text-black">ลองใหม่</Text>
+              <Text className="font-label text-black">{en ? "Retry" : "ลองใหม่"}</Text>
             </Pressable>
           </View>
         ) : mode === "personalized" && !session ? (
           <View className="mt-6 rounded-[28px] border border-accent/30 bg-surface p-7">
             <Text className="font-headline-thai text-3xl text-foreground">
-              ข่าวที่ตรงกับทีมของคุณ
+              {en ? "News about your teams" : "ข่าวที่ตรงกับทีมของคุณ"}
             </Text>
             <Text className="mt-2 font-body-thai leading-6 text-muted">
-              เข้าสู่ระบบและเพิ่มรายการโปรดเพื่อจัดอันดับข่าวให้คุณ
+              {en
+                ? "Sign in and add favorites to personalize your feed."
+                : "เข้าสู่ระบบและเพิ่มรายการโปรดเพื่อจัดอันดับข่าวให้คุณ"}
             </Text>
             <Link asChild href="/auth">
               <Pressable className="mt-4 items-center rounded-full bg-accent px-5 py-3">
-                <Text className="font-label text-black">เข้าสู่ระบบ</Text>
+                <Text className="font-label text-black">{en ? "Sign in" : "เข้าสู่ระบบ"}</Text>
               </Pressable>
             </Link>
           </View>
         ) : !items.length && notice ? (
           <Pressable className="mt-3" onPress={reset}>
-            <Text className="font-body-thai text-primary">ลองใหม่</Text>
+            <Text className="font-body-thai text-primary">{en ? "Retry" : "ลองใหม่"}</Text>
           </Pressable>
         ) : items.length === 0 ? (
           <Text className="mt-10 rounded-[28px] border border-border bg-surface p-7 text-center font-body-thai text-muted">
-            {articleId ? "ไม่พบข่าวนี้" : "ยังไม่มีข่าวในหมวดนี้"}
+            {articleId
+              ? en
+                ? "This story is unavailable."
+                : "ไม่พบข่าวนี้"
+              : en
+                ? "No stories to show yet."
+                : "ยังไม่มีข่าวในหมวดนี้"}
           </Text>
         ) : (
           <View className="mt-6 gap-4">
@@ -246,7 +289,17 @@ export default function NewsScreen() {
             }}
           >
             <Text className="font-label text-primary">
-              {loading ? "กำลังโหลด…" : error ? "โหลดไม่สำเร็จ · ลองใหม่" : "โหลดเพิ่มเติม"}
+              {loading
+                ? en
+                  ? "Loading…"
+                  : "กำลังโหลด…"
+                : error
+                  ? en
+                    ? "Could not load more · Retry"
+                    : "โหลดไม่สำเร็จ · ลองใหม่"
+                  : en
+                    ? "Load more"
+                    : "โหลดเพิ่มเติม"}
             </Text>
           </Pressable>
         )}

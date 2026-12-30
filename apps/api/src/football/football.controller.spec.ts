@@ -11,17 +11,32 @@ import { FootballController } from "./football.controller";
 function setup() {
   const refreshStandingsIfDue = vi.fn().mockResolvedValue(undefined);
   const getStandings = vi.fn().mockResolvedValue({ leagueId: 39, seasonId: 2026, data: [] });
+  const getLeague = vi.fn().mockResolvedValue({ season: { id: 75 }, standings: [] });
   const controller = new FootballController(
-    { getStandings } as unknown as FootballReadService,
+    { getStandings, getLeague } as unknown as FootballReadService,
     {} as FootballCronService,
     { refreshStandingsIfDue } as unknown as FootballSyncService,
     {} as FootballExploreService,
     {} as FootballComparisonCatalogService,
   );
-  return { controller, getStandings, refreshStandingsIfDue };
+  return { controller, getStandings, getLeague, refreshStandingsIfDue };
 }
 
 describe("FootballController standings", () => {
+  it("refreshes and reads only the season a visitor chose", async () => {
+    const { controller, getLeague, refreshStandingsIfDue } = setup();
+    await expect(controller.getLeague(39, 75)).resolves.toMatchObject({ season: { id: 75 } });
+    expect(refreshStandingsIfDue).toHaveBeenCalledWith(39, 75);
+    expect(getLeague).toHaveBeenCalledWith(39, 75);
+  });
+
+  it("does not fall back to the current table for an invalid season", async () => {
+    const { controller, getLeague, refreshStandingsIfDue } = setup();
+    await expect(controller.getLeague(39, 0)).rejects.toThrow(BadRequestException);
+    expect(refreshStandingsIfDue).not.toHaveBeenCalled();
+    expect(getLeague).not.toHaveBeenCalled();
+  });
+
   it.each(["getLeague", "getTeam", "getPlayer", "getFixture"] as const)(
     "validates IDs on %s before reading or refreshing data",
     async (method) => {

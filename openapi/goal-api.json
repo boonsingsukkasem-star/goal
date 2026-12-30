@@ -890,6 +890,16 @@
               }
             }
           },
+          "404": {
+            "description": "Resource was not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
           "503": {
             "description": "A required data dependency is unavailable",
             "content": {
@@ -915,6 +925,16 @@
             "in": "path",
             "schema": {
               "type": "number"
+            }
+          },
+          {
+            "name": "seasonId",
+            "required": false,
+            "in": "query",
+            "description": "GOAL season ID from this league. Defaults to the current or latest season.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
             }
           }
         ],
@@ -4642,6 +4662,54 @@
       "FootballLeagueProfile": {
         "type": "object",
         "properties": {
+          "seasons": {
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "endsOn": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "date",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "id": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "isCurrent": {
+                  "type": "boolean"
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                },
+                "startsOn": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "date",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": ["endsOn", "id", "isCurrent", "name", "startsOn"],
+              "additionalProperties": false
+            }
+          },
           "standingsStatus": {
             "type": "object",
             "properties": {
@@ -6219,6 +6287,10 @@
       "PersonalizedNewsResponse": {
         "type": "object",
         "properties": {
+          "feedStatus": {
+            "type": "string",
+            "enum": ["current", "stale", "unavailable"]
+          },
           "data": {
             "type": "array",
             "items": {
@@ -6396,6 +6468,10 @@
       "RelatedNewsResponse": {
         "type": "object",
         "properties": {
+          "feedStatus": {
+            "type": "string",
+            "enum": ["current", "stale", "unavailable"]
+          },
           "data": {
             "type": "array",
             "items": {

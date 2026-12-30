@@ -311,12 +311,17 @@ export class FootballReadService {
     const season = await this.supabase
       .getClient()
       .from("football_seasons")
-      .select("standings_status,standings_checked_at")
+      .select("standings_status,standings_checked_at,coverage")
       .eq("id", seasonId)
       .eq("league_id", leagueId)
       .maybeSingle();
+    if (!season.error && !season.data) throw new NotFoundException("League season not found");
     const availability = {
-      state: season.error ? "error" : (season.data?.standings_status ?? "pending"),
+      state: season.error
+        ? "error"
+        : season.data?.coverage?.standings === false
+          ? "unsupported"
+          : (season.data?.standings_status ?? "pending"),
       checkedAt: season.data?.standings_checked_at
         ? new Date(season.data.standings_checked_at).toISOString()
         : null,
@@ -337,7 +342,9 @@ export class FootballReadService {
     });
   }
 
-  private async profileFixtures(scope: { leagueId: number } | { teamId: number }) {
+  private async profileFixtures(
+    scope: { leagueId: number; seasonId: number } | { teamId: number },
+  ) {
     // A profile is keyed by GOAL IDs and may belong to an archived team or league.
     // Use the nearest stored games, even during a long off-season or provider outage.
     const now = new Date().toISOString();
@@ -353,7 +360,7 @@ export class FootballReadService {
       query =
         "teamId" in scope
           ? query.eq("team_filter.team_id", scope.teamId)
-          : query.eq("league_id", scope.leagueId);
+          : query.eq("league_id", scope.leagueId).eq("season_id", scope.seasonId);
       query = future
         ? query.gte("starts_at", now).not("api_football_id", "is", null)
         : query.lt("starts_at", now);
@@ -371,27 +378,40 @@ export class FootballReadService {
     return rows.map((row) => this.mapSummary(row, participants));
   }
 
-  async getLeague(leagueId: number) {
+  async getLeague(leagueId: number, seasonId?: number) {
     const client = this.supabase.getClient();
     const [league, seasonResult] = await Promise.all([
       this.entities.get("league", leagueId),
       client
         .from("football_seasons")
-        .select("*")
+        .select("id,name,year,is_current,starts_on,ends_on")
         .eq("league_id", leagueId)
-        .order("is_current", { ascending: false })
         .order("year", { ascending: false, nullsFirst: false })
         .order("starts_on", { ascending: false, nullsFirst: false })
         .order("id", { ascending: false })
-        .limit(1)
-        .maybeSingle(),
+        .limit(50),
     ]);
     if (seasonResult.error) this.unavailable(seasonResult.error);
     if (league.entityType !== "league") throw new NotFoundException("League not found");
 
-    const fixturesPromise = this.profileFixtures({ leagueId });
-    const standingsPromise = seasonResult.data
-      ? this.getStandings(leagueId, Number(seasonResult.data.id)).catch((error: unknown) => {
+    const seasons = (seasonResult.data ?? []).map((row) => ({
+      endsOn: row.ends_on,
+      id: Number(row.id),
+      isCurrent: Boolean(row.is_current),
+      name: row.name,
+      startsOn: row.starts_on,
+    }));
+    // API-Football can list a future season before declaring it current.
+    const season =
+      seasonId === undefined
+        ? (seasons.find((row) => row.isCurrent) ?? seasons[0] ?? null)
+        : seasons.find((row) => row.id === seasonId);
+    if (season === undefined) throw new NotFoundException("League season not found");
+    const fixturesPromise = season
+      ? this.profileFixtures({ leagueId, seasonId: season.id })
+      : Promise.resolve([]);
+    const standingsPromise = season
+      ? this.getStandings(leagueId, season.id).catch((error: unknown) => {
           if (!(error instanceof ServiceUnavailableException)) throw error;
           return { data: [], availability: { state: "error" as const, checkedAt: null } };
         })
@@ -406,15 +426,8 @@ export class FootballReadService {
         shortCode: league.shortCode,
         type: league.type,
       },
-      season: seasonResult.data
-        ? {
-            endsOn: seasonResult.data.ends_on,
-            id: Number(seasonResult.data.id),
-            isCurrent: Boolean(seasonResult.data.is_current),
-            name: seasonResult.data.name,
-            startsOn: seasonResult.data.starts_on,
-          }
-        : null,
+      season,
+      seasons,
       standings: standings.data,
       standingsStatus: "availability" in standings ? standings.availability : undefined,
     });

@@ -1,13 +1,18 @@
-import { describe, expect, it, jest } from "@jest/globals";
+import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { useLocalSearchParams } from "expo-router";
 import { Text } from "react-native";
 import { fireEvent, renderRouter, waitFor } from "expo-router/testing-library";
 
+import type { NewsArticle } from "@goal-app/contracts";
+
 import { goalApi } from "@/lib/api";
+import { RelatedNews } from "@/components/match/related-news";
 import NewsScreen from "../app/news";
 
 jest.mock("@/lib/api", () => ({
   goalApi: {
+    listMyFootballNews: jest.fn(),
+    listMatchRelatedNews: jest.fn(),
     listTrendingFootballNews: jest.fn(async () => ({
       data: [
         {
@@ -30,8 +35,9 @@ jest.mock("@/lib/api", () => ({
     })),
   },
 }));
+let mockMember: string | null = null;
 jest.mock("@/lib/auth/auth-context", () => ({
-  useAuth: () => ({ session: null, loading: false }),
+  useAuth: () => ({ session: mockMember ? { user: { id: mockMember } } : null, loading: false }),
 }));
 
 function NewsRoute() {
@@ -45,7 +51,95 @@ function NewsRoute() {
     </>
   );
 }
+const enArticle: NewsArticle = {
+  category: "breaking",
+  confidence: 0.9,
+  discoveredAt: "2026-12-01T00:00:00Z",
+  entities: [],
+  headline: "English report",
+  id: "c7776560-bdac-4eb8-bf7e-f4dbde209ba2",
+  importance: 90,
+  isBreaking: true,
+  language: "en",
+  primaryUrl: "https://reuters.com/sports/story",
+  sources: [
+    { domain: "reuters.com", title: "Football update", url: "https://reuters.com/sports/story" },
+  ],
+  summary: "Report summary",
+  summaryBullets: ["Verified detail"],
+  topicKey: "global:breaking",
+  updatedAt: "2026-12-01T00:00:00Z",
+};
+
 describe("NewsScreen", () => {
+  beforeEach(() => {
+    mockMember = null;
+    jest.clearAllMocks();
+  });
+  it("opens a language-specific trending link, then keeps that language and localizes personalization reasons", async () => {
+    mockMember = "member";
+    jest
+      .mocked(goalApi.listTrendingFootballNews)
+      .mockResolvedValueOnce({ data: [enArticle], feedStatus: "stale", nextCursor: null });
+    jest
+      .mocked(goalApi.listMyFootballNews)
+      .mockResolvedValueOnce({
+        data: [{ article: enArticle, reasons: ["favorite_team"] }],
+        generatedAt: enArticle.discoveredAt,
+        feedStatus: "stale",
+      });
+    const screen = await renderRouter(
+      { news: NewsScreen },
+      { initialUrl: "/news?tab=trending&language=en" },
+    );
+    expect(goalApi.listTrendingFootballNews).toHaveBeenCalledWith({ language: "en", limit: 10 });
+    expect(screen.getByText(/Trending news is out of date/)).toBeTruthy();
+    await fireEvent.press(screen.getByRole("tab", { name: "For you" }));
+    expect(goalApi.listMyFootballNews).toHaveBeenCalledWith({ language: "en", limit: 20 });
+    expect(screen.getByText("Favorite team")).toBeTruthy();
+    expect(screen.queryByText("favorite_team")).toBeNull();
+    expect(screen.queryByText(/Trending news is out of date/)).toBeNull();
+    expect(screen.getByText(/Personalized news is out of date/)).toBeTruthy();
+    expect(screen.getByText("• Verified detail")).toBeTruthy();
+  });
+  it("returns from an English article notification to the corresponding language feed", async () => {
+    jest
+      .mocked(goalApi.listFootballNews)
+      .mockResolvedValueOnce({ data: [enArticle], nextCursor: null });
+    const screen = await renderRouter(
+      { news: NewsScreen },
+      { initialUrl: "/news?articleId=" + enArticle.id },
+    );
+    expect(goalApi.listFootballNews).toHaveBeenCalledWith({ articleId: enArticle.id, limit: 1 });
+    await fireEvent.press(screen.getByText(/All news/));
+    expect(goalApi.listFootballNews).toHaveBeenLastCalledWith(
+      expect.objectContaining({ language: "en" }),
+    );
+  });
+  it("switches related match summaries to English, with language-specific retries", async () => {
+    jest
+      .mocked(goalApi.listMatchRelatedNews)
+      .mockResolvedValueOnce({ data: [], fixtureId: 44 })
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce({ data: [enArticle], fixtureId: 44, feedStatus: "stale" });
+    const screen = await renderRouter({ index: () => <RelatedNews fixtureId={44} /> });
+    expect(screen.getByText("ยังไม่มีข่าวที่เชื่อมกับแมตช์นี้")).toBeTruthy();
+    await fireEvent.press(screen.getByText("English"));
+    expect(goalApi.listMatchRelatedNews).toHaveBeenLastCalledWith(44, { language: "en", limit: 4 });
+    await fireEvent.press(screen.getByText(/Retry/));
+    expect(screen.getByText("English report")).toBeTruthy();
+    expect(screen.getByText(/Related news is out of date/)).toBeTruthy();
+    expect(screen.getByText("• Verified detail")).toBeTruthy();
+    expect(screen.getByText("reuters.com ↗")).toBeTruthy();
+  });
+  it("distinguishes an unavailable related news feed from an empty match", async () => {
+    jest
+      .mocked(goalApi.listMatchRelatedNews)
+      .mockResolvedValueOnce({ data: [], fixtureId: 44, feedStatus: "unavailable" });
+    const screen = await renderRouter({ index: () => <RelatedNews fixtureId={44} /> });
+    expect(screen.getByText(/ข่าวที่เกี่ยวข้องไม่พร้อมให้บริการ/)).toBeTruthy();
+    expect(screen.queryByText("ยังไม่มีข่าวที่เชื่อมกับแมตช์นี้")).toBeNull();
+  });
   it("clears the article deep link and keeps the active tab in the route", async () => {
     const screen = await renderRouter(
       { news: NewsRoute },

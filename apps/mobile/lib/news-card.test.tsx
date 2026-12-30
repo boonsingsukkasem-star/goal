@@ -1,8 +1,15 @@
-import { describe, expect, it } from "@jest/globals";
+import { afterEach, describe, expect, it, jest } from "@jest/globals";
 import type { NewsArticle } from "@goal-app/contracts";
-import { render } from "@testing-library/react-native";
+import { fireEvent, render, waitFor } from "@testing-library/react-native";
 
+import { Alert, Linking } from "react-native";
+
+import { goalApi } from "@/lib/api";
 import { MobileNewsCard } from "./news-card";
+
+jest.mock("@/lib/api", () => ({
+  goalApi: { recordNewsEngagement: jest.fn(async () => ({ recorded: true })) },
+}));
 
 const article: NewsArticle = {
   category: "breaking",
@@ -29,6 +36,48 @@ const article: NewsArticle = {
 };
 
 describe("MobileNewsCard", () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+    jest.clearAllMocks();
+  });
+  it("shows complete text and distinguishes citations from one publisher, including the original", async () => {
+    const open = jest.spyOn(Linking, "openURL").mockResolvedValue(true);
+    const summary = "An English summary with full context. ".repeat(25).trim();
+    const url = "https://reuters.com/sports/second";
+    const screen = await render(
+      <MobileNewsCard
+        signedIn
+        article={{
+          ...article,
+          language: "en",
+          summary,
+          summaryBullets: ["First point", "Last point"],
+          sources: [...article.sources, { domain: "reuters.com", title: "Second report", url }],
+        }}
+      />,
+    );
+    expect(screen.getByText("✦ " + summary).props.numberOfLines).toBeUndefined();
+    expect(screen.getByText("• Last point")).toBeTruthy();
+    expect(screen.getByText("Football update")).toBeTruthy();
+    expect(screen.getByText(/AI summary/)).toBeTruthy();
+    await fireEvent.press(screen.getByText("Second report"));
+    expect(open).toHaveBeenLastCalledWith(url);
+    await fireEvent.press(screen.getByText(/Read original story/));
+    expect(open).toHaveBeenLastCalledWith(article.primaryUrl);
+    await waitFor(() => expect(goalApi.recordNewsEngagement).toHaveBeenCalledTimes(2));
+  });
+  it("never logs engagement if a link cannot open or is not a safe HTTPS source", async () => {
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
+    const open = jest.spyOn(Linking, "openURL").mockRejectedValueOnce(new Error("offline"));
+    const screen = await render(
+      <MobileNewsCard signedIn article={{ ...article, primaryUrl: "file:///invalid" }} />,
+    );
+    await fireEvent.press(screen.getByText("reuters.com ↗"));
+    await fireEvent.press(screen.getByText(/อ่านต้นฉบับ/));
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(alert).toHaveBeenCalledTimes(2);
+    expect(goalApi.recordNewsEngagement).not.toHaveBeenCalled();
+  });
   it("keeps citations and AI disclosure visible on native", async () => {
     const screen = await render(<MobileNewsCard article={article} />);
     expect(screen.getByText("reuters.com ↗")).toBeTruthy();

@@ -9,7 +9,7 @@ import type {
   FootballStandings,
   FootballTeamProfile,
 } from "@goal-app/contracts";
-import { ApiExtraModels, ApiOkResponse, ApiOperation, ApiTags } from "@nestjs/swagger";
+import { ApiExtraModels, ApiOkResponse, ApiOperation, ApiQuery, ApiTags } from "@nestjs/swagger";
 
 import { assertPositiveId } from "../common/http/assert-positive-id";
 import { ApiPublicReadErrors } from "../common/openapi/api-error-responses";
@@ -96,7 +96,7 @@ export class FootballController {
     summary: "Get a league table for a season",
   })
   @ApiOkResponse({ schema: openApiSchemaRef(openApiSchemaNames.footballStandings) })
-  @ApiPublicReadErrors()
+  @ApiPublicReadErrors({ notFound: true })
   async getStandings(
     @Param("leagueId", ParseIntPipe) leagueId: number,
     @Query("seasonId", ParseIntPipe) seasonId: number,
@@ -116,13 +116,21 @@ export class FootballController {
     summary: "Get a league profile, table, and fixtures",
   })
   @ApiOkResponse({ schema: openApiSchemaRef(openApiSchemaNames.footballLeagueProfile) })
+  @ApiQuery({
+    name: "seasonId",
+    required: false,
+    description: "GOAL season ID from this league. Defaults to the current or latest season.",
+    schema: { type: "integer", minimum: 1 },
+  })
   @ApiPublicReadErrors({ notFound: true })
   async getLeague(
     @Param("leagueId", ParseIntPipe) leagueId: number,
+    @Query("seasonId", new ParseIntPipe({ optional: true })) seasonId?: number,
   ): Promise<FootballLeagueProfile> {
     assertPositiveId(leagueId, "leagueId");
-    const issue = await this.sync.refreshStandingsIfDue(leagueId);
-    const profile = await this.football.getLeague(leagueId);
+    if (seasonId !== undefined) assertPositiveId(seasonId, "seasonId");
+    const issue = await this.sync.refreshStandingsIfDue(leagueId, seasonId);
+    const profile = await this.football.getLeague(leagueId, seasonId);
     if (issue && profile.season)
       profile.standingsStatus = {
         state: issue,

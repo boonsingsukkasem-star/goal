@@ -1,4 +1,4 @@
-import { BadRequestException } from "@nestjs/common";
+import { BadRequestException, NotFoundException } from "@nestjs/common";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { describe, expect, it, vi } from "vitest";
 
@@ -8,7 +8,7 @@ import { FootballReadService } from "./football-read.service";
 
 function queryResult(data: unknown) {
   const query = {
-    eq: vi.fn(() => query),
+    eq: vi.fn((_column: string, _value: unknown) => query),
     not: vi.fn(() => query),
     gte: vi.fn(() => query),
     in: vi.fn(() => query),
@@ -87,16 +87,14 @@ describe("FootballReadService", () => {
     const from = vi.fn((table: string) =>
       table === "football_fixtures" ? source.shift()! : queryResult([]),
     );
-    const get = vi
-      .fn()
-      .mockResolvedValue({
-        entityType: "team",
-        id: 8,
-        founded: null,
-        imageUrl: null,
-        name: "Home",
-        shortCode: null,
-      });
+    const get = vi.fn().mockResolvedValue({
+      entityType: "team",
+      id: 8,
+      founded: null,
+      imageUrl: null,
+      name: "Home",
+      shortCode: null,
+    });
     const result = await service({ from } as unknown as Partial<SupabaseClient>, { get }).getTeam(
       8,
     );
@@ -108,14 +106,16 @@ describe("FootballReadService", () => {
   });
 
   it("preserves the league and fixture list when just the standings query fails", async () => {
-    const season = queryResult({
-      id: 9,
-      year: null,
-      name: "2025",
-      starts_on: null,
-      ends_on: null,
-      is_current: false,
-    });
+    const season = queryResult([
+      {
+        id: 9,
+        year: null,
+        name: "2025",
+        starts_on: null,
+        ends_on: null,
+        is_current: false,
+      },
+    ]);
     const broken = queryResult([]);
     broken.then = (resolve) => resolve({ data: null, error: { code: "57014" } });
     const from = vi.fn((table: string) =>
@@ -125,16 +125,14 @@ describe("FootballReadService", () => {
           ? broken
           : queryResult([]),
     );
-    const get = vi
-      .fn()
-      .mockResolvedValue({
-        entityType: "league",
-        id: 8,
-        imageUrl: null,
-        name: "League",
-        shortCode: null,
-        type: "League",
-      });
+    const get = vi.fn().mockResolvedValue({
+      entityType: "league",
+      id: 8,
+      imageUrl: null,
+      name: "League",
+      shortCode: null,
+      type: "League",
+    });
     const result = await service({ from } as unknown as Partial<SupabaseClient>, { get }).getLeague(
       8,
     );
@@ -146,6 +144,101 @@ describe("FootballReadService", () => {
       standings: [],
       standingsStatus: { state: "error" },
     });
+  });
+
+  it.each([
+    [undefined, 16],
+    [17, 17],
+  ] as const)(
+    "keeps season options newest first and scopes both fixtures and standings to selection %s",
+    async (requested, expected) => {
+      const seasons = queryResult([
+        {
+          id: 17,
+          name: "2026",
+          year: 2026,
+          starts_on: "2026-09-01",
+          ends_on: null,
+          is_current: false,
+        },
+        {
+          id: 16,
+          name: "2025",
+          year: 2025,
+          starts_on: "2025-09-01",
+          ends_on: null,
+          is_current: true,
+        },
+      ]);
+      seasons.maybeSingle.mockResolvedValue({ data: { standings_status: "pending" }, error: null });
+      const standings = queryResult([]);
+      const fixtures = queryResult([]);
+      const from = vi.fn((table: string) =>
+        table === "football_seasons"
+          ? seasons
+          : table === "football_standings"
+            ? standings
+            : fixtures,
+      );
+      const get = vi.fn().mockResolvedValue({
+        entityType: "league",
+        id: 8,
+        imageUrl: null,
+        name: "League",
+        shortCode: null,
+        type: "League",
+      });
+      const profile = await service({ from } as unknown as Partial<SupabaseClient>, {
+        get,
+      }).getLeague(8, requested);
+      expect(profile).toMatchObject({
+        season: { id: expected },
+        seasons: [{ id: 17 }, { id: 16 }],
+      });
+      expect(seasons.order).toHaveBeenCalledWith("year", { ascending: false, nullsFirst: false });
+      expect(standings.eq).toHaveBeenCalledWith("season_id", expected);
+      expect(fixtures.eq.mock.calls.filter(([column]) => column === "season_id")).toEqual([
+        ["season_id", expected],
+        ["season_id", expected],
+      ]);
+    },
+  );
+
+  it("rejects a season from another league instead of falling back to the default table", async () => {
+    const seasons = queryResult([]);
+    seasons.maybeSingle.mockResolvedValue({ data: null, error: null });
+    const from = vi.fn((table: string) =>
+      table === "football_seasons" ? seasons : queryResult([]),
+    );
+    const get = vi.fn().mockResolvedValue({
+      entityType: "league",
+      id: 8,
+      imageUrl: null,
+      name: "League",
+      shortCode: null,
+      type: "League",
+    });
+    const reader = service({ from } as unknown as Partial<SupabaseClient>, { get });
+    await expect(reader.getLeague(8, 99)).rejects.toBeInstanceOf(NotFoundException);
+    expect(from).not.toHaveBeenCalledWith("football_fixtures");
+    await expect(reader.getStandings(8, 99)).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it("distinguishes unsupported competition coverage from a pending data refresh", async () => {
+    const from = vi.fn((table: string) =>
+      queryResult(
+        table === "football_seasons"
+          ? {
+              coverage: { standings: false },
+              standings_status: "pending",
+              standings_checked_at: null,
+            }
+          : [],
+      ),
+    );
+    await expect(
+      service({ from } as unknown as Partial<SupabaseClient>).getStandings(8, 9),
+    ).resolves.toMatchObject({ availability: { state: "unsupported" }, data: [] });
   });
 
   it("keeps the match readable when optional statistics fail and normalizes database timestamps", async () => {
@@ -358,15 +451,13 @@ describe("FootballReadService", () => {
       },
     ]);
     const from = vi.fn(() => statistics);
-    const get = vi
-      .fn()
-      .mockResolvedValue({
-        entityType: "player",
-        displayName: "Player",
-        dateOfBirth: null,
-        imageUrl: null,
-        id: 301,
-      });
+    const get = vi.fn().mockResolvedValue({
+      entityType: "player",
+      displayName: "Player",
+      dateOfBirth: null,
+      imageUrl: null,
+      id: 301,
+    });
     const result = await service({ rpc, from } as unknown as Partial<SupabaseClient>, {
       get,
     }).getPlayer(301);

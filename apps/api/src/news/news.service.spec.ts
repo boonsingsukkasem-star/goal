@@ -5,7 +5,7 @@ import { NewsService } from "./news.service";
 
 const id = "0198b135-d9d0-7000-8000-000000000001";
 
-function setup(completed = false) {
+function setup(completed = false, fixtureAvailable = false) {
   const articles = {
     data: [],
     error: null,
@@ -22,8 +22,10 @@ function setup(completed = false) {
     {
       getClient: () => ({ from, rpc: vi.fn().mockResolvedValue({ data: [], error: null }) }),
     } as never,
-    {} as never,
-    { getFixtureSummariesByIds: vi.fn().mockResolvedValue([]) } as never,
+    { getClient: () => ({ rpc: vi.fn().mockResolvedValue({ data: [], error: null }) }) } as never,
+    {
+      getFixtureSummariesByIds: vi.fn().mockResolvedValue(fixtureAvailable ? [{ id: 42 }] : []),
+    } as never,
     { get: vi.fn().mockResolvedValue(null), set: vi.fn().mockResolvedValue(undefined) } as never,
   );
   return { articles, from, service };
@@ -68,8 +70,61 @@ describe("NewsService", () => {
     },
   );
 
+  it.each([
+    [new Date().toISOString(), "current"],
+    ["2020-05-01T00:00:00.000Z", "stale"],
+    [null, "unavailable"],
+  ] as const)(
+    "uses the latest story in the selected language for a quiet category (%s)",
+    async (latest, expected) => {
+      const { articles, from, service } = setup();
+      const health = {
+        ...articles,
+        data: latest ? [{ discovered_at: latest }] : [],
+        eq: vi.fn().mockReturnThis(),
+      };
+      from
+        .mockImplementationOnce(() => articles)
+        .mockImplementationOnce(() => health as typeof articles);
+      await expect(
+        service.listFeed({ language: "en", category: "transfer" }),
+      ).resolves.toMatchObject({
+        data: [],
+        feedStatus: expected,
+      });
+      expect(health.eq).toHaveBeenCalledWith("language", "en");
+      expect(health.eq).not.toHaveBeenCalledWith("category", expect.anything());
+    },
+  );
+
   it("returns 404 for an absent fixture before requesting related news", async () => {
     const { service } = setup();
     await expect(service.getRelated(99)).rejects.toBeInstanceOf(NotFoundException);
   });
+
+  it.each([
+    [true, "current"],
+    [false, "unavailable"],
+  ] as const)(
+    "reports ingestion health independently from empty personalized and match feeds (%s)",
+    async (completed, feedStatus) => {
+      const { service } = setup(completed, true);
+      await expect(service.getPersonalized("en", 8, {} as never)).resolves.toMatchObject({
+        data: [],
+        feedStatus,
+      });
+      await expect(service.getRelated(42)).resolves.toMatchObject({
+        fixtureId: 42,
+        data: [],
+        feedStatus,
+      });
+    },
+  );
+
+  it.each([0, -1, Number.MAX_SAFE_INTEGER + 1])(
+    "rejects invalid related fixture id %s",
+    async (id) => {
+      await expect(setup().service.getRelated(id)).rejects.toBeInstanceOf(BadRequestException);
+    },
+  );
 });
