@@ -238,6 +238,16 @@ describe("FootballReadService", () => {
     });
   });
 
+  it("finds played results with two scores, skipping awarded games and walkovers", async () => {
+    const query = queryResult([]);
+    const from = vi.fn(() => query);
+    const reader = service({ from } as unknown as Partial<SupabaseClient>);
+    await reader.listFixtures({ status: "played", order: "desc", limit: 1 });
+    expect(query.in).toHaveBeenCalledWith("state_code", ["FT", "AET", "PEN"]);
+    expect(query.gte).toHaveBeenCalledWith("home_score", 0);
+    expect(query.gte).toHaveBeenCalledWith("away_score", 0);
+  });
+
   it("filters final and upcoming states before applying the page limit", async () => {
     const query = queryResult([]);
     const from = vi.fn(() => query);

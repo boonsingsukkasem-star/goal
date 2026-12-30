@@ -724,10 +724,10 @@
             "name": "status",
             "required": false,
             "in": "query",
-            "description": "Filter by provider match state, independently of whether scores are populated",
+            "description": "Finished includes awards and walkovers. Played requires a completed game with both scores.",
             "schema": {
               "type": "string",
-              "enum": ["upcoming", "finished"]
+              "enum": ["upcoming", "finished", "played"]
             }
           },
           {
@@ -2555,8 +2555,8 @@
           },
           "status": {
             "type": "string",
-            "description": "Filter by provider match state, independently of whether scores are populated",
-            "enum": ["upcoming", "finished"]
+            "description": "Finished includes awards and walkovers. Played requires a completed game with both scores.",
+            "enum": ["upcoming", "finished", "played"]
           },
           "teamId": {
             "type": "number",

@@ -7,7 +7,7 @@
  */
 
 /**
- * Filter by provider match state, independently of whether scores are populated
+ * Finished includes awards and walkovers. Played requires a completed game with both scores.
  */
 export type FixtureListQueryDtoStatus =
   (typeof FixtureListQueryDtoStatus)[keyof typeof FixtureListQueryDtoStatus];
@@ -15,4 +15,5 @@ export type FixtureListQueryDtoStatus =
 export const FixtureListQueryDtoStatus = {
   upcoming: "upcoming",
   finished: "finished",
+  played: "played",
 } as const;

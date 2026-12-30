@@ -36,7 +36,7 @@ const listQuerySchema = z.object({
     .union([z.boolean(), z.enum(["true", "false"]).transform((value) => value === "true")])
     .optional(),
   order: z.enum(["asc", "desc"]).default("asc"),
-  status: z.enum(["upcoming", "finished"]).optional(),
+  status: z.enum(["upcoming", "finished", "played"]).optional(),
   teamId: z.coerce.number().int().positive().optional(),
   to: z.iso.datetime({ offset: true }).optional(),
 });
@@ -94,6 +94,10 @@ export class FootballReadService {
     }
     if (parsed.data.status === "finished")
       query = query.in("state_code", ["FT", "AET", "PEN", "AWD", "WO"]);
+    if (parsed.data.status === "played") {
+      query = query.in("state_code", ["FT", "AET", "PEN"]);
+      query = query.gte("home_score", 0).gte("away_score", 0);
+    }
     if (parsed.data.teamId) query = query.eq("team_filter.team_id", parsed.data.teamId);
     if (parsed.data.cursor) {
       const cursor = this.decodeCursor(parsed.data.cursor);

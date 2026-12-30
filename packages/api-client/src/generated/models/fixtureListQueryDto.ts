@@ -28,7 +28,7 @@ export interface FixtureListQueryDto {
   limit?: number;
   /** Chronological order; use desc for recent results */
   order?: FixtureListQueryDtoOrder;
-  /** Filter by provider match state, independently of whether scores are populated */
+  /** Finished includes awards and walkovers. Played requires a completed game with both scores. */
   status?: FixtureListQueryDtoStatus;
   /**
    * GOAL team identifier

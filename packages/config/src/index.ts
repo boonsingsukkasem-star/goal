@@ -13,7 +13,7 @@ export function getLatestResultQuery(date = new Date()) {
   return {
     from: new Date(date.getTime() - 365 * 86_400_000).toISOString(),
     to: date.toISOString(),
-    status: "finished",
+    status: "played",
     order: "desc",
     limit: 1,
   } as const;

@@ -12,4 +12,5 @@ export type ListFootballFixturesStatus =
 export const ListFootballFixturesStatus = {
   upcoming: "upcoming",
   finished: "finished",
+  played: "played",
 } as const;

@@ -86,7 +86,7 @@ describe("match calendar interactions", () => {
       await click("ดูผลการแข่งขันล่าสุดที่บันทึกไว้");
       expect(browserApi).toHaveBeenCalledWith({ optionalAuth: true });
       expect(list.mock.calls[0]?.[0]).toMatchObject({
-        status: "finished",
+        status: "played",
         order: "desc",
         limit: 1,
         to: "2026-12-31T16:59:55.000Z",

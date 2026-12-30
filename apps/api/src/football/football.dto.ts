@@ -85,13 +85,14 @@ export class FixtureListQueryDto {
   order?: "asc" | "desc";
 
   @ApiPropertyOptional({
-    description: "Filter by provider match state, independently of whether scores are populated",
-    enum: ["upcoming", "finished"],
+    description:
+      "Finished includes awards and walkovers. Played requires a completed game with both scores.",
+    enum: ["upcoming", "finished", "played"],
     type: String,
   })
   @IsOptional()
-  @IsIn(["upcoming", "finished"])
-  status?: "upcoming" | "finished";
+  @IsIn(["upcoming", "finished", "played"])
+  status?: "upcoming" | "finished" | "played";
 
   @ApiPropertyOptional({
     description: "GOAL team identifier",

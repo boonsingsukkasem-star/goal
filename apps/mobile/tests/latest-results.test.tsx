@@ -64,7 +64,7 @@ describe("Historical scores", () => {
       expect(await screen.findByText("Historical League")).toBeTruthy();
       expect(screen.getByText(/ผลการแข่งขันย้อนหลัง · 17 กันยายน 2569/)).toBeTruthy();
       const lookup = list.mock.calls.find(([p]) => p?.limit === 1)?.[0];
-      expect(lookup).toMatchObject({ limit: 1, order: "desc", status: "finished" });
+      expect(lookup).toMatchObject({ limit: 1, order: "desc", status: "played" });
       expect(Date.parse(lookup!.to!) - Date.parse(lookup!.from!)).toBe(365 * 86400000);
       expect(list.mock.lastCall?.[0]).toMatchObject({
         ...getBangkokDayWindow("2026-09-17"),

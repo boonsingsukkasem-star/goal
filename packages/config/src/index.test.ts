@@ -8,7 +8,7 @@ describe("football time windows", () => {
     expect(getLatestResultQuery(today)).toEqual({
       from: "2025-12-30T15:00:00.000Z",
       to: "2026-12-30T15:00:00.000Z",
-      status: "finished",
+      status: "played",
       order: "desc",
       limit: 1,
     });

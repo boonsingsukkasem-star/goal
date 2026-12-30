@@ -37,7 +37,7 @@ export type ListFootballFixturesParams = {
    */
   order?: ListFootballFixturesOrder;
   /**
-   * Filter by provider match state, independently of whether scores are populated
+   * Finished includes awards and walkovers. Played requires a completed game with both scores.
    */
   status?: ListFootballFixturesStatus;
   /**
