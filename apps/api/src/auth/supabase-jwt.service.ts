@@ -1,17 +1,23 @@
 import { Inject, Injectable, UnauthorizedException } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
-import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from "jose";
 import { z } from "zod";
 
 import type { Environment } from "../config/environment";
 import type { AuthPrincipal } from "./auth-principal";
 import { writeStructuredLog } from "../common/http/structured-log";
+import { SupabasePublicService } from "./supabase-public.service";
 
 const claimsSchema = z.object({
   app_metadata: z
     .object({ providers: z.array(z.enum(["email", "facebook", "google", "apple"])).optional() })
     .optional(),
   email: z.email(),
+  aud: z.union([
+    z.literal("authenticated"),
+    z.array(z.string()).refine((aud) => aud.includes("authenticated")),
+  ]),
+  iss: z.string(),
+  nbf: z.number().optional(),
   exp: z.number().int().positive(),
   role: z.literal("authenticated"),
   sub: z.uuid(),
@@ -20,29 +26,32 @@ const claimsSchema = z.object({
 @Injectable()
 export class SupabaseJwtService {
   private readonly issuer: string | null;
-  private readonly jwksUrl: URL | null;
-  private jwks: JWTVerifyGetKey | null = null;
-
-  constructor(@Inject(ConfigService) config: ConfigService<Environment, true>) {
+  constructor(
+    @Inject(ConfigService) config: ConfigService<Environment, true>,
+    @Inject(SupabasePublicService) private readonly supabase: SupabasePublicService,
+  ) {
     const url = config.get("SUPABASE_URL", { infer: true });
     this.issuer = url ? `${url.replace(/\/$/, "")}/auth/v1` : null;
-    this.jwksUrl = this.issuer
-      ? new URL(`${this.issuer}/.well-known/jwks.json`)
-      : null;
   }
 
   async verify(token: string): Promise<AuthPrincipal> {
-    if (!this.issuer || !this.jwksUrl) {
+    if (!this.issuer) {
       throw new UnauthorizedException("Authentication is not configured");
     }
 
     try {
-      this.jwks ??= createRemoteJWKSet(this.jwksUrl);
-      const { payload } = await jwtVerify(token, this.jwks, {
-        audience: "authenticated",
-        issuer: this.issuer,
-      });
-      const claims = claimsSchema.parse(payload);
+      // The Supabase SDK verifies the signature using the project's cached JWKS.
+      const { data, error } = await this.supabase.getClient().auth.getClaims(token);
+      if (error || !data) throw error ?? new Error("Missing verified claims");
+      const claims = claimsSchema.parse(data.claims);
+      const now = Math.floor(Date.now() / 1000);
+      if (
+        claims.iss !== this.issuer ||
+        claims.exp <= now ||
+        (claims.nbf !== undefined && claims.nbf > now)
+      ) {
+        throw new Error("Invalid token scope or lifetime");
+      }
       return {
         accessToken: token,
         email: claims.email,

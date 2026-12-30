@@ -31,8 +31,10 @@ import {
   readinessResponseSchema,
   userProfileSchema,
 } from "@goal-app/contracts";
-import type { SchemaObject } from "@nestjs/swagger/dist/interfaces/open-api-spec.interface";
+import type { OpenAPIObject } from "@nestjs/swagger";
 import { toJSONSchema, type ZodType } from "zod";
+
+type SchemaObject = NonNullable<NonNullable<OpenAPIObject["components"]>["schemas"]>[string];
 
 export const openApiSchemaNames = {
   aiAnalysisRequestResponse: "AiAnalysisRequestResponse",
