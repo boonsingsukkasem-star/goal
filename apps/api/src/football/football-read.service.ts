@@ -20,6 +20,7 @@ import { z } from "zod";
 
 import { SupabasePublicService } from "../auth/supabase-public.service";
 import { FootballProviderEntityService } from "./football-provider-entity.service";
+import { liveStatusCodes } from "./provider/api-football.schemas";
 
 // If provider access stops, the persisted is_live flag can outlive the match.
 // Stale rows remain available as last-known scores, without a fabricated final result.
@@ -88,7 +89,9 @@ export class FootballReadService {
         .gte("provider_last_processed_at", new Date(now - liveObservationTtlMs).toISOString())
         .gte("starts_at", new Date(now - liveKickoffTtlMs).toISOString());
     }
-    if (parsed.data.status === "upcoming") query = query.in("state_code", ["NS", "TBD"]);
+    if (parsed.data.status === "upcoming") {
+      query = query.in("state_code", ["NS", "TBD"]).gte("starts_at", new Date(now).toISOString());
+    }
     if (parsed.data.status === "finished")
       query = query.in("state_code", ["FT", "AET", "PEN", "AWD", "WO"]);
     if (parsed.data.teamId) query = query.eq("team_filter.team_id", parsed.data.teamId);
@@ -213,7 +216,7 @@ export class FootballReadService {
       sourceUpdatedAt: fixture.data.provider_last_processed_at
         ? new Date(fixture.data.provider_last_processed_at).toISOString()
         : null,
-      elapsed: fixture.data.elapsed ?? null,
+      elapsed: summary.state.code === null ? null : (fixture.data.elapsed ?? null),
       dataStatus,
       events: (events.data ?? []).map((row) => ({
         extraMinute: row.extra_minute,
@@ -298,7 +301,8 @@ export class FootballReadService {
       .eq("league_id", leagueId)
       .eq("season_id", seasonId)
       .order("group_id")
-      .order("position");
+      .order("position")
+      .order("team_id");
     if (error) this.unavailable(error);
     const season = await this.supabase
       .getClient()
@@ -330,26 +334,37 @@ export class FootballReadService {
   }
 
   private async profileFixtures(scope: { leagueId: number } | { teamId: number }) {
-    const now = Date.now();
-    const month = 30 * 86_400_000;
-    const [past, next] = await Promise.all([
-      this.listFixtures({
-        ...scope,
-        from: new Date(now - month).toISOString(),
-        to: new Date(now - 1).toISOString(),
-        order: "desc",
-        limit: 20,
-      }),
-      this.listFixtures({
-        ...scope,
-        from: new Date(now).toISOString(),
-        to: new Date(now + month).toISOString(),
-        order: "asc",
-        limit: 20,
-      }),
-    ]);
-    const recent = past.data.slice(0, Math.max(10, 20 - next.data.length)).reverse();
-    return [...recent, ...next.data.slice(0, 20 - recent.length)];
+    // A profile is keyed by GOAL IDs and may belong to an archived team or league.
+    // Use the nearest stored games, even during a long off-season or provider outage.
+    const now = new Date().toISOString();
+    const selection =
+      "teamId" in scope
+        ? "*, league:football_leagues!inner(*), team_filter:football_fixture_participants!inner(team_id)"
+        : "*, league:football_leagues!inner(*)";
+    const getSide = async (future: boolean) => {
+      let query = this.supabase
+        .getClient()
+        .from("football_fixtures")
+        .select(selection as string);
+      query =
+        "teamId" in scope
+          ? query.eq("team_filter.team_id", scope.teamId)
+          : query.eq("league_id", scope.leagueId);
+      query = future
+        ? query.gte("starts_at", now).not("api_football_id", "is", null)
+        : query.lt("starts_at", now);
+      const { data, error } = await query
+        .order("starts_at", { ascending: future })
+        .order("id", { ascending: future })
+        .limit(20);
+      if (error) this.unavailable(error);
+      return (data ?? []) as unknown as DataRow[];
+    };
+    const [past, next] = await Promise.all([getSide(false), getSide(true)]);
+    const recent = past.slice(0, Math.max(10, 20 - next.length)).reverse();
+    const rows = [...recent, ...next.slice(0, 20 - recent.length)];
+    const participants = await this.participantsFor(rows.map((row) => Number(row.id)));
+    return rows.map((row) => this.mapSummary(row, participants));
   }
 
   async getLeague(leagueId: number) {
@@ -360,9 +375,10 @@ export class FootballReadService {
         .from("football_seasons")
         .select("*")
         .eq("league_id", leagueId)
-        .not("year", "is", null)
         .order("is_current", { ascending: false })
-        .order("year", { ascending: false })
+        .order("year", { ascending: false, nullsFirst: false })
+        .order("starts_on", { ascending: false, nullsFirst: false })
+        .order("id", { ascending: false })
         .limit(1)
         .maybeSingle(),
     ]);
@@ -371,7 +387,10 @@ export class FootballReadService {
 
     const fixturesPromise = this.profileFixtures({ leagueId });
     const standingsPromise = seasonResult.data
-      ? this.getStandings(leagueId, Number(seasonResult.data.id))
+      ? this.getStandings(leagueId, Number(seasonResult.data.id)).catch((error: unknown) => {
+          if (!(error instanceof ServiceUnavailableException)) throw error;
+          return { data: [], availability: { state: "error" as const, checkedAt: null } };
+        })
       : Promise.resolve({ data: [], leagueId, seasonId: 0 });
     const [fixtures, standings] = await Promise.all([fixturesPromise, standingsPromise]);
     return footballLeagueProfileSchema.parse({
@@ -419,9 +438,38 @@ export class FootballReadService {
     if (player.entityType !== "player") throw new NotFoundException("Player not found");
     const { data: lineups, error: lineupError } = await client.rpc(
       "get_football_player_recent_fixtures",
-      { p_limit: 10, p_player_id: playerId },
+      { p_limit: 50, p_player_id: playerId },
     );
-    if (lineupError) this.unavailable(lineupError);
+    const now = Date.now();
+    // A starting XI may be published before kickoff. Only show games that have started.
+    let recent = ((lineups ?? []) as DataRow[]).filter(
+      (row) => Date.parse(String(row.starts_at)) <= now,
+    );
+    if (!recent.length) {
+      // Some competitions deliver player statistics without a lineup.
+      const { data, error } = await client
+        .from("football_fixture_player_statistics")
+        .select("fixture_id,team_id,statistics,fixture:football_fixtures!inner(name,starts_at)")
+        .eq("player_id", playerId)
+        .lte("fixture.starts_at", new Date(now).toISOString())
+        .order("fixture(starts_at)", { ascending: false })
+        .order("fixture_id", { ascending: false })
+        .limit(10);
+      if (error && lineupError) this.unavailable(lineupError);
+      if (error) this.logger.warn({ operation: "player_statistics", code: error.code, playerId });
+      recent = ((data ?? []) as unknown as DataRow[]).map((row) => {
+        const fixture = row.fixture as DataRow;
+        const number = Array.isArray(row.statistics) ? row.statistics[0]?.games?.number : null;
+        return {
+          fixture_id: row.fixture_id,
+          fixture_name: fixture.name,
+          starts_at: fixture.starts_at,
+          team_id: row.team_id,
+          jersey_number: Number.isInteger(number) ? number : null,
+        };
+      });
+      if (lineupError && !recent.length) this.unavailable(lineupError);
+    }
     return footballPlayerProfileSchema.parse({
       player: {
         dateOfBirth: player.dateOfBirth,
@@ -429,7 +477,7 @@ export class FootballReadService {
         id: player.id,
         imageUrl: player.imageUrl,
       },
-      recentFixtures: ((lineups ?? []) as DataRow[]).map((row) => ({
+      recentFixtures: recent.slice(0, 10).map((row) => ({
         fixtureId: row.fixture_id,
         fixtureName: row.fixture_name,
         jerseyNumber: row.jersey_number,
@@ -463,7 +511,16 @@ export class FootballReadService {
       Boolean(row.is_live) &&
       Date.parse(String(row.provider_last_processed_at)) >= now - liveObservationTtlMs &&
       Date.parse(String(row.starts_at)) >= now - liveKickoffTtlMs;
-    const staleLive = Boolean(row.is_live) && !live;
+    // The provider cutover reset is_live, but legacy in-play status codes survive.
+    const code = String(row.state_code ?? "");
+    const inProgress =
+      Boolean(row.is_live) ||
+      liveStatusCodes.has(code) ||
+      code.startsWith("INPLAY") ||
+      code === "BREAK";
+    const missedKickoff =
+      ["NS", "TBD"].includes(code) && Date.parse(String(row.starts_at)) < now - liveKickoffTtlMs;
+    const unknownResult = (inProgress && !live) || missedKickoff;
     return {
       awayScore: row.away_score as number | null,
       homeScore: row.home_score as number | null,
@@ -492,9 +549,9 @@ export class FootballReadService {
         : null,
       startsAt: new Date(String(row.starts_at)).toISOString(),
       state: {
-        code: staleLive ? null : (row.state_code as string | null),
+        code: unknownResult ? null : (row.state_code as string | null),
         id: Number(row.state_id),
-        name: staleLive ? "รออัปเดตผล" : (row.state_name as string | null),
+        name: unknownResult ? "รออัปเดตผล" : (row.state_name as string | null),
       },
     };
   }
@@ -510,8 +567,13 @@ export class FootballReadService {
   }
 
   private mapStandingDetails(value: unknown): Record<string, number | null> {
+    const numeric = (raw: unknown) => {
+      if (typeof raw !== "number" && (typeof raw !== "string" || !raw.trim())) return null;
+      const number = Number(raw);
+      return Number.isFinite(number) ? number : null;
+    };
     if (value && typeof value === "object" && !Array.isArray(value))
-      return value as Record<string, number | null>;
+      return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, numeric(item)]));
     if (!Array.isArray(value)) return {};
     return Object.fromEntries(
       value.flatMap((item) => {
@@ -520,8 +582,7 @@ export class FootballReadService {
         const key = String(
           (row.type as DataRow | undefined)?.developer_name ?? row.type_id ?? "unknown",
         );
-        const numeric = row.value === null ? null : Number(row.value);
-        return [[key, Number.isNaN(numeric) ? null : numeric]];
+        return [[key, numeric(row.value)]];
       }),
     );
   }

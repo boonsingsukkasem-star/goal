@@ -9,5 +9,6 @@ import type { NotificationHistoryResponseDataItem } from "./notificationHistoryR
 
 export interface NotificationHistoryResponse {
   data: NotificationHistoryResponseDataItem[];
+  /** @nullable */
   nextCursor: string | null;
 }

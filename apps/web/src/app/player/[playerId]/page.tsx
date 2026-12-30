@@ -15,7 +15,7 @@ import { goalApi } from "@/lib/api";
 export default async function PlayerPage({ params }: { params: Promise<{ playerId: string }> }) {
   await connection();
   const id = Number((await params).playerId);
-  if (!Number.isInteger(id) || id <= 0) notFound();
+  if (!Number.isSafeInteger(id) || id <= 0) notFound();
   const profile = await goalApi()
     .getFootballPlayer(id)
     .catch((error: unknown) => {

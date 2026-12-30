@@ -11,5 +11,6 @@ import type { PersonalizedFeedResponseDataItemFixtureParticipantsItemTeam } from
 export type PersonalizedFeedResponseDataItemFixtureParticipantsItem = {
   location: PersonalizedFeedResponseDataItemFixtureParticipantsItemLocation;
   team: PersonalizedFeedResponseDataItemFixtureParticipantsItemTeam;
+  /** @nullable */
   winner: boolean | null;
 };

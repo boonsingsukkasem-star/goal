@@ -7,6 +7,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import { BackButton } from "@/components/back-button";
 import { goalApi } from "@/lib/api";
+import { footballRouteId } from "@/lib/route-ids";
 import { fixtureRefreshMs } from "@/lib/fixture-status";
 import { AiMatchPanel } from "@/components/match/ai-match-panel";
 import { MatchCommunityPanel } from "@/components/match/match-community-panel";
@@ -23,8 +24,8 @@ export default function MatchScreen() {
 
   useEffect(() => {
     if (!focused) return;
-    const id = Number(fixtureId);
-    if (!Number.isSafeInteger(id) || id <= 0) {
+    const id = footballRouteId(fixtureId);
+    if (!id) {
       setFixture(null);
       setError("not_found");
       setLoading(false);
@@ -95,7 +96,13 @@ export default function MatchScreen() {
           </Text>
         ) : (
           <>
-            {error === "unavailable" && (
+            {fixture.source === "archived" && (
+              <Text className="mt-4 font-body-thai text-primary">
+                ข้อมูลจากคลังการแข่งขัน ไม่มีการอัปเดตสด
+              </Text>
+            )}
+            {(error === "unavailable" ||
+              Object.values(fixture.dataStatus ?? {}).some(({ state }) => state === "error")) && (
               <Pressable className="mt-4" onPress={() => setRetryKey((n) => n + 1)}>
                 <Text className="font-body-thai text-primary">อัปเดตข้อมูลไม่ได้ · ลองใหม่</Text>
               </Pressable>

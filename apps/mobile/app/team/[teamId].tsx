@@ -8,6 +8,7 @@ import { FootballFixtureList } from "@/components/football-fixture-list";
 import { FavoriteButton } from "@/components/favorite-button";
 import { BackButton } from "@/components/back-button";
 import { goalApi } from "@/lib/api";
+import { footballRouteId } from "@/lib/route-ids";
 
 export default function TeamScreen() {
   const { teamId } = useLocalSearchParams<{ teamId: string }>();
@@ -15,8 +16,8 @@ export default function TeamScreen() {
   const [error, setError] = useState<"absent" | "unavailable" | null>(null);
   const [retry, setRetry] = useState(0);
   useEffect(() => {
-    const id = Number(teamId);
-    if (!Number.isInteger(id) || id <= 0) {
+    const id = footballRouteId(teamId);
+    if (!id) {
       setError("absent");
       return;
     }
@@ -84,7 +85,7 @@ export default function TeamScreen() {
               <Text className="font-headline-thai text-2xl text-foreground">
                 โปรแกรมและผลการแข่งขัน
               </Text>
-              <FootballFixtureList fixtures={profile.fixtures} />
+              <FootballFixtureList fixtures={profile.fixtures} linkLeague />
             </View>
           </>
         )}

@@ -24,6 +24,7 @@ import { AppState, Platform } from "react-native";
 
 import { AuthProvider, useAuth } from "@/lib/auth/auth-context";
 import { refreshPushRegistrationIfGranted } from "@/lib/notifications/register";
+import { notificationDestination } from "@/lib/route-ids";
 
 import "../global.css";
 
@@ -86,17 +87,9 @@ export default function RootLayout() {
       const request = response.notification.request;
       if (handledNotification.current === request.identifier) return;
       handledNotification.current = request.identifier;
-      const articleId = request.content.data?.articleId;
-      if (typeof articleId === "string" && articleId.length > 0) {
-        router.push({ pathname: "/news", params: { articleId } });
-        void Notifications.clearLastNotificationResponseAsync().catch(() => undefined);
-        return;
-      }
-      const fixtureId = Number(request.content.data?.fixtureId);
-      if (Number.isInteger(fixtureId) && fixtureId > 0) {
-        router.push({ pathname: "/match/[fixtureId]", params: { fixtureId: String(fixtureId) } });
-        void Notifications.clearLastNotificationResponseAsync().catch(() => undefined);
-      }
+      const destination = notificationDestination(request.content.data);
+      if (destination) router.push(destination);
+      void Notifications.clearLastNotificationResponseAsync().catch(() => undefined);
     };
     void Notifications.getLastNotificationResponseAsync()
       .then(openFixture)

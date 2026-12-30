@@ -11,5 +11,6 @@ import type { MatchFollowsResponseDataItemFixtureParticipantsItemTeam } from "./
 export type MatchFollowsResponseDataItemFixtureParticipantsItem = {
   location: MatchFollowsResponseDataItemFixtureParticipantsItemLocation;
   team: MatchFollowsResponseDataItemFixtureParticipantsItemTeam;
+  /** @nullable */
   winner: boolean | null;
 };

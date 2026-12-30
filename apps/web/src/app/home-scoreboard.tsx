@@ -6,7 +6,8 @@ import type {
   NewsArticlePageDataItem,
 } from "@goal-app/api-client";
 import { AntennaSignal as Radio } from "iconoir-react";
-import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { AiMatchSpotlight, FeaturedNews, LiveMatchCard } from "@/components/score/score-components";
 import type { MatchCardInsight } from "@/components/score/types";
@@ -49,44 +50,43 @@ export function HomeScoreboard({
   const [error, setError] = useState(initialLiveError);
   const [feedIssue, setFeedIssue] = useState(feedIssueMessage(initialFeed?.issueCode));
   const [loading, setLoading] = useState(false);
+  const pending = useRef<AbortController | null>(null);
   const loadLive = useCallback(async () => {
+    if (pending.current) return;
+    const request = new AbortController();
+    pending.current = request;
     setLoading(true);
     try {
-      const result = await goalApi().listFootballFixtures(liveHomeQuery());
+      const result = await goalApi().listFootballFixtures(liveHomeQuery(), {
+        signal: request.signal,
+      });
+      if (request.signal.aborted) return;
       setLiveFixtures(result.data);
       setFeedIssue(feedIssueMessage(result.feed?.issueCode));
       setError(false);
     } catch {
-      setError(true);
+      if (!request.signal.aborted) setError(true);
     } finally {
-      setLoading(false);
+      if (pending.current === request) {
+        pending.current = null;
+        setLoading(false);
+      }
     }
   }, []);
 
   useEffect(() => {
-    let active = true;
-    let pending = false;
-    const timer = window.setInterval(async () => {
-      if (pending || document.visibilityState === "hidden") return;
-      pending = true;
-      try {
-        const result = await goalApi().listFootballFixtures(liveHomeQuery());
-        if (active) {
-          setLiveFixtures(result.data);
-          setFeedIssue(feedIssueMessage(result.feed?.issueCode));
-          setError(false);
-        }
-      } catch {
-        if (active) setError(true);
-      } finally {
-        pending = false;
-      }
-    }, 15_000);
-    return () => {
-      active = false;
-      window.clearInterval(timer);
+    const refresh = () => {
+      if (document.visibilityState !== "hidden") void loadLive();
     };
-  }, []);
+    const timer = window.setInterval(refresh, 15_000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      pending.current?.abort();
+      pending.current = null;
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [loadLive]);
 
   const featuredFixture =
     liveFixtures[0] ?? initialFixtures.find(isFixtureUpcoming) ?? initialFixtures[0];
@@ -95,13 +95,23 @@ export function HomeScoreboard({
     <main className="mx-auto flex min-h-screen w-full max-w-7xl flex-col gap-10 px-4 py-6 md:px-8 md:py-12">
       <h1 className="sr-only">ฟุตบอลวันนี้</h1>
       <section aria-labelledby="live-now-title" className="flex flex-col gap-4">
-        <SectionHeading live>
+        <SectionHeading
+          live
+          action={
+            <Link className="text-sm font-semibold text-primary hover:underline" href="/live">
+              ดูผลบอลสดทั้งหมด
+            </Link>
+          }
+        >
           <span id="live-now-title">Live Now</span>
         </SectionHeading>
-        {error && (
-          <p className="text-sm text-destructive" role="alert">
-            อัปเดต Live ไม่สำเร็จ ข้อมูลอาจไม่ใช่สถานะล่าสุด
-          </p>
+        {(error || feedIssue) && liveFixtures.length > 0 && (
+          <div className="flex items-center justify-between gap-3 text-sm" role="alert">
+            <span>{feedIssue ?? "อัปเดต Live ไม่สำเร็จ"} · ข้อมูลอาจไม่ใช่สถานะล่าสุด</span>
+            <Button disabled={loading} onClick={() => void loadLive()} size="sm" variant="outline">
+              {loading ? "กำลังโหลด…" : "ลองอีกครั้ง"}
+            </Button>
+          </div>
         )}
         <div className="-mx-4 flex gap-4 overflow-x-auto px-4 pb-4 md:mx-0 md:px-0">
           {liveFixtures.length > 0 ? (

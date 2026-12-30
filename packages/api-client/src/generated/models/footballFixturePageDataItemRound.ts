@@ -8,5 +8,6 @@
 
 export type FootballFixturePageDataItemRound = {
   id: number | null;
+  /** @nullable */
   name: string | null;
 } | null;

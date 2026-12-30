@@ -11,5 +11,6 @@ import type { FootballLeagueProfileFixturesItemParticipantsItemTeam } from "./fo
 export type FootballLeagueProfileFixturesItemParticipantsItem = {
   location: FootballLeagueProfileFixturesItemParticipantsItemLocation;
   team: FootballLeagueProfileFixturesItemParticipantsItemTeam;
+  /** @nullable */
   winner: boolean | null;
 };

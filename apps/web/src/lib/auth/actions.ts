@@ -37,6 +37,14 @@ function loginError(code: string, mode?: "forgot" | "reset" | "signup", next = "
   redirect(`/login?${params.toString()}`);
 }
 
+async function endSession(
+  supabase: Awaited<ReturnType<typeof createSupabaseServerClient>>,
+  scope: "local" | "global",
+) {
+  const { error } = await supabase.auth.signOut({ scope }).catch(() => ({ error: true }));
+  if (error) loginError(scope === "local" ? "sign-out" : "password-sign-out");
+}
+
 export async function signInWithPassword(formData: FormData): Promise<void> {
   const next = authReturnPath(formData.get("next"));
   const email = value(formData, "email");
@@ -109,7 +117,7 @@ export async function updatePassword(formData: FormData): Promise<void> {
   if (!userData.user) loginError("reset-session", "forgot");
   const { error } = await supabase.auth.updateUser({ password });
   if (error) loginError("password-update", "reset");
-  await supabase.auth.signOut();
+  await endSession(supabase, "global");
   redirect("/login?message=password-updated");
 }
 
@@ -166,7 +174,7 @@ export async function updateProfile(formData: FormData): Promise<void> {
 
 export async function signOut(): Promise<void> {
   const supabase = await createSupabaseServerClient();
-  await supabase.auth.signOut();
+  await endSession(supabase, "local");
   redirect("/");
 }
 

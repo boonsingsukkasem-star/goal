@@ -20,9 +20,11 @@ export function exchangeCallback(code: string) {
     return "redirectType" in data && data.redirectType === "recovery";
   });
   pending = { code, result };
-  setTimeout(() => {
+  const clear = () => {
     if (pending?.result === result) pending = undefined;
-  }, 15_000);
+  };
+  // Only cache successful exchanges. A transient failure must be retryable immediately.
+  void result.then(() => setTimeout(clear, 15_000), clear);
   return result;
 }
 

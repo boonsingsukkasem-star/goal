@@ -9,9 +9,12 @@ import type { FootballLeagueProfileStandingsItemDetails } from "./footballLeague
 import type { FootballLeagueProfileStandingsItemTeam } from "./footballLeagueProfileStandingsItemTeam";
 
 export type FootballLeagueProfileStandingsItem = {
+  /** @nullable */
   groupName?: string | null;
   details: FootballLeagueProfileStandingsItemDetails;
+  /** @nullable */
   form: string | null;
+  /** @nullable */
   movement: string | null;
   /**
    * @minimum -9007199254740991

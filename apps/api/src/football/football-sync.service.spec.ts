@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiFootballRequestError } from "./provider/api-football.service";
 import { FootballSyncService } from "./football-sync.service";
 import fixture from "./provider/__fixtures__/finished-match.json";
@@ -24,10 +24,20 @@ function setup() {
   q.then = vi.fn((resolve: (value: unknown) => unknown) =>
     resolve({ data: [{ api_football_id: 1636285 }], error: null }),
   );
+  const follows = {
+    eq: vi.fn(() => follows),
+    in: vi.fn((_column: string, _ids: number[]) => follows),
+    limit: vi.fn().mockResolvedValue({ data: [], error: null }),
+  };
   const client = { rpc, from: vi.fn(() => q) };
+  q.select!.mockImplementation((columns: string) =>
+    columns.includes("match_follows") ? follows : q,
+  );
+  const notifications = { stageFixtureNotifications: vi.fn().mockResolvedValue(undefined) };
   const provider = {
     subscription: vi.fn().mockResolvedValue({ free: false }),
     getInplayLivescores: vi.fn().mockResolvedValue([]),
+    getFixture: vi.fn().mockResolvedValue(fixture),
     getFixtureDetails: vi.fn().mockResolvedValue([]),
     getFixturesPage: vi.fn(),
     getStandings: vi.fn().mockResolvedValue([]),
@@ -44,11 +54,183 @@ function setup() {
     config as never,
     football as never,
     aiOutbox as never,
-    {} as never,
+    notifications as never,
   );
-  return { service, provider, rpc, q, config };
+  return { service, provider, rpc, q, config, follows, notifications };
 }
+function match(id: number, code: string, minutesSinceKickoff: number) {
+  const raw = apiFootballFixtureSchema.parse(fixture);
+  raw.fixture.id = id;
+  raw.fixture.date = new Date(Date.now() - minutesSinceKickoff * 60_000).toISOString();
+  raw.fixture.status.short = code;
+  delete raw.statistics;
+  return raw;
+}
+
+describe("followed fixture notifications", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("queries only followed live fixtures in batches of 100 and merges the detail shortlist", async () => {
+    vi.stubEnv("VERCEL_ENV", "production");
+    vi.stubEnv("VERCEL", "1");
+    const { service, provider, notifications, follows, q } = setup();
+    const live = Array.from({ length: 101 }, (_, i) => match(1000 + i, "1H", 23));
+    provider.getInplayLivescores.mockResolvedValue(live);
+    provider.getFixtureDetails.mockResolvedValue([live[0], match(1111, "FT", 117)]);
+    follows.limit
+      .mockResolvedValueOnce({ data: [{ id: 701 }], error: null })
+      .mockResolvedValueOnce({ data: [{ id: 702 }], error: null });
+    await service.syncLive(true);
+    expect(follows.in.mock.calls.map(([, ids]) => ids.length)).toEqual([100, 2]);
+    expect(follows.in.mock.calls[1]?.[1]).toEqual([1100, 1111]);
+    expect(q.select).toHaveBeenCalledWith(expect.stringContaining("match_follows!inner"));
+    expect(follows.eq).toHaveBeenCalledWith("match_follows.notifications_enabled", true);
+    expect(follows.limit).toHaveBeenCalledWith(1, { referencedTable: "match_follows" });
+    expect(notifications.stageFixtureNotifications.mock.calls).toEqual([[701], [702]]);
+    expect(provider.getInplayLivescores).toHaveBeenCalledTimes(1);
+    expect(provider.getFixtureDetails).toHaveBeenCalledTimes(1);
+  });
+
+  it("stages recent lineups and half-time after on-demand detail refresh without automatic AI", async () => {
+    vi.stubEnv("VERCEL_ENV", "production");
+    vi.stubEnv("VERCEL", "1");
+    const { service, provider, notifications, follows, q } = setup();
+    const lineup = match(11, "NS", -35);
+    const half = match(22, "HT", 51);
+    delete half.events;
+    delete half.lineups;
+    follows.limit.mockResolvedValue({ data: [{ id: 77 }], error: null });
+    for (const raw of [lineup, half]) {
+      q.maybeSingle!.mockResolvedValue({
+        data: {
+          api_football_id: raw.fixture.id,
+          starts_at: raw.fixture.date,
+          detail_checked_at: null,
+          is_live: false,
+          state_code: "NS",
+        },
+        error: null,
+      });
+      provider.getFixture.mockResolvedValue(raw);
+      await service.refreshFixtureIfDue(77);
+    }
+    expect(notifications.stageFixtureNotifications.mock.calls).toEqual([[77], [77]]);
+  });
+
+  it("does not replay history, distant kickoffs, unannounced lineups or standalone development sync", async () => {
+    const { service, provider, notifications, follows } = setup();
+    vi.stubEnv("VERCEL_ENV", "production");
+    vi.stubEnv("VERCEL", "1");
+    const empty = match(14, "NS", -30);
+    empty.lineups = [];
+    await service.ingestFixture(match(12, "FT", 1440), true);
+    await service.ingestFixture(match(13, "NS", -720), false);
+    await service.ingestFixture(empty, false);
+    vi.stubEnv("VERCEL_ENV", "");
+    vi.stubEnv("VERCEL", "");
+    provider.getInplayLivescores.mockResolvedValue([match(15, "2H", 72)]);
+    await service.syncLive(false);
+    await service.ingestFixture(match(15, "HT", 50), false);
+    expect(follows.in).not.toHaveBeenCalled();
+    expect(notifications.stageFixtureNotifications).not.toHaveBeenCalled();
+  });
+
+  it("still stages the saved live scan when detail fetching fails", async () => {
+    vi.stubEnv("VERCEL_ENV", "production");
+    vi.stubEnv("VERCEL", "1");
+    const { service, provider, notifications, follows } = setup();
+    provider.getInplayLivescores.mockResolvedValue([match(15, "2H", 72)]);
+    provider.getFixtureDetails.mockRejectedValue(new Error("details unavailable"));
+    follows.limit.mockResolvedValue({ data: [{ id: 89 }], error: null });
+    await expect(service.syncLive(true)).rejects.toThrow("details unavailable");
+    expect(notifications.stageFixtureNotifications).toHaveBeenCalledWith(89);
+  });
+
+  it("does not publish live matches without any enabled followers", async () => {
+    vi.stubEnv("VERCEL_ENV", "production");
+    vi.stubEnv("VERCEL", "1");
+    const { service, provider, notifications, follows } = setup();
+    provider.getInplayLivescores.mockResolvedValue([match(25, "2H", 65)]);
+    await service.syncLive(true);
+    expect(follows.in).toHaveBeenCalledWith("api_football_id", [25]);
+    expect(notifications.stageFixtureNotifications).not.toHaveBeenCalled();
+  });
+
+  it("keeps saved scores readable if looking up followers or publishing fails", async () => {
+    vi.stubEnv("VERCEL_ENV", "production");
+    vi.stubEnv("VERCEL", "1");
+    const { service, notifications, follows } = setup();
+    follows.limit
+      .mockRejectedValueOnce(new Error("unavailable"))
+      .mockResolvedValueOnce({ data: [{ id: 77 }], error: null });
+    notifications.stageFixtureNotifications.mockRejectedValue(new Error("unavailable"));
+    await expect(service.ingestFixture(match(31, "2H", 79), false)).resolves.toBe(77);
+    await expect(service.ingestFixture(match(32, "2H", 79), false)).resolves.toBe(77);
+    expect(notifications.stageFixtureNotifications).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("API-Football synchronization", () => {
+  it("repairs an old result with only event data and never repeatedly refreshes complete results", async () => {
+    const { service, provider, q } = setup();
+    const old = new Date(Date.now() - 7 * 86400_000);
+    const row = {
+      api_football_id: 1636285,
+      starts_at: old.toISOString(),
+      detail_checked_at: new Date(old.getTime() + 3 * 3600_000).toISOString(),
+      is_live: false,
+      state_code: "FT",
+    };
+    q.maybeSingle!.mockResolvedValueOnce({
+      data: { ...row, data_status: { events: { state: "available" } } },
+      error: null,
+    }).mockResolvedValueOnce({
+      data: { ...row, data_status: { statistics: { state: "empty" } } },
+      error: null,
+    });
+    vi.spyOn(service, "ingestFixture").mockResolvedValue(77);
+    await service.refreshFixtureIfDue(77);
+    await service.refreshFixtureIfDue(77);
+    expect(provider.subscription).toHaveBeenCalledTimes(1);
+    expect(provider.getFixture).toHaveBeenCalledTimes(1);
+    expect(provider.getFixture).toHaveBeenCalledWith(1636285);
+  });
+
+  it("probes standings when a season created by a fixture has no coverage metadata", async () => {
+    const { service, provider, q } = setup();
+    q.single!.mockResolvedValue({
+      data: { year: 2026, coverage: {}, league: { api_football_id: 39 } },
+      error: null,
+    });
+    await service.syncStandings(500);
+    expect(provider.getStandings).toHaveBeenCalledWith(39, 2026);
+  });
+
+  it("does not request standings if the provider explicitly declares no coverage", async () => {
+    const { service, provider, q } = setup();
+    q.single!.mockResolvedValue({
+      data: { year: 2026, coverage: { standings: false }, league: { api_football_id: 39 } },
+      error: null,
+    });
+    await service.syncStandings(500);
+    expect(provider.getStandings).not.toHaveBeenCalled();
+    expect(q.update).toHaveBeenCalledWith(
+      expect.objectContaining({ standings_status: "unsupported" }),
+    );
+  });
+  it("reports plan denial on the status probe without erasing stored standings", async () => {
+    const { service, provider, q } = setup();
+    q.maybeSingle!.mockResolvedValue({
+      data: { id: 500, standings_status: "available" },
+      error: null,
+    });
+    provider.subscription.mockRejectedValue(new ApiFootballRequestError("access", 403));
+    await expect(service.refreshStandingsIfDue(8)).resolves.toBe("plan_limited");
+    expect(q.update).not.toHaveBeenCalled();
+  });
+
   it("rechecks plan-limited standings on paid upgrade instead of waiting a day or the Free lease", async () => {
     const { service, provider, q, rpc } = setup();
     q.maybeSingle!.mockResolvedValue({

@@ -91,6 +91,9 @@ export const newsIngestionJobSchema = jobMetadataSchema
 
 export const notificationJobSchema = z.discriminatedUnion("type", [
   jobMetadataSchema.extend({
+    type: z.literal("dispatch-notifications"),
+  }),
+  jobMetadataSchema.extend({
     afterUserId: z.uuid().optional(),
     analysisId: z.uuid(),
     body: z.string().min(1).max(500),

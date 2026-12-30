@@ -9,9 +9,12 @@ import type { FootballStandingsDataItemDetails } from "./footballStandingsDataIt
 import type { FootballStandingsDataItemTeam } from "./footballStandingsDataItemTeam";
 
 export type FootballStandingsDataItem = {
+  /** @nullable */
   groupName?: string | null;
   details: FootballStandingsDataItemDetails;
+  /** @nullable */
   form: string | null;
+  /** @nullable */
   movement: string | null;
   /**
    * @minimum -9007199254740991

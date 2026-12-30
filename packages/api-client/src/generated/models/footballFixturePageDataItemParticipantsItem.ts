@@ -11,5 +11,6 @@ import type { FootballFixturePageDataItemParticipantsItemTeam } from "./football
 export type FootballFixturePageDataItemParticipantsItem = {
   location: FootballFixturePageDataItemParticipantsItemLocation;
   team: FootballFixturePageDataItemParticipantsItemTeam;
+  /** @nullable */
   winner: boolean | null;
 };

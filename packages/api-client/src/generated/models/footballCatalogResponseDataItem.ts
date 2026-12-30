@@ -20,6 +20,7 @@ export type FootballCatalogResponseDataItem =
        */
       name: string;
       shortCode: string | null;
+      /** @nullable */
       type: string | null;
       entityType: "league";
     }
@@ -32,6 +33,7 @@ export type FootballCatalogResponseDataItem =
       id: number;
       imageUrl: string | null;
       name: string;
+      /** @nullable */
       shortCode: string | null;
       entityType: "team";
     }

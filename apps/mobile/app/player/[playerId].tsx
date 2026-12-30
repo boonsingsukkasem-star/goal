@@ -1,4 +1,5 @@
 import { ApiRequestError, type FootballPlayerProfile } from "@goal-app/api-client";
+import { defaultTimeZone } from "@goal-app/config";
 import { Link, useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, Image, Pressable, ScrollView, Text, View } from "react-native";
@@ -6,6 +7,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import { BackButton } from "@/components/back-button";
 import { goalApi } from "@/lib/api";
+import { footballRouteId } from "@/lib/route-ids";
 import { FavoriteButton } from "@/components/favorite-button";
 
 export default function PlayerScreen() {
@@ -14,8 +16,8 @@ export default function PlayerScreen() {
   const [error, setError] = useState<"absent" | "unavailable" | null>(null);
   const [retry, setRetry] = useState(0);
   useEffect(() => {
-    const id = Number(playerId);
-    if (!Number.isInteger(id) || id <= 0) {
+    const id = footballRouteId(playerId);
+    if (!id) {
       setError("absent");
       return;
     }
@@ -69,7 +71,7 @@ export default function PlayerScreen() {
               </Text>
               <Text className="mt-3 font-body-thai text-muted">
                 {profile.player.dateOfBirth
-                  ? `เกิด ${new Date(profile.player.dateOfBirth).toLocaleDateString("th-TH")}`
+                  ? `เกิด ${new Date(profile.player.dateOfBirth).toLocaleDateString("th-TH", { timeZone: defaultTimeZone })}`
                   : "Football player"}
               </Text>
               <View className="mt-5">
@@ -85,23 +87,36 @@ export default function PlayerScreen() {
                   </Text>
                 ) : (
                   profile.recentFixtures.map((fixture) => (
-                    <Link
-                      asChild
-                      href={{
-                        pathname: "/match/[fixtureId]",
-                        params: { fixtureId: fixture.fixtureId },
-                      }}
+                    <View
                       key={fixture.fixtureId}
+                      className="rounded-2xl border border-border bg-background p-4"
                     >
-                      <Pressable className="rounded-2xl border border-border bg-background p-4">
-                        <Text className="font-body-thai text-foreground">
-                          {fixture.fixtureName}
-                        </Text>
-                        <Text className="mt-1 font-label text-xs text-muted">
-                          {new Date(fixture.startsAt).toLocaleString("th-TH")}
-                        </Text>
-                      </Pressable>
-                    </Link>
+                      <Link
+                        asChild
+                        href={{
+                          pathname: "/match/[fixtureId]",
+                          params: { fixtureId: fixture.fixtureId },
+                        }}
+                      >
+                        <Pressable>
+                          <Text className="font-body-thai text-foreground">
+                            {fixture.fixtureName}
+                          </Text>
+                          <Text className="mt-1 font-label text-xs text-muted">
+                            {new Date(fixture.startsAt).toLocaleString("th-TH", {
+                              timeZone: defaultTimeZone,
+                            })}
+                            {fixture.jerseyNumber !== null ? " · #" + fixture.jerseyNumber : ""}
+                          </Text>
+                        </Pressable>
+                      </Link>
+                      <Link
+                        className="mt-2 py-2 font-body-thai text-sm text-primary"
+                        href={{ pathname: "/team/[teamId]", params: { teamId: fixture.teamId } }}
+                      >
+                        ดูทีมในนัดนี้
+                      </Link>
+                    </View>
                   ))
                 )}
               </View>

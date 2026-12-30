@@ -11,7 +11,7 @@ import { NotificationsService } from "../notifications/notifications.service";
 import { VercelQueuePublisher } from "../platform/queue/vercel-queue.publisher";
 import { FootballReadService } from "./football-read.service";
 import { ApiFootballRequestError, ApiFootballService } from "./provider/api-football.service";
-import { type ApiFootballFixture } from "./provider/api-football.schemas";
+import { liveStatusCodes, type ApiFootballFixture } from "./provider/api-football.schemas";
 import { calculateMomentum, momentumModelVersion, type StatSnapshot } from "./football-momentum";
 
 type FootballSyncJob = QueueJobData["football-sync"];
@@ -168,12 +168,11 @@ export class FootballSyncService {
     const client = this.supabase.getClient();
     const { data, error } = await client
       .from("football_fixtures")
-      .select("api_football_id,starts_at,detail_checked_at,is_live,state_code")
+      .select("api_football_id,starts_at,detail_checked_at,is_live,state_code,data_status")
       .eq("id", fixtureId)
       .maybeSingle();
     if (error || !data?.api_football_id) return;
     try {
-      const plan = await this.provider.subscription();
       const age = data.detail_checked_at
         ? Date.now() - new Date(data.detail_checked_at).getTime()
         : Infinity;
@@ -182,11 +181,20 @@ export class FootballSyncService {
         ["NS", "TBD"].includes(data.state_code) &&
         start < Date.now() + 3600_000 &&
         start > Date.now() - 6 * 3600_000;
-      const minimumAge = plan.free ? 3600_000 : data.is_live || nearKickoff ? 60_000 : 15 * 60_000;
+      const minimumAge = data.is_live || nearKickoff ? 60_000 : 15 * 60_000;
       if (age < minimumAge) return;
-      // Final results can be corrected; old completed data needs no repeated paid request on navigation.
-      if (data.detail_checked_at && !data.is_live && start < Date.now() - 48 * 3600_000) return;
-      if (plan.free && Math.abs(start - Date.now()) > 48 * 3600_000) return;
+      // Older live scans marked event-only snapshots as full details. Repair these
+      // on demand while avoiding further paid requests for settled results.
+      const sections = data.data_status ?? {};
+      const checkedAfterMatch =
+        data.detail_checked_at && Date.parse(data.detail_checked_at) >= start + 90 * 60_000;
+      const complete = ["statistics", "lineups", "players"].some(
+        (key) => sections[key] && sections[key].state !== "pending",
+      );
+      if (checkedAfterMatch && complete && !data.is_live && start < Date.now() - 48 * 3600_000)
+        return;
+      const plan = await this.provider.subscription();
+      if (plan.free && (age < 3600_000 || Math.abs(start - Date.now()) > 48 * 3600_000)) return;
       const { data: acquired, error: lockError } = await client.rpc("try_acquire_cron_lock", {
         p_lock_key: `api-football:detail:${fixtureId}`,
         p_owner_token: randomUUID(),
@@ -299,7 +307,10 @@ export class FootballSyncService {
       .eq("id", true);
   }
 
-  async refreshStandingsIfDue(leagueId: number, seasonId?: number): Promise<void> {
+  async refreshStandingsIfDue(
+    leagueId: number,
+    seasonId?: number,
+  ): Promise<"plan_limited" | "error" | undefined> {
     const client = this.supabase.getClient();
     let query = client
       .from("football_seasons")
@@ -312,7 +323,15 @@ export class FootballSyncService {
       .order("year", { ascending: false })
       .limit(1)
       .maybeSingle();
-    if (error || !data) return;
+    if (error) return "error";
+    if (!data) return;
+    // Avoid querying the provider for a table that cannot yet be due on any plan.
+    if (
+      data.standings_status !== "plan_limited" &&
+      data.standings_checked_at &&
+      Date.now() - Date.parse(data.standings_checked_at) < 900_000
+    )
+      return;
     try {
       const plan = await this.provider.subscription();
       const cooldown =
@@ -334,7 +353,8 @@ export class FootballSyncService {
         p_owner_token: randomUUID(),
         p_ttl_seconds: plan.free ? 3600 : 900,
       });
-      if (lockError || !acquired) return;
+      if (lockError) return "error";
+      if (!acquired) return;
       await this.syncStandings(Number(data.id));
     } catch (error) {
       this.logger.warn({
@@ -342,6 +362,9 @@ export class FootballSyncService {
         leagueId,
         error: this.errorMessage(error),
       });
+      return error instanceof ApiFootballRequestError && [401, 403].includes(error.status ?? 0)
+        ? "plan_limited"
+        : "error";
     }
   }
 
@@ -360,7 +383,8 @@ export class FootballSyncService {
         .eq("id", seasonId);
       if (result.error) throw new ServiceUnavailableException("Standings status unavailable");
     };
-    if (!(data.coverage as Record<string, unknown>)?.standings) {
+    // Fixture ingestion can create seasons before the coverage catalog arrives.
+    if ((data.coverage as Record<string, unknown>)?.standings === false) {
       await mark("unsupported");
       return;
     }
@@ -405,25 +429,32 @@ export class FootballSyncService {
     const fetchedAt = new Date().toISOString();
     const live = await this.provider.getInplayLivescores();
     await this.ingestBatch(live, "fixture", fetchedAt);
-    // Durable reconciliation: recover final whistles after restarts, and collect post-match corrections.
-    // Prioritize active matches, then reconcile the least recently checked completed matches.
-    const { data: due, error } = await client
-      .from("football_fixtures")
-      .select("api_football_id")
-      .not("api_football_id", "is", null)
-      .gte("starts_at", new Date(Date.now() - 26 * 3600_000).toISOString())
-      .lte("starts_at", new Date(Date.now() + 60 * 60_000).toISOString())
-      .or(
-        `detail_checked_at.is.null,detail_checked_at.lt.${new Date(Date.now() - 60_000).toISOString()}`,
-      )
-      .order("is_live", { ascending: false })
-      .order("detail_checked_at", { ascending: true, nullsFirst: true })
-      .limit(plan.free ? 1 : this.config.get("FOOTBALL_DETAIL_BATCH_SIZE", { infer: true }));
-    if (error) throw new ServiceUnavailableException("Fixture reconciliation is unavailable");
-    const ids = (due ?? []).map((row) => Number(row.api_football_id));
-    const detailAt = new Date().toISOString();
-    for (const fixture of await this.provider.getFixtureDetails(ids))
-      await this.ingestFixture(fixture, scheduleAi, detailAt);
+    // Merge detail writes into the same fanout lookup. A detail outage must not
+    // suppress goal, card or half-time updates that the live scan already saved.
+    const persisted = [...live];
+    try {
+      // Durable reconciliation: recover final whistles after restarts, and collect post-match corrections.
+      // Prioritize active matches, then reconcile the least recently checked completed matches.
+      const { data: due, error } = await client
+        .from("football_fixtures")
+        .select("api_football_id")
+        .not("api_football_id", "is", null)
+        .gte("starts_at", new Date(Date.now() - 26 * 3600_000).toISOString())
+        .lte("starts_at", new Date(Date.now() + 60 * 60_000).toISOString())
+        .or(
+          `detail_checked_at.is.null,detail_checked_at.lt.${new Date(Date.now() - 60_000).toISOString()}`,
+        )
+        .order("is_live", { ascending: false })
+        .order("detail_checked_at", { ascending: true, nullsFirst: true })
+        .limit(plan.free ? 1 : this.config.get("FOOTBALL_DETAIL_BATCH_SIZE", { infer: true }));
+      if (error) throw new ServiceUnavailableException("Fixture reconciliation is unavailable");
+      const ids = (due ?? []).map((row) => Number(row.api_football_id));
+      const detailAt = new Date().toISOString();
+      for (const fixture of await this.provider.getFixtureDetails(ids))
+        await this.ingestFixture(fixture, scheduleAi, detailAt, persisted);
+    } finally {
+      await this.stageFollowedFixturesSafely(persisted);
+    }
     await client.rpc("prune_football_snapshots");
     await this.recordFeed({ live_updated_at: new Date().toISOString(), issue_code: null });
   }
@@ -432,6 +463,7 @@ export class FootballSyncService {
     fixture: ApiFootballFixture,
     scheduleAi: boolean,
     fetchedAt = new Date().toISOString(),
+    notificationBatch?: ApiFootballFixture[],
   ): Promise<number> {
     const client = this.supabase.getClient();
     const { data, error } = await client.rpc("ingest_api_football_fixture", {
@@ -456,8 +488,9 @@ export class FootballSyncService {
           error: this.errorMessage(error),
         }),
       );
-      await this.stageNotificationsSafely(id);
     }
+    if (notificationBatch) notificationBatch.push(fixture);
+    else await this.stageFollowedFixturesSafely([fixture]);
     return id;
   }
 
@@ -482,6 +515,41 @@ export class FootballSyncService {
         p_evidence: point.evidence,
       });
       if (result.error) throw result.error;
+    }
+  }
+
+  private async stageFollowedFixturesSafely(fixtures: ApiFootballFixture[]): Promise<void> {
+    // A developer can read the same hosted database. Only production may wake followers.
+    if (process.env.VERCEL !== "1" || process.env.VERCEL_ENV !== "production") return;
+    const now = Date.now();
+    const candidates = new Set<number>();
+    for (const { fixture, lineups } of fixtures) {
+      const elapsed = now - Date.parse(fixture.date);
+      const code = fixture.status.short;
+      const live = liveStatusCodes.has(code) && elapsed >= 0 && elapsed <= 6 * 3600_000;
+      const final = ["FT", "AET", "PEN"].includes(code) && elapsed >= 0 && elapsed <= 4 * 3600_000;
+      const lineup = code === "NS" && lineups?.length && elapsed >= -2 * 3600_000 && elapsed <= 0;
+      if (live || final || lineup) candidates.add(fixture.id);
+    }
+    const ids = [...candidates];
+    for (let offset = 0; offset < ids.length; offset += 100) {
+      try {
+        const { data, error } = await this.supabase
+          .getClient()
+          .from("football_fixtures")
+          .select("id,match_follows!inner(fixture_id)")
+          .in("api_football_id", ids.slice(offset, offset + 100))
+          .eq("match_follows.notifications_enabled", true)
+          .limit(1, { referencedTable: "match_follows" });
+        if (error) throw error;
+        // The join returns one parent per match, regardless of follower count.
+        for (const row of data ?? []) await this.stageNotificationsSafely(Number(row.id));
+      } catch {
+        this.logger.warn({
+          operation: "followed_fixtures",
+          status: "notification_reconciliation_pending",
+        });
+      }
     }
   }
 

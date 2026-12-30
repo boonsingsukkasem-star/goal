@@ -22,6 +22,7 @@ import { SupabasePublicService } from "../auth/supabase-public.service";
 import { SupabaseUserService } from "../auth/supabase-user.service";
 import { FootballProviderEntityService } from "../football/football-provider-entity.service";
 import { FootballReadService } from "../football/football-read.service";
+import { NotificationsService } from "../notifications/notifications.service";
 
 type DataRow = Record<string, unknown>;
 
@@ -34,6 +35,7 @@ export class CommunityService {
     @Inject(FootballProviderEntityService)
     private readonly entities: FootballProviderEntityService,
     @Inject(FootballReadService) private readonly football: FootballReadService,
+    @Inject(NotificationsService) private readonly notifications: NotificationsService,
   ) {}
 
   async listFavorites(principal: AuthPrincipal) {
@@ -133,6 +135,9 @@ export class CommunityService {
     }
     if (error) this.unavailable();
     const row = ((data ?? []) as DataRow[])[0];
+    if (active && row?.notifications_enabled) {
+      await this.notifications.scheduleFollowReminder(fixtureId);
+    }
     return matchFollowMutationResponseSchema.parse({
       active,
       fixtureId,

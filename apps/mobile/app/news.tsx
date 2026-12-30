@@ -1,11 +1,12 @@
 import type { ListFootballNewsCategory, ListFootballNewsParams } from "@goal-app/api-client";
-import { Link, useLocalSearchParams } from "expo-router";
+import { Link, router, useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { goalApi } from "@/lib/api";
 import { useAuth } from "@/lib/auth/auth-context";
+import { isArticleId } from "@/lib/route-ids";
 import { newsWarning } from "@/lib/news-status";
 import { MobileNewsCard } from "@/lib/news-card";
 
@@ -27,26 +28,8 @@ const categories = [
 
 export default function NewsScreen() {
   const { articleId, tab } = useLocalSearchParams<{ articleId?: string; tab?: string }>();
-  const initialMode = !articleId && tab === "trending" ? "trending" : "latest";
-  return (
-    <NewsFeed
-      key={articleId ?? initialMode}
-      initialArticleId={articleId}
-      initialMode={initialMode}
-    />
-  );
-}
-
-function NewsFeed({
-  initialArticleId,
-  initialMode,
-}: {
-  initialArticleId?: string;
-  initialMode: Mode;
-}) {
+  const mode = !articleId && (tab === "trending" || tab === "personalized") ? tab : "latest";
   const { session, loading: authLoading } = useAuth();
-  const [mode, setMode] = useState<Mode>(initialMode);
-  const [articleId, setArticleId] = useState(initialArticleId);
   const [language, setLanguage] = useState<"th" | "en">("th");
   const [category, setCategory] = useState<ListFootballNewsCategory | "all">("all");
   const [items, setItems] = useState<NewsItem[]>([]);
@@ -59,7 +42,6 @@ function NewsFeed({
   const notice = newsWarning(feedStatus, items.length > 0, mode === "trending");
   const userId = mode === "personalized" ? session?.user.id : undefined;
   const reset = () => {
-    setArticleId(undefined);
     setFeedStatus(undefined);
     setCursor(undefined);
     setNextCursor(null);
@@ -68,11 +50,17 @@ function NewsFeed({
     setRetry((key) => key + 1);
   };
 
+  function selectTab(tab: Mode) {
+    reset();
+    router.setParams({ tab, articleId: undefined });
+  }
+
   useEffect(() => {
     let active = true;
     setLoading(true);
     setError(false);
     async function load() {
+      if (articleId && !isArticleId(articleId)) return [];
       if (mode === "personalized") {
         return userId ? (await goalApi.listMyFootballNews({ language, limit: 20 })).data : [];
       }
@@ -135,10 +123,7 @@ function NewsFeed({
                   : "rounded-full border border-border bg-surface px-5 py-2"
               }
               key={value}
-              onPress={() => {
-                reset();
-                setMode(value);
-              }}
+              onPress={() => selectTab(value)}
             >
               <Text className={mode === value ? "font-label text-black" : "font-label text-muted"}>
                 {label}
@@ -148,7 +133,7 @@ function NewsFeed({
         </View>
 
         {articleId ? (
-          <Pressable className="mt-4 self-start p-2" onPress={reset}>
+          <Pressable className="mt-4 self-start p-2" onPress={() => selectTab("latest")}>
             <Text className="font-body-thai text-primary">← ดูข่าวทั้งหมด</Text>
           </Pressable>
         ) : (

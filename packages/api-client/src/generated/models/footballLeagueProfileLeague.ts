@@ -19,5 +19,6 @@ export type FootballLeagueProfileLeague = {
    */
   name: string;
   shortCode: string | null;
+  /** @nullable */
   type: string | null;
 };

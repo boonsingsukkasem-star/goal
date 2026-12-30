@@ -207,6 +207,85 @@ describe("NotificationsService preferences", () => {
 });
 
 describe("NotificationsService outbox", () => {
+  function scheduleSetup() {
+    const rpc = vi.fn().mockResolvedValue({ data: null, error: null });
+    const publish = vi.fn().mockResolvedValue({ messageId: "queued" });
+    const service = new NotificationsService(
+      {} as never,
+      { getClient: () => ({ rpc }) } as never,
+      {} as never,
+      { publish } as never,
+    );
+    return { service, rpc, publish };
+  }
+
+  it("schedules one fixture-wide reminder based on kickoff, including across midnight", async () => {
+    const now = Date.parse("2026-12-30T12:34:30Z");
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+    try {
+      const { service, rpc, publish } = scheduleSetup();
+      rpc.mockResolvedValueOnce({
+        data: [
+          {
+            fixture_id: 42,
+            starts_at: new Date(now + 26 * 3600000).toISOString(),
+            state_code: "NS",
+          },
+        ],
+        error: null,
+      });
+      await service.scheduleFollowReminder(42);
+      expect(rpc).toHaveBeenCalledWith("notification_fixture_schedule", { p_fixture_id: 42 });
+      expect(publish).toHaveBeenCalledWith(
+        "notifications",
+        expect.objectContaining({ fixtureId: 42, type: "fanout-fixture-notifications" }),
+        expect.objectContaining({
+          delaySeconds: 92700,
+          retentionSeconds: expect.any(Number),
+          idempotencyKey: expect.stringContaining("kickoff:42:"),
+        }),
+      );
+      expect(publish.mock.calls[0]![2].retentionSeconds).toBeGreaterThan(92700);
+      rpc.mockResolvedValueOnce({ data: [], error: null });
+      await service.scheduleFollowReminder(42);
+      expect(publish).toHaveBeenCalledTimes(1);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it.each([
+    [7200, 7200],
+    [-1, 2],
+  ])("wakes the dispatcher for deferred or remaining work in %s seconds", async (offset, delay) => {
+    const now = Date.now();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+    try {
+      const { service, rpc, publish } = scheduleSetup();
+      rpc.mockImplementation(async (name: string) => ({
+        error: null,
+        data:
+          name === "next_notification_dispatch_at"
+            ? new Date(now + offset * 1000).toISOString()
+            : name === "get_pending_notification_outbox"
+              ? []
+              : true,
+      }));
+      await service.dispatchPending();
+      expect(publish).toHaveBeenCalledWith(
+        "notifications",
+        expect.objectContaining({ type: "dispatch-notifications" }),
+        expect.objectContaining({ delaySeconds: delay }),
+      );
+      await service.process(publish.mock.calls[0]![1]);
+      expect(
+        rpc.mock.calls.filter(([name]) => name === "get_pending_notification_outbox"),
+      ).toHaveLength(2);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it("publishes and acknowledges a generation-aware notification job", async () => {
     const publish = vi.fn().mockResolvedValue({ messageId: "queue-message" });
     const { rpc, service } = setup(publish);
@@ -425,16 +504,22 @@ describe("NotificationsService outbox", () => {
         { status: 200 },
       ),
     );
+    const publish = vi.fn().mockResolvedValue({ messageId: "check" });
     const service = new NotificationsService(
       config as never,
       { getClient: () => ({ from, rpc }) } as unknown as SupabaseAdminService,
       { getClient: () => ({ from, rpc }) } as unknown as SupabaseUserService,
-      { publish: vi.fn() } as unknown as VercelQueuePublisher,
+      { publish } as unknown as VercelQueuePublisher,
     );
 
     await service.process(payload);
 
     expect(invalidated).toHaveBeenCalledWith("id", ["device-invalid"]);
+    expect(publish).toHaveBeenCalledWith(
+      "notifications",
+      expect.objectContaining({ type: "check-push-receipts", receiptIds: ["expo-ticket-ok"] }),
+      expect.objectContaining({ delaySeconds: 900 }),
+    );
     fetchMock.mockRestore();
   });
 

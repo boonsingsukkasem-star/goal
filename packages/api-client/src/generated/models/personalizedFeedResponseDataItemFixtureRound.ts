@@ -8,5 +8,6 @@
 
 export type PersonalizedFeedResponseDataItemFixtureRound = {
   id: number | null;
+  /** @nullable */
   name: string | null;
 } | null;

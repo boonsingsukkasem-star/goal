@@ -85,6 +85,7 @@ export class FootballController {
   async getFixture(
     @Param("fixtureId", ParseIntPipe) fixtureId: number,
   ): Promise<FootballFixtureDetail> {
+    assertPositiveId(fixtureId, "fixtureId");
     await this.sync.refreshFixtureIfDue(fixtureId);
     return this.football.getFixture(fixtureId);
   }
@@ -102,8 +103,11 @@ export class FootballController {
   ): Promise<FootballStandings> {
     assertPositiveId(leagueId, "leagueId");
     assertPositiveId(seasonId, "seasonId");
-    await this.sync.refreshStandingsIfDue(leagueId, seasonId);
-    return this.football.getStandings(leagueId, seasonId);
+    const issue = await this.sync.refreshStandingsIfDue(leagueId, seasonId);
+    const table = await this.football.getStandings(leagueId, seasonId);
+    if (issue)
+      table.availability = { state: issue, checkedAt: table.availability?.checkedAt ?? null };
+    return table;
   }
 
   @Get("leagues/:leagueId")
@@ -116,8 +120,15 @@ export class FootballController {
   async getLeague(
     @Param("leagueId", ParseIntPipe) leagueId: number,
   ): Promise<FootballLeagueProfile> {
-    await this.sync.refreshStandingsIfDue(leagueId);
-    return this.football.getLeague(leagueId);
+    assertPositiveId(leagueId, "leagueId");
+    const issue = await this.sync.refreshStandingsIfDue(leagueId);
+    const profile = await this.football.getLeague(leagueId);
+    if (issue && profile.season)
+      profile.standingsStatus = {
+        state: issue,
+        checkedAt: profile.standingsStatus?.checkedAt ?? null,
+      };
+    return profile;
   }
 
   @Get("teams/:teamId")
@@ -125,6 +136,7 @@ export class FootballController {
   @ApiOkResponse({ schema: openApiSchemaRef(openApiSchemaNames.footballTeamProfile) })
   @ApiPublicReadErrors({ notFound: true })
   getTeam(@Param("teamId", ParseIntPipe) teamId: number): Promise<FootballTeamProfile> {
+    assertPositiveId(teamId, "teamId");
     return this.football.getTeam(teamId);
   }
 
@@ -136,6 +148,7 @@ export class FootballController {
   @ApiOkResponse({ schema: openApiSchemaRef(openApiSchemaNames.footballPlayerProfile) })
   @ApiPublicReadErrors({ notFound: true })
   getPlayer(@Param("playerId", ParseIntPipe) playerId: number): Promise<FootballPlayerProfile> {
+    assertPositiveId(playerId, "playerId");
     return this.football.getPlayer(playerId);
   }
 }

@@ -11,5 +11,6 @@ import type { NewsArticlePageFeedStatus } from "./newsArticlePageFeedStatus";
 export interface NewsArticlePage {
   data: NewsArticlePageDataItem[];
   feedStatus?: NewsArticlePageFeedStatus;
+  /** @nullable */
   nextCursor: string | null;
 }

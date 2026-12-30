@@ -22,6 +22,17 @@ function setup() {
 }
 
 describe("FootballController standings", () => {
+  it.each(["getLeague", "getTeam", "getPlayer", "getFixture"] as const)(
+    "validates IDs on %s before reading or refreshing data",
+    async (method) => {
+      const { controller } = setup();
+      await expect(async () => controller[method](Number.MAX_SAFE_INTEGER + 1)).rejects.toThrow(
+        BadRequestException,
+      );
+      await expect(async () => controller[method](0)).rejects.toThrow(BadRequestException);
+    },
+  );
+
   it.each([
     [0, 2026],
     [-1, 2026],
@@ -33,6 +44,21 @@ describe("FootballController standings", () => {
     await expect(controller.getStandings(league, season)).rejects.toThrow(BadRequestException);
     expect(refreshStandingsIfDue).not.toHaveBeenCalled();
     expect(getStandings).not.toHaveBeenCalled();
+  });
+
+  it("reports an access denial with cached standings instead of implying a fresh table", async () => {
+    const { controller, getStandings, refreshStandingsIfDue } = setup();
+    refreshStandingsIfDue.mockResolvedValue("plan_limited");
+    getStandings.mockResolvedValue({
+      leagueId: 39,
+      seasonId: 2026,
+      data: [{ points: 99 }],
+      availability: { state: "available", checkedAt: "2026-09-18T12:00:00Z" },
+    });
+    await expect(controller.getStandings(39, 2026)).resolves.toMatchObject({
+      data: [{ points: 99 }],
+      availability: { state: "plan_limited", checkedAt: "2026-09-18T12:00:00Z" },
+    });
   });
 
   it("refreshes and reads a valid league and season", async () => {

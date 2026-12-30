@@ -1,0 +1,69 @@
+import type { FootballFixtureDetail } from "@goal-app/api-client";
+import { describe, expect, it } from "@jest/globals";
+import { useLocalSearchParams } from "expo-router";
+import { fireEvent, renderRouter } from "expo-router/testing-library";
+import { Text } from "react-native";
+
+import { MatchData } from "@/components/match/match-data";
+
+const fixture: FootballFixtureDetail = {
+  id: 1,
+  name: "A vs B",
+  isLive: false,
+  seasonId: 123,
+  startsAt: "2026-12-30T00:00:00Z",
+  league: { id: 2, name: "League", imageUrl: null },
+  state: { id: 5, name: "Finished", code: "FT" },
+  homeScore: 1,
+  awayScore: 0,
+  participants: [],
+  lengthMinutes: 90,
+  resultInfo: null,
+  events: [
+    {
+      id: 1,
+      minute: 23,
+      extraMinute: null,
+      typeCode: "GOAL",
+      typeId: 1,
+      typeName: "Goal",
+      result: null,
+      info: null,
+      teamId: null,
+      playerId: 65,
+      playerName: "A. Smith",
+      relatedPlayerId: 78,
+      relatedPlayerName: "J. Doe",
+    },
+  ],
+  lineups: [],
+  formations: [],
+  scores: [],
+  statistics: [],
+  momentum: [],
+  dataStatus: { statistics: { state: "error" }, lineups: { state: "unsupported" } },
+};
+function Details() {
+  return <MatchData fixture={fixture} />;
+}
+function Player() {
+  const { playerId } = useLocalSearchParams();
+  return <Text>Player {playerId}</Text>;
+}
+const routes = { index: Details, "player/[playerId]": Player };
+describe("match data", () => {
+  it.each([
+    ["A. Smith", 65],
+    ["J. Doe", 78],
+  ])("opens %s from the match event using its GOAL ID", async (name, id) => {
+    const screen = await renderRouter(routes);
+    await fireEvent.press(screen.getByText(String(name)));
+    expect(await screen.findByText("Player " + id)).toBeTruthy();
+  });
+  it("shows provider and section failures instead of announcing empty match information", async () => {
+    const screen = await renderRouter(routes);
+    expect(screen.getByText(/โหลดสถิติการแข่งขันไม่ได้/)).toBeTruthy();
+    expect(screen.getByText(/ผู้ให้บริการไม่มีข้อมูลรายชื่อผู้เล่น/)).toBeTruthy();
+    expect(screen.queryByText("ยังไม่มีการประกาศรายชื่อ")).toBeNull();
+  });
+});

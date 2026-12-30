@@ -11,5 +11,6 @@ import type { FootballFixturePageFeed } from "./footballFixturePageFeed";
 export interface FootballFixturePage {
   feed?: FootballFixturePageFeed;
   data: FootballFixturePageDataItem[];
+  /** @nullable */
   nextCursor: string | null;
 }

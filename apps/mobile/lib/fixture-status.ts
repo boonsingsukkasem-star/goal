@@ -1,4 +1,8 @@
-import type { FootballFixturePage, FootballFixturePageDataItem } from "@goal-app/api-client";
+import type {
+  FootballFixtureDetail,
+  FootballFixturePage,
+  FootballFixturePageDataItem,
+} from "@goal-app/api-client";
 import { defaultTimeZone } from "@goal-app/config";
 
 type FixtureState = Pick<FootballFixturePageDataItem, "state" | "isLive">;
@@ -10,7 +14,12 @@ export function fixtureLabel({ state, isLive }: FixtureState) {
   return state.code || state.name || "รออัปเดตผล";
 }
 
-export function fixtureRefreshMs({ state, isLive }: FixtureState) {
+export function fixtureRefreshMs({
+  state,
+  isLive,
+  source,
+}: FixtureState & Pick<FootballFixtureDetail, "source">) {
+  if (source === "archived") return null;
   if (isLive) return 10_000;
   if (!state.code || ["NS", "TBD", "INT", "SUSP"].includes(state.code)) return 60_000;
   return null;

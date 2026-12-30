@@ -7,6 +7,7 @@
  */
 
 export type FootballFixtureDetailLineupsItem = {
+  /** @nullable */
   formationField: string | null;
   formationPosition: number | null;
   /**

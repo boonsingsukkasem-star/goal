@@ -12,5 +12,6 @@ export type MatchFollowsResponseDataItemFixtureStage = {
    * @exclusiveMinimum 0
    */
   id: number;
+  /** @nullable */
   name: string | null;
 } | null;

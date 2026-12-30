@@ -7,11 +7,13 @@
  */
 
 export type FootballFixturePageDataItemState = {
+  /** @nullable */
   code: string | null;
   /**
    * @maximum 9007199254740991
    * @exclusiveMinimum 0
    */
   id: number;
+  /** @nullable */
   name: string | null;
 };

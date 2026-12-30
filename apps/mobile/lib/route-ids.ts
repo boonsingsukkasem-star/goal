@@ -1,0 +1,22 @@
+// Native deep links arrive as untrusted strings, push payloads can use numbers.
+export function footballRouteId(value: unknown): number | null {
+  if (typeof value === "string" && /^[1-9]\d*$/.test(value)) value = Number(value);
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : null;
+}
+
+export function isArticleId(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)
+  );
+}
+
+export function notificationDestination(data?: Record<string, unknown>) {
+  if (isArticleId(data?.articleId)) {
+    return { pathname: "/news" as const, params: { articleId: data.articleId } };
+  }
+  const fixtureId = footballRouteId(data?.fixtureId);
+  return fixtureId
+    ? { pathname: "/match/[fixtureId]" as const, params: { fixtureId: String(fixtureId) } }
+    : null;
+}

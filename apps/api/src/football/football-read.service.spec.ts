@@ -14,9 +14,10 @@ function queryResult(data: unknown) {
     in: vi.fn(() => query),
     limit: vi.fn(() => query),
     lte: vi.fn(() => query),
+    lt: vi.fn(() => query),
     maybeSingle: vi.fn().mockResolvedValue({ data, error: null }),
     or: vi.fn(() => query),
-    order: vi.fn(() => query),
+    order: vi.fn((_column: string, _options?: unknown) => query),
     select: vi.fn(() => query),
     then: (resolve: (value: unknown) => unknown) => resolve({ data, error: null }),
   };
@@ -32,6 +33,121 @@ function service(
 }
 
 describe("FootballReadService", () => {
+  it.each(["HT", "INPLAY_1ST_HALF", "NS", "TBD"])(
+    "does not present archived %s snapshots as current games",
+    async (code) => {
+      const row = {
+        id: 7,
+        api_football_id: null,
+        league: { id: 8, name: "League", image_url: null },
+        name: "Home vs Away",
+        home_score: 1,
+        away_score: 0,
+        is_live: false,
+        season_id: 9,
+        starts_at: new Date(Date.now() - 8 * 86400_000).toISOString(),
+        state_id: 3,
+        state_code: code,
+        state_name: code,
+        length_minutes: null,
+        result_info: null,
+        elapsed: 45,
+      };
+      const from = vi.fn((table: string) => queryResult(table === "football_fixtures" ? row : []));
+      const result = await service({ from } as unknown as Partial<SupabaseClient>).getFixture(7);
+      expect(result).toMatchObject({
+        source: "archived",
+        isLive: false,
+        elapsed: null,
+        state: { code: null, name: "รออัปเดตผล" },
+        homeScore: 1,
+        awayScore: 0,
+      });
+    },
+  );
+
+  it("shows the latest recorded fixtures on a dormant team even outside the calendar window", async () => {
+    const row = {
+      id: 7,
+      api_football_id: null,
+      league: { id: 8, name: "League", image_url: null },
+      name: "Home vs Away",
+      home_score: 1,
+      away_score: 0,
+      is_live: false,
+      season_id: 9,
+      starts_at: new Date(Date.now() - 200 * 86400_000).toISOString(),
+      state_id: 5,
+      state_code: "FT",
+      state_name: "Finished",
+    };
+    const past = queryResult([row]),
+      future = queryResult([]);
+    const source = [past, future];
+    const from = vi.fn((table: string) =>
+      table === "football_fixtures" ? source.shift()! : queryResult([]),
+    );
+    const get = vi
+      .fn()
+      .mockResolvedValue({
+        entityType: "team",
+        id: 8,
+        founded: null,
+        imageUrl: null,
+        name: "Home",
+        shortCode: null,
+      });
+    const result = await service({ from } as unknown as Partial<SupabaseClient>, { get }).getTeam(
+      8,
+    );
+    expect(past.gte).not.toHaveBeenCalled();
+    expect(past.not).not.toHaveBeenCalledWith("api_football_id", "is", null);
+    expect(past.eq).toHaveBeenCalledWith("team_filter.team_id", 8);
+    expect(future.eq).toHaveBeenCalledWith("team_filter.team_id", 8);
+    expect(result.fixtures).toMatchObject([{ id: 7, state: { code: "FT" } }]);
+  });
+
+  it("preserves the league and fixture list when just the standings query fails", async () => {
+    const season = queryResult({
+      id: 9,
+      year: null,
+      name: "2025",
+      starts_on: null,
+      ends_on: null,
+      is_current: false,
+    });
+    const broken = queryResult([]);
+    broken.then = (resolve) => resolve({ data: null, error: { code: "57014" } });
+    const from = vi.fn((table: string) =>
+      table === "football_seasons"
+        ? season
+        : table === "football_standings"
+          ? broken
+          : queryResult([]),
+    );
+    const get = vi
+      .fn()
+      .mockResolvedValue({
+        entityType: "league",
+        id: 8,
+        imageUrl: null,
+        name: "League",
+        shortCode: null,
+        type: "League",
+      });
+    const result = await service({ from } as unknown as Partial<SupabaseClient>, { get }).getLeague(
+      8,
+    );
+    expect(season.not).not.toHaveBeenCalledWith("year", "is", null);
+    expect(result).toMatchObject({
+      league: { id: 8 },
+      season: { id: 9 },
+      fixtures: [],
+      standings: [],
+      standingsStatus: { state: "error" },
+    });
+  });
+
   it("keeps the match readable when optional statistics fail and normalizes database timestamps", async () => {
     const row = {
       id: 7,
@@ -182,6 +298,13 @@ describe("FootballReadService", () => {
     const rpc = vi.fn().mockResolvedValue({
       data: [
         {
+          fixture_id: 9002,
+          fixture_name: "Future starting XI",
+          jersey_number: 7,
+          starts_at: new Date(Date.now() + 86400_000).toISOString(),
+          team_id: 102,
+        },
+        {
           fixture_id: 9001,
           fixture_name: "Home vs Away",
           jersey_number: 9,
@@ -205,12 +328,81 @@ describe("FootballReadService", () => {
 
     expect(get).toHaveBeenCalledWith("player", 301);
     expect(rpc).toHaveBeenCalledWith("get_football_player_recent_fixtures", {
-      p_limit: 10,
+      p_limit: 50,
       p_player_id: 301,
     });
     expect(result.recentFixtures[0]).toMatchObject({
       fixtureId: 9001,
       startsAt: "2026-08-16T19:00:00.000Z",
+    });
+  });
+
+  it("uses stored player statistics when the league has no published lineup", async () => {
+    const rpc = vi.fn().mockResolvedValue({ data: [], error: null });
+    const statistics = queryResult([
+      {
+        fixture_id: 37,
+        team_id: 101,
+        statistics: [{ games: { number: 11, minutes: 75 } }],
+        fixture: { name: "Home vs Away", starts_at: "2025-02-09T17:45:00+00:00" },
+      },
+    ]);
+    const from = vi.fn(() => statistics);
+    const get = vi
+      .fn()
+      .mockResolvedValue({
+        entityType: "player",
+        displayName: "Player",
+        dateOfBirth: null,
+        imageUrl: null,
+        id: 301,
+      });
+    const result = await service({ rpc, from } as unknown as Partial<SupabaseClient>, {
+      get,
+    }).getPlayer(301);
+    expect(from).toHaveBeenCalledWith("football_fixture_player_statistics");
+    expect(statistics.eq).toHaveBeenCalledWith("player_id", 301);
+    expect(statistics.order).toHaveBeenCalledWith("fixture(starts_at)", { ascending: false });
+    expect(result.recentFixtures).toEqual([
+      {
+        fixtureId: 37,
+        teamId: 101,
+        fixtureName: "Home vs Away",
+        jerseyNumber: 11,
+        startsAt: "2025-02-09T17:45:00.000Z",
+      },
+    ]);
+  });
+
+  it("preserves rank and group order and normalizes numeric values in stored tables", async () => {
+    const rows = queryResult([
+      {
+        team: { id: 1, name: "Team", founded: null, short_code: null, image_url: null },
+        group_name: "Group B",
+        form: "WL",
+        points: 3,
+        position: 2,
+        movement: "same",
+        details: { PLAYED: "2", GOAL_DIFFERENCE: -2, WON: 1, LOST: null },
+      },
+    ]);
+    const from = vi.fn((table: string) =>
+      table === "football_standings"
+        ? rows
+        : queryResult({
+            standings_status: "available",
+            standings_checked_at: "2025-02-09T10:30:00+00:00",
+          }),
+    );
+    const result = await service({ from } as unknown as Partial<SupabaseClient>).getStandings(8, 9);
+    expect(rows.order.mock.calls.map((call) => call[0])).toEqual([
+      "group_id",
+      "position",
+      "team_id",
+    ]);
+    expect(result.data[0]).toMatchObject({
+      groupName: "Group B",
+      details: { PLAYED: 2, GOAL_DIFFERENCE: -2, WON: 1, LOST: null },
     });
   });
 

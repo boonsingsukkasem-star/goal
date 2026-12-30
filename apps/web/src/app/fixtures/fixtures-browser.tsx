@@ -11,7 +11,7 @@ import {
   NavArrowDown,
   WarningTriangle as TriangleAlert,
 } from "iconoir-react";
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { FixtureCalendarRow } from "@/components/football/fixture-calendar-row";
 import { StatePanel } from "@/components/shared/state-panel";
@@ -23,6 +23,15 @@ import { feedIssueMessage } from "@/lib/fixture-status";
 import { configureGoalBrowserApi } from "@/lib/api-browser";
 
 type RangeMode = "results" | "today" | "upcoming";
+type FixtureView = { mode: RangeMode; day: string; range: { from: string; to: string } };
+
+function fixtureView(mode: RangeMode, now = new Date()): FixtureView {
+  const range = getFixtureRange(mode, now);
+  // Include today's completed games and remaining kickoffs in the status tabs.
+  if (mode === "results") range.to = getFixtureRange("today", now).to;
+  if (mode === "upcoming") range.from = now.toISOString();
+  return { mode, day: getDateKey(now), range };
+}
 
 const rangeFilters: readonly UnderlineTabItem<RangeMode>[] = [
   { label: "ย้อนหลัง 30 วัน", value: "results" },
@@ -51,53 +60,80 @@ export function FixturesBrowser({
 }) {
   const [fixtures, setFixtures] = useState(initial.data);
   const [cursor, setCursor] = useState(initial.nextCursor);
-  const [range, setRange] = useState(initialRange);
-  const [mode, setMode] = useState<RangeMode>("today");
+  const [view, setView] = useState<FixtureView>(() => ({
+    mode: "today",
+    day: getDateKey(new Date(initialRange.from)),
+    range: initialRange,
+  }));
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(initialError);
   const [feedIssue, setFeedIssue] = useState(feedIssueMessage(initial.feed?.issueCode));
+  const pending = useRef<AbortController | null>(null);
 
-  const load = async (
-    nextRange: { from: string; to: string },
-    nextCursor?: string,
-    selectedMode: RangeMode = mode,
-  ) => {
+  const load = useCallback(async (target: FixtureView, nextCursor?: string) => {
+    pending.current?.abort();
+    const request = new AbortController();
+    pending.current = request;
     setLoading(true);
     setError(false);
     if (!nextCursor) {
-      setRange(nextRange);
+      setView(target);
       setFixtures([]);
       setCursor(null);
+      setFeedIssue(null);
     }
     try {
       configureGoalBrowserApi({ optionalAuth: true });
-      const result = await listFootballFixtures({
-        cursor: nextCursor,
-        from: nextRange.from,
-        limit: 50,
-        order: selectedMode === "results" ? "desc" : "asc",
-        to: nextRange.to,
-        status:
-          selectedMode === "results"
-            ? "finished"
-            : selectedMode === "upcoming"
-              ? "upcoming"
-              : undefined,
-      });
+      const result = await listFootballFixtures(
+        {
+          cursor: nextCursor,
+          ...target.range,
+          limit: 50,
+          order: target.mode === "results" ? "desc" : "asc",
+          status:
+            target.mode === "results"
+              ? "finished"
+              : target.mode === "upcoming"
+                ? "upcoming"
+                : undefined,
+        },
+        { signal: request.signal },
+      );
+      if (request.signal.aborted) return;
       setFixtures((current) => (nextCursor ? [...current, ...result.data] : result.data));
       setCursor(result.nextCursor);
       setFeedIssue(feedIssueMessage(result.feed?.issueCode));
     } catch {
-      setError(true);
+      if (!request.signal.aborted) setError(true);
     } finally {
-      setLoading(false);
+      if (pending.current === request) {
+        pending.current = null;
+        setLoading(false);
+      }
     }
-  };
+  }, []);
 
-  const selectMode = (nextMode: RangeMode) => {
-    setMode(nextMode);
-    void load(getFixtureRange(nextMode), undefined, nextMode);
-  };
+  useEffect(() => {
+    const checkDay = () => {
+      if (document.visibilityState !== "hidden" && getDateKey() !== view.day) {
+        void load(fixtureView(view.mode));
+      }
+    };
+    const timer = window.setInterval(checkDay, 15_000);
+    document.addEventListener("visibilitychange", checkDay);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", checkDay);
+    };
+  }, [load, view]);
+
+  useEffect(
+    () => () => {
+      pending.current?.abort();
+      pending.current = null;
+    },
+    [],
+  );
 
   return (
     <main className="goal-score-shell goal-discovery-grid min-h-screen">
@@ -113,10 +149,10 @@ export function FixturesBrowser({
           <UnderlineTabs
             ariaLabel="ช่วงการแข่งขัน"
             className="mt-6"
-            itemClassName="w-36 min-w-36 px-4 sm:w-40 sm:min-w-40"
-            items={rangeFilters.map((item) => ({ ...item, disabled: loading }))}
-            onValueChange={selectMode}
-            value={mode}
+            itemClassName="min-w-0 px-2 sm:w-40 sm:px-4"
+            items={rangeFilters}
+            onValueChange={(mode) => void load(fixtureView(mode))}
+            value={view.mode}
           />
         </header>
 
@@ -136,7 +172,7 @@ export function FixturesBrowser({
                 <Button
                   className="text-current"
                   disabled={loading}
-                  onClick={() => void load(range, cursor ?? undefined)}
+                  onClick={() => void load(view, cursor ?? undefined)}
                   size="sm"
                   type="button"
                   variant="ghost"
@@ -176,12 +212,12 @@ export function FixturesBrowser({
               ))}
             </div>
           )}
-          {cursor && (
+          {cursor && !error && (
             <div className="flex justify-center pt-8">
               <Button
                 className="min-w-52"
                 disabled={loading}
-                onClick={() => void load(range, cursor)}
+                onClick={() => void load(view, cursor)}
                 type="button"
                 variant="outline"
               >

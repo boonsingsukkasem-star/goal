@@ -18,5 +18,6 @@ export type FootballFixturePageFeed = {
   calendarTo: string | null;
   calendarUpdatedAt: string | null;
   liveUpdatedAt: string | null;
+  /** @nullable */
   issueCode: string | null;
 } | null;

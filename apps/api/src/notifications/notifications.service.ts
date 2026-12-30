@@ -130,8 +130,11 @@ export class NotificationsService {
       .select("*")
       .single();
     if (error || !data) this.unavailable();
-    const { error: rescheduleError } = await client.rpc("reschedule_my_notifications");
+    const { data: rescheduled, error: rescheduleError } = await client.rpc(
+      "reschedule_my_notifications",
+    );
     if (rescheduleError) this.unavailable();
+    if (Number(rescheduled) > 0) await this.dispatchPendingSafely();
     return notificationPreferencesSchema.parse(this.mapPreferences(data));
   }
 
@@ -302,7 +305,10 @@ export class NotificationsService {
       p_ttl_seconds: 50,
     });
     if (lockError) this.unavailable();
-    if (!acquired) return { attempted: 0, failed: 0, published: 0, skipped: true };
+    if (!acquired) {
+      await this.scheduleNextDispatch(15);
+      return { attempted: 0, failed: 0, published: 0, skipped: true };
+    }
     let attempted = 0;
     let failed = 0;
     let published = 0;
@@ -345,10 +351,43 @@ export class NotificationsService {
         p_lock_key: "dispatcher:notification-outbox",
         p_owner_token: ownerToken,
       });
+      await this.scheduleNextDispatch();
     }
   }
 
+  // Re-read the earliest due time after each batch. Preferences can move work
+  // in either direction, so delayed messages only wake the dispatcher.
+  private async scheduleNextDispatch(minimumDelay = 2) {
+    const { data, error } = await this.supabase.getClient().rpc("next_notification_dispatch_at");
+    if (error) this.unavailable();
+    if (typeof data !== "string") return;
+    const now = Date.now();
+    const delaySeconds = Math.min(
+      48 * 3600,
+      Math.max(minimumDelay, Math.ceil((Date.parse(data) - now) / 1000)),
+    );
+    const wakeAt = Math.floor(now / 1000) + delaySeconds;
+    await this.queue.publish(
+      queueNames.notifications,
+      {
+        type: "dispatch-notifications",
+        correlationId: randomUUID(),
+        requestedAt: new Date(now).toISOString(),
+        schemaVersion: 1,
+      },
+      {
+        delaySeconds,
+        retentionSeconds: delaySeconds + 3600,
+        idempotencyKey: `notification-dispatch:${wakeAt}`,
+      },
+    );
+  }
+
   async process(job: NotificationJob): Promise<void> {
+    if (job.type === "dispatch-notifications") {
+      await this.dispatchPending();
+      return;
+    }
     if (job.type === "fanout-news-notifications") {
       await this.processNewsFanout(job);
       return;
@@ -471,6 +510,14 @@ export class NotificationsService {
         .eq("generation_id", job.generationId);
       if (updateError) this.unavailable();
       if (!sent) throw new ServiceUnavailableException("Expo rejected every push message");
+      // The tickets are durable. Never repeat a successful push because the
+      // receipt queue is down; the daily reconciliation will pick them up.
+      const ids = tickets.flatMap((ticket) => (ticket.status === "ok" ? [ticket.id] : []));
+      try {
+        await this.publishReceiptCheck(ids, 15 * 60);
+      } catch {
+        this.logger.warn({ status: "receipt_check_pending", notificationId: job.notificationId });
+      }
     } catch (cause) {
       await client
         .from("notifications")
@@ -487,6 +534,8 @@ export class NotificationsService {
     if (parsed.success) {
       if (parsed.data.type === "send-notification") {
         key = `notification:${parsed.data.notificationId}:${parsed.data.generationId}`;
+      } else if (parsed.data.type === "dispatch-notifications") {
+        key = `notification-dispatch:${parsed.data.correlationId}`;
       } else if (parsed.data.type === "check-push-receipts") {
         key = `notification-receipts:${createHash("sha256").update(parsed.data.receiptIds.join(",")).digest("hex")}`;
       } else {
@@ -503,7 +552,11 @@ export class NotificationsService {
     if (error) this.unavailable();
   }
 
-  private async publishFixtureFanout(fixtureId: number, idempotencyKey: string): Promise<void> {
+  private async publishFixtureFanout(
+    fixtureId: number,
+    idempotencyKey: string,
+    delaySeconds = 0,
+  ): Promise<void> {
     const fanoutId = randomUUID();
     await this.queue.publish(
       queueNames.notifications,
@@ -515,21 +568,55 @@ export class NotificationsService {
         schemaVersion: 1,
         type: "fanout-fixture-notifications",
       },
-      { idempotencyKey: `notification-fanout:${idempotencyKey}`, retentionSeconds: 300 },
+      {
+        idempotencyKey: `notification-fanout:${idempotencyKey}`,
+        delaySeconds,
+        retentionSeconds: delaySeconds + 3600,
+      },
     );
   }
 
-  private async queueDueFixtureFanouts(): Promise<number> {
+  async scheduleFollowReminder(fixtureId: number): Promise<void> {
+    try {
+      await this.queueDueFixtureFanouts(fixtureId);
+    } catch {
+      // Saving the follow has committed. Keep the user's selection even if
+      // the queue is temporarily down and let reconciliation recover it.
+      this.logger.warn({ status: "kickoff_schedule_pending", fixtureId });
+    }
+  }
+
+  private async queueDueFixtureFanouts(followedId?: number): Promise<number> {
     const { data, error } = await this.supabase
       .getClient()
-      .rpc("get_due_notification_fanout_fixture_ids");
+      .rpc("notification_fixture_schedule", { p_fixture_id: followedId ?? null });
     if (error) this.unavailable();
-    const fixtureIds = ((data ?? []) as DataRow[]).map((row) => Number(row.fixture_id));
-    const minuteBucket = Math.floor(Date.now() / 60_000);
-    for (const fixtureId of fixtureIds) {
-      await this.publishFixtureFanout(fixtureId, `fixture:${fixtureId}:cron:${minuteBucket}`);
+    const rows = (data ?? []) as DataRow[];
+    for (let offset = 0; offset < rows.length; offset += 10) {
+      await Promise.all(
+        rows.slice(offset, offset + 10).map(async (row) => {
+          const fixtureId = Number(row.fixture_id);
+          const startsAt = Date.parse(String(row.starts_at));
+          const now = Date.now();
+          if (row.state_code === "NS" && startsAt > now) {
+            const delay = Math.max(0, Math.ceil((startsAt - now) / 1000) - 15 * 60);
+            // A new follower in the last few minutes may arrive after the first
+            // fan-out. The database also deduplicates per user and kickoff.
+            const key =
+              delay > 0
+                ? `kickoff:${fixtureId}:${startsAt}`
+                : `kickoff:${fixtureId}:${startsAt}:${randomUUID()}`;
+            await this.publishFixtureFanout(fixtureId, key, delay);
+          } else if (followedId === undefined) {
+            await this.publishFixtureFanout(
+              fixtureId,
+              `fixture:${fixtureId}:cron:${Math.floor(now / 60000)}`,
+            );
+          }
+        }),
+      );
     }
-    return fixtureIds.length;
+    return rows.length;
   }
 
   private async processNotificationFanout(
@@ -566,7 +653,7 @@ export class NotificationsService {
             p_user_ids: userIds,
           });
     if (stageError) this.unavailable();
-    await this.dispatchPendingSafely();
+    await this.dispatchPending();
 
     if ((data ?? []).length > 250) {
       const afterUserId = userIds.at(-1);
@@ -596,7 +683,7 @@ export class NotificationsService {
       p_user_ids: userIds,
     });
     if (stageError) this.unavailable();
-    await this.dispatchPendingSafely();
+    await this.dispatchPending();
 
     if ((data ?? []).length > 250) {
       const afterUserId = userIds.at(-1);
@@ -626,6 +713,11 @@ export class NotificationsService {
       row.expo_ticket_id ? [row.expo_ticket_id] : [],
     );
     if (receiptIds.length === 0) return 0;
+    await this.publishReceiptCheck(receiptIds, 0);
+    return receiptIds.length;
+  }
+
+  private async publishReceiptCheck(receiptIds: string[], delaySeconds: number): Promise<void> {
     const fingerprint = createHash("sha256")
       .update([...receiptIds].sort().join(","))
       .digest("hex");
@@ -638,9 +730,12 @@ export class NotificationsService {
         schemaVersion: 1,
         type: "check-push-receipts",
       },
-      { idempotencyKey: `notification-receipts:${fingerprint}`, retentionSeconds: 60 * 60 },
+      {
+        idempotencyKey: `notification-receipts:${fingerprint}`,
+        delaySeconds,
+        retentionSeconds: 60 * 60,
+      },
     );
-    return receiptIds.length;
   }
 
   private async processReceipts(receiptIds: string[]): Promise<void> {

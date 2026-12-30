@@ -42,10 +42,9 @@ export function HomeFixtureBoard({
   const [today, setToday] = useState(todayKey);
   const [selection, setSelection] = useState<Selection>({ date: todayKey, filter: initialFilter });
   const [page, setPage] = useState(initial);
-  const [error, setError] = useState(initialError);
+  const [failure, setFailure] = useState<{ cursor?: string } | null>(initialError ? {} : null);
   const [loading, setLoading] = useState(false);
-  const requestId = useRef(0);
-  const busy = useRef(false);
+  const pending = useRef<AbortController | null>(null);
   const pages = useRef(1);
 
   const load = useCallback(
@@ -53,9 +52,10 @@ export function HomeFixtureBoard({
       target: Selection,
       options: { cursor?: string; background?: boolean; reset?: boolean } = {},
     ) => {
-      if (options.background && busy.current) return;
-      const id = ++requestId.current;
-      busy.current = true;
+      if (options.background && pending.current) return;
+      pending.current?.abort();
+      const controller = new AbortController();
+      pending.current = controller;
       if (!options.background) setLoading(true);
       const count = options.cursor || options.reset ? 1 : pages.current;
       try {
@@ -65,8 +65,11 @@ export function HomeFixtureBoard({
         let feed: FootballFixturePage["feed"];
         const query = homeFixtureQuery(target.date, target.filter);
         for (let index = 0; index < count; index += 1) {
-          const result = await goalApi().listFootballFixtures({ ...query, cursor });
-          if (id !== requestId.current) return;
+          const result = await goalApi().listFootballFixtures(
+            { ...query, cursor },
+            { signal: controller.signal },
+          );
+          if (controller.signal.aborted) return;
           rows.push(...result.data);
           feed = result.feed;
           nextCursor = result.nextCursor;
@@ -86,12 +89,12 @@ export function HomeFixtureBoard({
           feed,
         }));
         if (options.cursor) pages.current += 1;
-        setError(false);
+        setFailure(null);
       } catch {
-        if (id === requestId.current) setError(true);
+        if (!controller.signal.aborted) setFailure({ cursor: options.cursor });
       } finally {
-        if (id === requestId.current) {
-          busy.current = false;
+        if (pending.current === controller) {
+          pending.current = null;
           setLoading(false);
         }
       }
@@ -103,15 +106,33 @@ export function HomeFixtureBoard({
     (next: Selection) => {
       setSelection(next);
       setPage({ data: [], nextCursor: null });
-      setError(false);
+      setFailure(null);
       pages.current = 1;
       void load(next, { reset: true });
     },
     [load],
   );
 
+  function selectDate(date: string) {
+    const filter = selection.filter;
+    const incompatible =
+      (filter === "live" && date !== today) ||
+      (filter === "finished" && date > today) ||
+      (filter === "upcoming" && date < today);
+    select({ date, filter: incompatible ? "all" : filter });
+  }
+
+  function selectFilter(filter: HomeFixtureFilter) {
+    const date = selection.date;
+    const useToday =
+      filter === "live" ||
+      (filter === "finished" && date > today) ||
+      (filter === "upcoming" && date < today);
+    select({ date: useToday ? today : date, filter });
+  }
+
   useEffect(() => {
-    const timer = window.setInterval(() => {
+    const refresh = () => {
       if (document.visibilityState === "hidden") return;
       const currentDay = getDateKey();
       if (currentDay !== today) {
@@ -121,16 +142,20 @@ export function HomeFixtureBoard({
           return;
         }
       }
-      void load(selection, { background: true });
-    }, 15_000);
+      void load(selection, { background: true, cursor: failure?.cursor });
+    };
+    const timer = window.setInterval(refresh, 15_000);
+    document.addEventListener("visibilitychange", refresh);
     return () => {
       window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
     };
-  }, [load, select, selection, today]);
+  }, [failure?.cursor, load, select, selection, today]);
 
   useEffect(
     () => () => {
-      requestId.current += 1;
+      pending.current?.abort();
+      pending.current = null;
     },
     [],
   );
@@ -154,7 +179,7 @@ export function HomeFixtureBoard({
         <div className="flex items-center justify-between gap-2">
           <Button
             aria-label="วันก่อนหน้า"
-            onClick={() => select({ ...selection, date: shiftHomeDate(selection.date, -1) })}
+            onClick={() => selectDate(shiftHomeDate(selection.date, -1))}
             size="icon"
             variant="ghost"
           >
@@ -171,14 +196,14 @@ export function HomeFixtureBoard({
                 value={selection.date}
                 onChange={(event) => {
                   const value = event.target.value;
-                  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) select({ ...selection, date: value });
+                  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) selectDate(value);
                 }}
               />
             </label>
           </div>
           <Button
             aria-label="วันถัดไป"
-            onClick={() => select({ ...selection, date: shiftHomeDate(selection.date, 1) })}
+            onClick={() => selectDate(shiftHomeDate(selection.date, 1))}
             size="icon"
             variant="ghost"
           >
@@ -189,7 +214,7 @@ export function HomeFixtureBoard({
           {[-1, 0, 1].map((offset) => (
             <Button
               key={offset}
-              onClick={() => select({ ...selection, date: shiftHomeDate(today, offset) })}
+              onClick={() => selectDate(shiftHomeDate(today, offset))}
               size="sm"
               variant="ghost"
             >
@@ -201,9 +226,9 @@ export function HomeFixtureBoard({
           {filters.map((filter) => (
             <Button
               aria-pressed={selection.filter === filter.value}
-              className="px-1 text-xs sm:text-sm"
+              className="px-1 text-xs whitespace-normal sm:text-sm"
               key={filter.value}
-              onClick={() => select({ ...selection, filter: filter.value })}
+              onClick={() => selectFilter(filter.value)}
               variant={selection.filter === filter.value ? "default" : "ghost"}
             >
               {filter.label}
@@ -232,19 +257,21 @@ export function HomeFixtureBoard({
             ` · ตรวจผลล่าสุด ${new Intl.DateTimeFormat("th-TH", { dateStyle: "short", timeStyle: "short", timeZone: "Asia/Bangkok" }).format(new Date(page.feed.liveUpdatedAt))}`}
         </p>
       )}
-      {error && (
+      {failure && (
         <div
           className="flex items-center justify-between gap-3 border border-destructive/50 p-3 text-sm"
           role="alert"
         >
           <span>
-            {page.data.length
-              ? "อัปเดตไม่สำเร็จ กำลังแสดงข้อมูลล่าสุดที่โหลดได้"
-              : "โหลดการแข่งขันไม่สำเร็จ"}
+            {failure.cursor
+              ? "โหลดการแข่งขันเพิ่มเติมไม่สำเร็จ"
+              : page.data.length
+                ? "อัปเดตไม่สำเร็จ กำลังแสดงข้อมูลล่าสุดที่โหลดได้"
+                : "โหลดการแข่งขันไม่สำเร็จ"}
           </span>
           <Button
             disabled={loading}
-            onClick={() => void load(selection)}
+            onClick={() => void load(selection, { cursor: failure.cursor })}
             size="sm"
             variant="outline"
           >
@@ -257,7 +284,7 @@ export function HomeFixtureBoard({
           <p className="py-12 text-center text-muted-foreground" role="status">
             กำลังโหลดการแข่งขัน…
           </p>
-        ) : !error && groups.length === 0 ? (
+        ) : !failure && groups.length === 0 ? (
           <StatePanel
             title={
               feedIssue
@@ -347,7 +374,7 @@ export function HomeFixtureBoard({
           </div>
         ))}
       </div>
-      {page.nextCursor && (
+      {page.nextCursor && !failure?.cursor && (
         <Button
           className="w-full"
           disabled={loading}

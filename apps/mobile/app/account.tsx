@@ -66,8 +66,10 @@ export default function AccountScreen() {
     setBusy(true);
     try {
       await endPushSession(async () => {
-        const result = await getSupabaseClient()?.auth.signOut();
-        if (result?.error) throw result.error;
+        const client = getSupabaseClient();
+        if (!client) throw new Error("Authentication unavailable");
+        const { error } = await client.auth.signOut({ scope: "local" });
+        if (error) throw error;
       });
       router.replace("/");
     } catch (error) {

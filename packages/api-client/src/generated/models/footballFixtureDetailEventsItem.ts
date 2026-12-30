@@ -13,19 +13,25 @@ export type FootballFixtureDetailEventsItem = {
    * @exclusiveMinimum 0
    */
   id: number;
+  /** @nullable */
   info: string | null;
   minute: number | null;
   playerId: number | null;
+  /** @nullable */
   playerName: string | null;
   relatedPlayerId: number | null;
+  /** @nullable */
   relatedPlayerName: string | null;
+  /** @nullable */
   result: string | null;
   teamId: number | null;
+  /** @nullable */
   typeCode: string | null;
   /**
    * @maximum 9007199254740991
    * @exclusiveMinimum 0
    */
   typeId: number;
+  /** @nullable */
   typeName: string | null;
 };

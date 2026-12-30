@@ -6,7 +6,36 @@ function valueLabel(value: number | string | null | undefined): string {
   return value === null || value === undefined || value === "" ? "–" : String(value);
 }
 
+function EventPlayer({ id, name }: { id: number | null; name: string }) {
+  if (!id) return <Text className="font-body-thai text-foreground">{name}</Text>;
+  return (
+    <Link
+      className="font-body-thai text-primary underline"
+      href={{ pathname: "/player/[playerId]", params: { playerId: id } }}
+    >
+      {name}
+    </Link>
+  );
+}
+
 export function MatchData({ fixture }: { fixture: FootballFixtureDetail }) {
+  function emptySection(
+    key: "events" | "lineups" | "statistics" | "scores",
+    label: string,
+    fallback: string,
+  ) {
+    switch (fixture.dataStatus?.[key]?.state) {
+      case "error":
+        return `โหลด${label}ไม่ได้ชั่วคราว`;
+      case "unsupported":
+        return `ผู้ให้บริการไม่มีข้อมูล${label}สำหรับนัดนี้`;
+      case "pending":
+        return `กำลังรอข้อมูล${label}`;
+      default:
+        return fallback;
+    }
+  }
+
   const home = fixture.participants.find((item) => item.location === "home")?.team;
   const away = fixture.participants.find((item) => item.location === "away")?.team;
   const formation = new Map(fixture.formations.map((item) => [item.teamId, item.formation]));
@@ -36,7 +65,9 @@ export function MatchData({ fixture }: { fixture: FootballFixtureDetail }) {
         <Text className="font-headline-thai text-3xl text-foreground">เหตุการณ์สำคัญ</Text>
         <View className="mt-5 gap-4">
           {fixture.events.length === 0 ? (
-            <Text className="font-body-thai text-sm text-muted">ยังไม่มีเหตุการณ์ในเกม</Text>
+            <Text className="font-body-thai text-sm text-muted">
+              {emptySection("events", "เหตุการณ์ในเกม", "ยังไม่มีเหตุการณ์ในเกม")}
+            </Text>
           ) : (
             fixture.events.map((event) => (
               <View className="flex-row gap-4 border-b border-border pb-3" key={event.id}>
@@ -44,10 +75,20 @@ export function MatchData({ fixture }: { fixture: FootballFixtureDetail }) {
                   {event.minute ?? "–"}&apos;{event.extraMinute ? `+${event.extraMinute}` : ""}
                 </Text>
                 <View className="flex-1">
-                  <Text className="font-body-thai text-foreground">
-                    {event.playerName ?? event.typeName ?? event.info ?? `Event ${event.typeId}`}
-                    {event.relatedPlayerName ? ` → ${event.relatedPlayerName}` : ""}
-                  </Text>
+                  <View className="flex-row flex-wrap items-center gap-1">
+                    <EventPlayer
+                      id={event.playerName ? event.playerId : null}
+                      name={
+                        event.playerName ?? event.typeName ?? event.info ?? `Event ${event.typeId}`
+                      }
+                    />
+                    {event.relatedPlayerName ? (
+                      <>
+                        <Text className="font-body-thai text-muted">→</Text>
+                        <EventPlayer id={event.relatedPlayerId} name={event.relatedPlayerName} />
+                      </>
+                    ) : null}
+                  </View>
                   <Text className="font-label text-sm text-muted">
                     {[event.typeName, event.result, event.info].filter(Boolean).join(" · ")}
                   </Text>
@@ -59,9 +100,12 @@ export function MatchData({ fixture }: { fixture: FootballFixtureDetail }) {
       </View>
       <View className="mt-4 rounded-[28px] border border-border bg-surface p-6">
         <Text className="font-headline-thai text-3xl text-foreground">แผนและรายชื่อผู้เล่น</Text>
-        {fixture.lineups.length === 0 && fixture.formations.length === 0 ? (
-          <Text className="mt-4 font-body-thai text-sm text-muted">ยังไม่มีการประกาศรายชื่อ</Text>
-        ) : (
+        {fixture.lineups.length === 0 && (
+          <Text className="mt-4 font-body-thai text-sm text-muted">
+            {emptySection("lineups", "รายชื่อผู้เล่น", "ยังไม่มีการประกาศรายชื่อ")}
+          </Text>
+        )}
+        {(fixture.lineups.length > 0 || fixture.formations.length > 0) && (
           <View className="mt-5 gap-5">
             {[home, away]
               .filter((team): team is NonNullable<typeof team> => Boolean(team))
@@ -107,7 +151,9 @@ export function MatchData({ fixture }: { fixture: FootballFixtureDetail }) {
       <View className="mt-4 rounded-[28px] border border-border bg-surface p-6">
         <Text className="font-headline-thai text-3xl text-foreground">สถิติการแข่งขัน</Text>
         {stats.size === 0 ? (
-          <Text className="mt-4 font-body-thai text-sm text-muted">ยังไม่มีสถิติการแข่งขัน</Text>
+          <Text className="mt-4 font-body-thai text-sm text-muted">
+            {emptySection("statistics", "สถิติการแข่งขัน", "ยังไม่มีสถิติการแข่งขัน")}
+          </Text>
         ) : (
           <View className="mt-4">
             {[...stats.entries()].map(([key, group]) => (
@@ -129,7 +175,9 @@ export function MatchData({ fixture }: { fixture: FootballFixtureDetail }) {
       <View className="mt-4 rounded-[28px] border border-border bg-surface p-6">
         <Text className="font-headline-thai text-3xl text-foreground">รายละเอียดสกอร์</Text>
         {fixture.scores.length === 0 ? (
-          <Text className="mt-4 font-body-thai text-sm text-muted">ยังไม่มีรายละเอียดสกอร์</Text>
+          <Text className="mt-4 font-body-thai text-sm text-muted">
+            {emptySection("scores", "รายละเอียดสกอร์", "ยังไม่มีรายละเอียดสกอร์")}
+          </Text>
         ) : (
           <View className="mt-4 gap-2">
             {fixture.scores.map((score, index) => (

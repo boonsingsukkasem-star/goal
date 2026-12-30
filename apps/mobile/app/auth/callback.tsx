@@ -7,7 +7,12 @@ import { exchangeCallback } from "@/lib/auth/oauth";
 import { getSupabaseClient } from "@/lib/auth/supabase";
 
 export default function AuthCallback() {
-  const { code } = useLocalSearchParams<{ code?: string }>();
+  const params = useLocalSearchParams<{ code?: string; error?: string; error_code?: string }>();
+  const code = params.error || params.error_code ? undefined : params.code;
+  return <CallbackForm key={code} code={code} />;
+}
+
+function CallbackForm({ code }: { code?: string }) {
   const [state, setState] = useState<"checking" | "invalid" | "recovery">("checking");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);

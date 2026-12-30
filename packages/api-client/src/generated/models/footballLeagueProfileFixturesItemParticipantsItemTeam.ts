@@ -15,5 +15,6 @@ export type FootballLeagueProfileFixturesItemParticipantsItemTeam = {
   id: number;
   imageUrl: string | null;
   name: string;
+  /** @nullable */
   shortCode: string | null;
 };

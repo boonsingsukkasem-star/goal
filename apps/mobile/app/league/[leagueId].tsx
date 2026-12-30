@@ -8,6 +8,7 @@ import { FootballFixtureList } from "@/components/football-fixture-list";
 import { FavoriteButton } from "@/components/favorite-button";
 import { BackButton } from "@/components/back-button";
 import { goalApi } from "@/lib/api";
+import { footballRouteId } from "@/lib/route-ids";
 
 export default function LeagueScreen() {
   const { leagueId } = useLocalSearchParams<{ leagueId: string }>();
@@ -15,8 +16,8 @@ export default function LeagueScreen() {
   const [error, setError] = useState<"absent" | "unavailable" | null>(null);
   const [retry, setRetry] = useState(0);
   useEffect(() => {
-    const id = Number(leagueId);
-    if (!Number.isInteger(id) || id <= 0) {
+    const id = footballRouteId(leagueId);
+    if (!id) {
       setError("absent");
       return;
     }

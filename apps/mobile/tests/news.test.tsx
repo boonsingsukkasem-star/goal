@@ -1,4 +1,6 @@
 import { describe, expect, it, jest } from "@jest/globals";
+import { useLocalSearchParams } from "expo-router";
+import { Text } from "react-native";
 import { fireEvent, renderRouter, waitFor } from "expo-router/testing-library";
 
 import { goalApi } from "@/lib/api";
@@ -32,7 +34,37 @@ jest.mock("@/lib/auth/auth-context", () => ({
   useAuth: () => ({ session: null, loading: false }),
 }));
 
+function NewsRoute() {
+  const { tab, articleId } = useLocalSearchParams();
+  return (
+    <>
+      <Text>
+        {String(tab ?? "latest")} / {String(articleId ?? "feed")}
+      </Text>
+      <NewsScreen />
+    </>
+  );
+}
 describe("NewsScreen", () => {
+  it("clears the article deep link and keeps the active tab in the route", async () => {
+    const screen = await renderRouter(
+      { news: NewsRoute },
+      { initialUrl: "/news?articleId=c7776560-bdac-4eb8-bf7e-f4dbde209ba2" },
+    );
+    await fireEvent.press(await screen.findByText("มาแรง"));
+    expect(await screen.findByText("trending / feed")).toBeTruthy();
+    await fireEvent.press(screen.getByRole("tab", { name: "สำหรับคุณ" }));
+    expect(await screen.findByText("personalized / feed")).toBeTruthy();
+  });
+  it("does not send malformed notification identifiers to the API", async () => {
+    jest.mocked(goalApi.listFootballNews).mockClear();
+    const screen = await renderRouter(
+      { news: NewsScreen },
+      { initialUrl: "/news?articleId=bad-id" },
+    );
+    expect(await screen.findByText("ไม่พบข่าวนี้")).toBeTruthy();
+    expect(goalApi.listFootballNews).not.toHaveBeenCalled();
+  });
   it("keeps saved articles visible and labels stale trending news when opened from Home", async () => {
     const screen = await renderRouter({ news: NewsScreen }, { initialUrl: "/news?tab=trending" });
     await waitFor(() => expect(screen.getByText("Earlier report")).toBeTruthy());

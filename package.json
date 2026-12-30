@@ -10,7 +10,7 @@
   "scripts": {
     "build": "turbo run build",
     "check": "pnpm test:security && pnpm test:secrets && pnpm test:swagger-dev && pnpm orval:check && turbo run lint typecheck test build && pnpm test:artifact",
-    "audit:prod": "pnpm audit --prod --ignore CVE-2025-71329 --ignore CVE-2025-71330",
+    "audit:prod": "pnpm audit --prod",
     "dev": "turbo run dev --parallel",
     "dev:api": "turbo run dev --filter=@goal-app/api",
     "news:run": "node --env-file-if-exists=apps/api/.env scripts/run-news-cron.mjs",
@@ -25,7 +25,7 @@
     "test": "turbo run test",
     "test:artifact": "node --no-experimental-require-module scripts/smoke-api-artifact.mjs",
     "test:secrets": "node scripts/scan-secrets.mjs",
-    "test:security": "node scripts/verify-image-size-patch.mjs",
+    "test:security": "node scripts/verify-image-size-dependency.mjs",
     "test:swagger-dev": "pnpm --filter @goal-app/api test:swagger-dev",
     "typecheck": "turbo run typecheck",
     "db:migrations": "supabase migration list --linked",
@@ -35,18 +35,18 @@
   },
   "pnpm": {
     "overrides": {
-      "js-yaml": "5.2.2",
+      "@nestjs/platform-express>multer": "2.5.0",
+      "@vercel/cli-config>zod": "4.6.6",
+      "@vercel/queue>minimatch": "11.0.31",
+      "@expo/fingerprint>minimatch": "11.0.31",
+      "query-string@7.1.3>decode-uri-component": "0.5.1",
+      "react-native-svg>css-select": "7.0.0",
+      "js-yaml": "5.4.1",
       "orval>js-yaml": "4.3.1",
       "uuid": "11.1.1"
     },
     "patchedDependencies": {
-      "image-size@1.2.1": "patches/image-size@1.2.1.patch"
-    },
-    "auditConfig": {
-      "ignoreCves": [
-        "CVE-2025-71329",
-        "CVE-2025-71330"
-      ]
+      "query-string@7.1.3": "patches/query-string@7.1.3.patch"
     }
   },
   "devDependencies": {

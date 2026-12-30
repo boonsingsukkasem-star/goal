@@ -8,5 +8,6 @@
 
 export type FootballFixtureDetailRound = {
   id: number | null;
+  /** @nullable */
   name: string | null;
 } | null;

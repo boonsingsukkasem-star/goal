@@ -7,6 +7,7 @@ import type { SupabasePublicService } from "../auth/supabase-public.service";
 import type { SupabaseUserService } from "../auth/supabase-user.service";
 import type { FootballProviderEntityService } from "../football/football-provider-entity.service";
 import type { FootballReadService } from "../football/football-read.service";
+import type { NotificationsService } from "../notifications/notifications.service";
 import { CommunityService } from "./community.service";
 
 const principal: AuthPrincipal = {
@@ -31,6 +32,7 @@ function service(
       name: "Provider Team",
       shortCode: null,
     }),
+  scheduleFollowReminder = vi.fn(),
 ) {
   const query = {
     eq: vi.fn().mockResolvedValue({ data: publicRows, error: null }),
@@ -94,11 +96,37 @@ function service(
       return result;
     }),
   } as unknown as FootballProviderEntityService;
-  return new CommunityService(userData, adminData, publicData, entities, football);
+  return new CommunityService(userData, adminData, publicData, entities, football, {
+    scheduleFollowReminder,
+  } as unknown as NotificationsService);
 }
 
 describe("CommunityService", () => {
-  it("hydrates favorite display fields from Sportmonks instead of local football tables", async () => {
+  it.each([
+    [true, true, 1],
+    [true, false, 0],
+    [false, true, 0],
+  ] as const)("schedules only enabled follows (%s, %s)", async (active, enabled, count) => {
+    const row = {
+      fixture_id: 42,
+      notifications_enabled: enabled,
+      live_alerts_during_quiet_hours: false,
+      created_at: "2026-08-21T10:00:00Z",
+      updated_at: "2026-08-21T10:00:00Z",
+    };
+    const rpc = vi.fn().mockResolvedValue({ data: active ? [row] : [], error: null });
+    const schedule = vi.fn();
+    await service(rpc, [], [], undefined, schedule).setFollow(
+      42,
+      active,
+      { notificationsEnabled: enabled },
+      principal,
+    );
+    expect(schedule).toHaveBeenCalledTimes(count);
+    if (count) expect(schedule).toHaveBeenCalledWith(42);
+  });
+
+  it("hydrates favorite display fields from the football catalog", async () => {
     const result = await service(
       vi.fn(),
       [],
@@ -150,7 +178,7 @@ describe("CommunityService", () => {
     await expect(result).rejects.toMatchObject({ status: 429 });
   });
 
-  it("validates a favorite against Sportmonks then stores only its provider reference", async () => {
+  it("validates a favorite against the catalog and stores its reference", async () => {
     const rpc = vi.fn().mockResolvedValue({ data: true, error: null });
     const entityGet = vi.fn().mockResolvedValue({
       entityType: "team",

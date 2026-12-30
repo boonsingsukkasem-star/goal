@@ -24,7 +24,7 @@ import { goalApi } from "@/lib/api";
 export default async function LeaguePage({ params }: { params: Promise<{ leagueId: string }> }) {
   await connection();
   const id = Number((await params).leagueId);
-  if (!Number.isInteger(id) || id <= 0) notFound();
+  if (!Number.isSafeInteger(id) || id <= 0) notFound();
   const profile = await goalApi()
     .getFootballLeague(id)
     .catch((error: unknown) => {
@@ -60,6 +60,17 @@ export default async function LeaguePage({ params }: { params: Promise<{ leagueI
             />
           ) : (
             <div className="overflow-x-auto">
+              {profile.standingsStatus &&
+                ["error", "plan_limited", "unsupported"].includes(
+                  profile.standingsStatus.state,
+                ) && (
+                  <p className="mb-3 text-sm text-muted-foreground" role="status">
+                    {profile.standingsStatus.state === "plan_limited"
+                      ? "API-Football ไม่อนุญาตให้อัปเดตตารางคะแนน"
+                      : "อัปเดตตารางคะแนนไม่สำเร็จ"}{" "}
+                    · กำลังแสดงตารางคะแนนที่บันทึกไว้
+                  </p>
+                )}
               <Table className="min-w-[30rem]">
                 <TableHeader className="font-label text-xs text-muted-foreground uppercase">
                   <TableRow>

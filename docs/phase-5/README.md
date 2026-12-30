@@ -23,7 +23,7 @@ physical-device evidence remain external promotion gates.
   three per user/match.
 - Durable notification/outbox writes in one transaction, generation-aware queue claims,
   at-least-once idempotency, 250-user cursor-based fixture and AI fan-out batches, crash reclaim,
-  bounded publish recovery, terminal dead-letter evidence, and an authenticated minute
+  bounded publish recovery, terminal dead-letter evidence, and an authenticated daily
   reconciliation Cron.
 - Expo push tickets and receipt processing, automatic `DeviceNotRegistered` invalidation, a maximum
   of ten active devices per account, and 30-day history/delivery retention.
@@ -50,16 +50,18 @@ physical-device evidence remain external promotion gates.
 - `GET /v1/notifications`
 
 The private `api/notifications.ts` function consumes the `notifications` Vercel Queue topic with
-maximum concurrency five. `GET /v1/internal/cron/notifications` runs every minute under
-`CRON_SECRET`; it reconciles followed-fixture events, kickoff reminders, and fan expiry, recovers
-unpublished outbox rows, queues bounded fan-out work, and schedules outstanding Expo receipt
-checks. This recovery path keeps a notification dependency outage from blocking core live-score
-ingestion.
+maximum concurrency five. Following a scheduled match queues a shared wake-up 15 minutes
+before kickoff for matches in the next 48 hours. The worker checks the current match, followers
+and preferences at delivery. Live scans and detail refreshes enqueue followed matches in production.
+The dispatcher wakes again after quiet hours or a partial batch, and checks Expo tickets after
+15 minutes. `GET /v1/internal/cron/notifications` runs daily at 06:00 UTC under `CRON_SECRET`.
+It schedules the next 48 hours, reconciles recent results and fan expiry, recovers unpublished
+outbox rows and checks outstanding Expo receipts. Live event alerts depend on provider updates.
 
 ## Privacy and lifecycle invariants
 
-- NestJS verifies the caller JWT. Favorite additions are validated through the shared Sportmonks
-  gateway, then written by a service-role-only RPC as an entity type/ID reference; clients cannot
+- NestJS verifies the caller JWT. Favorite additions are validated against the football catalog,
+  then written by a service-role-only RPC as an entity type/ID reference. Clients cannot
   bypass validation or choose another user's ID. Owner reads and other user-safe RPCs use a
   per-request Supabase client with forced RLS. Individual fan support, push tokens, delivery
   evidence, internal RPCs, and elevated workflows remain inaccessible to clients.
@@ -77,9 +79,9 @@ ingestion.
 - `EXPO_PUSH_ACCESS_TOKEN` — required in production and server-side only.
 - `EXPO_PUSH_BASE_URL` — defaults to the Expo push service; override only for controlled tests.
 - `EXPO_PUSH_TIMEOUT_MS` — bounded server timeout.
-- EAS `projectId`, APNs credentials, and FCM credentials must be configured for nonprod and prod.
-- Vercel must bind the `notifications` queue trigger and minute Cron to the API project.
-- Supabase Realtime must publish `fixture_fan_heatmap_totals` in both environments.
+- Configure APNs and FCM credentials on the same EAS project that issues push tokens.
+- Vercel must bind the `notifications` queue trigger and daily Cron to the API project.
+- Supabase Realtime must publish `fixture_fan_heatmap_totals`.
 
 ## Verification completed locally
 

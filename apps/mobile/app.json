@@ -27,6 +27,13 @@
       "expo-router",
       "expo-font",
       "expo-apple-authentication",
+      "expo-web-browser",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#121212"
+        }
+      ],
       [
         "expo-secure-store",
         {

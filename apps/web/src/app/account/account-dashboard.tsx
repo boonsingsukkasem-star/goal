@@ -47,6 +47,7 @@ import { Switch } from "@/components/ui/switch";
 import { configureGoalBrowserApi } from "@/lib/api-browser";
 import { footballCatalogName as catalogName } from "@/lib/football-catalog";
 import { deleteAccount, linkProvider, signOut, updateProfile } from "@/lib/auth/actions";
+import { signOutWarning } from "@/lib/auth/sign-out-warning";
 
 const defaultPreferences: NotificationPreferences = {
   aiContext: true,
@@ -396,7 +397,8 @@ export function AccountDashboard({
         >
           <AlertDescription className="text-current">
             {feedback.error
-              ? "ดำเนินการไม่สำเร็จ กรุณาตรวจสอบข้อมูลแล้วลองใหม่"
+              ? (signOutWarning(feedback.error) ??
+                "ดำเนินการไม่สำเร็จ กรุณาตรวจสอบข้อมูลแล้วลองใหม่")
               : feedback.updated
                 ? "อัปเดตโปรไฟล์แล้ว"
                 : "เชื่อมต่อบัญชีแล้ว"}

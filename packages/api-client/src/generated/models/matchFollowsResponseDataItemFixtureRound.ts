@@ -8,5 +8,6 @@
 
 export type MatchFollowsResponseDataItemFixtureRound = {
   id: number | null;
+  /** @nullable */
   name: string | null;
 } | null;

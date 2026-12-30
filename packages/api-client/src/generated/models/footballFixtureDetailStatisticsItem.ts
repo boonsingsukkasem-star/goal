@@ -12,12 +12,15 @@ export type FootballFixtureDetailStatisticsItem = {
    * @exclusiveMinimum 0
    */
   teamId: number;
+  /** @nullable */
   typeCode: string | null;
   /**
    * @maximum 9007199254740991
    * @exclusiveMinimum 0
    */
   typeId: number;
+  /** @nullable */
   typeName: string | null;
+  /** @nullable */
   value: number | string | null;
 };

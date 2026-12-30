@@ -20,6 +20,7 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { hasSupabasePublicEnvironment } from "@/lib/supabase/env";
 import { getAuthProviders, type WebProvider } from "@/lib/supabase/providers";
 import { authReturnPath } from "@/lib/auth/return-path";
+import { signOutWarning } from "@/lib/auth/sign-out-warning";
 
 export const metadata: Metadata = {
   description: "เข้าสู่ระบบ Goal เพื่อบันทึกทีมโปรด ติดตามแมตช์ และรับการวิเคราะห์ฟุตบอล",
@@ -156,17 +157,20 @@ export default async function LoginPage({
     );
   }
   const social = mode === "signin" || mode === "signup" ? getAuthProviders() : null;
+  const logoutWarning = signOutWarning(params.error);
   if (mode !== "reset") {
     const supabase = await createSupabaseServerClient();
     const { data } = await supabase.auth.getUser();
-    if (data.user) redirect(next);
+    if (data.user) redirect(logoutWarning ? `/account?error=${params.error}` : next);
   }
   const auth = await social;
-  const error = params.error
-    ? typeof params.error === "string" && Object.hasOwn(errorMessages, params.error)
-      ? errorMessages[params.error]
-      : "ดำเนินการไม่สำเร็จ กรุณาลองอีกครั้ง"
-    : null;
+  const error =
+    logoutWarning ??
+    (params.error
+      ? typeof params.error === "string" && Object.hasOwn(errorMessages, params.error)
+        ? errorMessages[params.error]
+        : "ดำเนินการไม่สำเร็จ กรุณาลองอีกครั้ง"
+      : null);
   const message =
     typeof params.message === "string" && Object.hasOwn(messageContent, params.message)
       ? messageContent[params.message]

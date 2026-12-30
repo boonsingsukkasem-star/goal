@@ -20,6 +20,7 @@ describe("FixturesScreen", () => {
     const pending = { isLive: false, state: { code: null, name: "รออัปเดตผล", id: 1 } };
     expect(fixtureLabel(pending)).toBe("รออัปเดตผล");
     expect(fixtureRefreshMs(pending)).toBe(60_000);
+    expect(fixtureRefreshMs({ ...pending, source: "archived" })).toBeNull();
     expect(fixtureRefreshMs({ ...pending, isLive: true })).toBe(10_000);
     expect(fixtureRefreshMs({ ...pending, state: { ...pending.state, code: "FT" } })).toBeNull();
   });
