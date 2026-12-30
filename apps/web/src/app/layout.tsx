@@ -21,7 +21,7 @@ import { AppChrome } from "@/components/score/score-shell";
 import { SiteFooter } from "@/components/site/site-footer";
 
 export const metadata: Metadata = {
-  metadataBase: new URL("https://goal.co.th"),
+  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000"),
   description: "Football live scores, AI match intelligence, community, and news.",
   title: {
     default: "Goal",

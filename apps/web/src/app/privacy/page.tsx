@@ -58,6 +58,11 @@ export default function PrivacyPage() {
         <p className="font-label text-sm tracking-[0.15em] text-primary uppercase">
           เวอร์ชัน {privacyPolicyVersion}
         </p>
+        {legalIdentity.isMock && (
+          <p className="mt-3 font-semibold">
+            ฉบับร่าง ข้อมูลผู้ให้บริการและวันที่เป็นข้อมูลตัวอย่างสำหรับทดสอบ
+          </p>
+        )}
         <dl className="mt-4 grid gap-4 text-sm sm:grid-cols-2">
           <div>
             <dt className="text-muted-foreground">ผู้ควบคุมข้อมูลส่วนบุคคล</dt>

@@ -32,14 +32,26 @@ if (appEnvironment === "prod") {
   }
 }
 
+// Temporary deployment values are not evidence of a legal review.
+const isMock = [configuredLegalIdentity.entityName, configuredLegalIdentity.address].some((value) =>
+  /^mock\b/i.test(value ?? ""),
+);
+const reviewed =
+  !isMock &&
+  Boolean(
+    configuredLegalIdentity.reviewDate &&
+    configuredLegalIdentity.reviewDate <= new Date().toISOString().slice(0, 10),
+  );
+
 export const legalIdentity = {
   address: configuredLegalIdentity.address ?? "รอยืนยันที่อยู่จดทะเบียนของผู้ให้บริการ",
   effectiveDate: configuredLegalIdentity.effectiveDate ?? "รอการอนุมัติก่อนเผยแพร่ production",
   entityName: configuredLegalIdentity.entityName ?? "Goal (รอยืนยันชื่อนิติบุคคลตามทะเบียน)",
-  isReviewed: Boolean(configuredLegalIdentity.reviewDate),
+  isMock,
+  isReviewed: reviewed,
   privacyEmail: "privacy@goal.co.th",
   registrationNumber: configuredLegalIdentity.registrationNumber,
-  reviewDate: configuredLegalIdentity.reviewDate ?? "รอการตรวจจากที่ปรึกษากฎหมาย",
+  reviewDate: reviewed ? configuredLegalIdentity.reviewDate : "รอการตรวจจากที่ปรึกษากฎหมาย",
   supportEmail: "support@goal.co.th",
 } as const;
 
