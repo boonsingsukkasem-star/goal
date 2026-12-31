@@ -1,6 +1,6 @@
 "use client";
 
-import { defaultTimeZone, teamContext } from "@goal-app/config";
+import { catalogEmptyMessage, defaultTimeZone, teamContext } from "@goal-app/config";
 import {
   ApiRequestError,
   getAiComparison,
@@ -896,7 +896,7 @@ function EntitySearch({
         aria-label={`ค้นหา ${entityLabel} ${label}`}
         autoComplete="off"
         className="h-16 border-0 border-b-2 border-border bg-surface-elevated focus-within:ring-0"
-        emptyContent="ไม่พบข้อมูลที่ตรงกับคำค้นหา"
+        emptyContent={catalogEmptyMessage(normalized)}
         getItemKey={(candidate) => `${candidate.entityType}-${candidate.id}`}
         getItemValue={(candidate) => `${itemName(candidate)} ${itemMeta(candidate)}`}
         hasMore={hasMore && !failedPage}
@@ -985,7 +985,11 @@ function EntitySearch({
           if (!next) setLoadingMore(false);
         }}
         open={open}
-        placeholder={`Search ${entityLabel} ${label}...`}
+        placeholder={
+          entityType === "team"
+            ? "ค้นหาทีม เช่น แมนยู หรือ Man Utd"
+            : "ค้นหานักเตะ เช่น เมสซี่ หรือ Messi"
+        }
         renderItem={(candidate) => (
           <>
             <EntityAvatar item={candidate} small />

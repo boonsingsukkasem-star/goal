@@ -65,6 +65,40 @@ const firstPage: FootballCatalogResponse = {
   generatedAt: "2026-10-24T01:00:00Z",
 };
 describe("ExploreScreen", () => {
+  it("suggests Thai search and opens the matching English profile", async () => {
+    const screen = await renderRouter(routes, { initialUrl: "/explore" });
+    await screen.findByText("Premier League");
+    const search = screen.getByPlaceholderText(/แมนยู/);
+    catalog.mockResolvedValueOnce({
+      ...firstPage,
+      data: [],
+      message: null,
+      nextCursor: null,
+      unavailableTypes: [],
+    });
+    await fireEvent.changeText(search, "ไม่พบทีมนี้");
+    await screen.findByText(/ลองใช้ชื่อภาษาอังกฤษ/);
+    catalog.mockResolvedValueOnce({
+      ...firstPage,
+      data: [
+        {
+          entityType: "team",
+          id: 28,
+          name: "Manchester United",
+          founded: null,
+          imageUrl: null,
+          shortCode: null,
+        },
+      ],
+      message: null,
+      nextCursor: null,
+      unavailableTypes: [],
+    });
+    await fireEvent.changeText(search, "แมนยู");
+    await fireEvent.press(await screen.findByText("Manchester United"));
+    expect(catalog.mock.lastCall?.[0]).toMatchObject({ q: "แมนยู" });
+    expect(await screen.findByText("Profile 28")).toBeTruthy();
+  });
   it("uses the English search controls and preserves the score navigation", async () => {
     const screen = await renderRouter(routes, { initialUrl: "/explore?language=en" });
     expect(screen.getByLabelText("Search leagues, teams or players")).toBeTruthy();

@@ -1,4 +1,4 @@
-import { teamContext } from "@goal-app/config";
+import { catalogEmptyMessage, teamContext } from "@goal-app/config";
 import { semanticColors } from "@goal-app/design-tokens";
 import type {
   FootballCatalogResponse,
@@ -174,7 +174,7 @@ function Catalog({
         className="mt-6 rounded-md border border-border bg-surface px-5 py-4 font-body-thai text-base text-foreground"
         maxLength={80}
         onChangeText={setQuery}
-        placeholder={en ? "Try Premier League England" : "เช่น Premier League England"}
+        placeholder={en ? "Try Premier League England or MUFC" : "เช่น แมนยู เมสซี่ หรือไทยลีก"}
         placeholderTextColor={semanticColors.muted}
         returnKeyType="search"
         value={query}
@@ -244,9 +244,7 @@ function Catalog({
       ) : result && !result.data.length && !result.nextCursor ? (
         <Text className="mt-7 rounded-md border border-border bg-surface p-5 font-body-thai text-muted">
           {normalized
-            ? en
-              ? "No matching results"
-              : "ไม่พบข้อมูลที่ตรงกับคำค้นหา"
+            ? catalogEmptyMessage(normalized, en)
             : en
               ? "No results in this category yet"
               : "ยังไม่มีข้อมูลในหมวดนี้"}

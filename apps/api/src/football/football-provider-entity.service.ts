@@ -13,6 +13,7 @@ import {
 } from "@goal-app/contracts";
 import { SupabaseAdminService } from "../auth/supabase-admin.service";
 import { readWithJwtRetry } from "../auth/supabase-read";
+import { catalogAliases } from "./football-aliases";
 import { ApiFootballService } from "./provider/api-football.service";
 
 type Row = Record<string, unknown>;
@@ -84,9 +85,14 @@ export class FootballProviderEntityService {
   ): Promise<FootballProviderEntityPage> {
     const client = this.supabase.getClient();
     const start = input.offset ?? (input.page - 1) * input.perPage;
+    // Keep the caller's original spelling in cursors and API responses. Only
+    // translate at the storage boundary, and never change a provider cursor.
+    const names =
+      input.query && input.source !== "provider" ? catalogAliases(kind, input.query) : null;
+    if (names?.length === 0) return { data: [], hasMore: false, source: "saved", message: null };
     // The league catalog is synced in bulk. Searching it first supports country
     // qualifiers and avoids spending live-score quota on known competitions.
-    if (kind === "league" && input.query && input.source !== "provider") {
+    if (!names && kind === "league" && input.query && input.source !== "provider") {
       const query = input.query;
       const { data, error } = await readWithJwtRetry("football_catalog", () =>
         client.rpc("search_football_leagues", {
@@ -105,7 +111,7 @@ export class FootballProviderEntityService {
         };
       }
     }
-    const useSearch = input.query && input.query.length >= 3;
+    const useSearch = !names && input.query && input.query.length >= 3;
     if (useSearch && input.source !== "saved") {
       try {
         return await this.search(kind, input);
@@ -124,7 +130,16 @@ export class FootballProviderEntityService {
         .order(field);
       if (kind === "league") query = query.order("country_name");
       query = query.order("id");
-      if (input.query) query = query.ilike(field, `%${input.query.replace(/[\\%_]/g, "\\$&")}%`);
+      if (names && kind === "league") {
+        // Only static alias targets are interpolated into the PostgREST filter.
+        const pairs = names.map((pair) => {
+          const [title, country] = pair.split("|");
+          return `and(name.eq.${title},country_name.eq.${country})`;
+        });
+        query = query.or(pairs.join(","));
+      } else if (names) query = query.in(field, names);
+      else if (input.query)
+        query = query.ilike(field, `%${input.query.replace(/[\\%_]/g, "\\$&")}%`);
       return query.range(start, start + input.perPage);
     });
     if (result.error || (useSearch && !input.source && !result.data?.length))

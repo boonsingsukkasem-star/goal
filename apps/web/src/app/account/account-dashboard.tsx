@@ -1,6 +1,6 @@
 "use client";
 
-import { authNotice, favoriteLabel } from "@goal-app/config";
+import { authNotice, catalogEmptyMessage, favoriteLabel } from "@goal-app/config";
 import {
   ApiRequestError,
   addMyFavorite,
@@ -778,7 +778,7 @@ export function AccountDashboard({
                   autoComplete="off"
                   disabled={favoritesDisabled}
                   className="border-0 border-b-2 border-[#4c4546] bg-surface-elevated focus-within:ring-0"
-                  emptyContent={english ? "No matching results" : "ไม่พบข้อมูลที่ตรงกับคำค้นหา"}
+                  emptyContent={catalogEmptyMessage(query, english)}
                   footer={
                     !searching && (
                       <div className="space-y-2 border-t border-border px-4 py-3 text-sm">
@@ -824,7 +824,9 @@ export function AccountDashboard({
                   onItemSelect={(item) => void addFavorite(item)}
                   onOpenChange={(nextOpen) => setSearchOpen(nextOpen && query.trim().length >= 2)}
                   open={searchOpen}
-                  placeholder="Search teams, players, leagues..."
+                  placeholder={
+                    english ? "Search teams, players, leagues..." : "เช่น แมนยู เมสซี่ หรือไทยลีก"
+                  }
                   renderItem={(item) => {
                     const alreadyFollowing = favorites.some(
                       (favorite) =>

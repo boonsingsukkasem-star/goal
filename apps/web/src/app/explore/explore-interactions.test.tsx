@@ -36,6 +36,26 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it("keeps a Thai search in the profile link and offers English spelling for unknown names", async () => {
+  await act(async () => root.render(await ExplorePage({})));
+  const input = document.querySelector("input")!;
+  expect(document.body.textContent).toContain("แมนยู");
+  async function type(q: string) {
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, q);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => vi.advanceTimersByTimeAsync(310));
+  }
+  explore.mockResolvedValueOnce({ data: [{ ...team, name: "Manchester United" }] });
+  await type("แมนยู");
+  expect(explore.mock.lastCall?.[0].q).toBe("แมนยู");
+  const link = document.querySelector<HTMLAnchorElement>('a[href^="/team/7"]')!;
+  expect(new URL(link.href).searchParams.get("q")).toBe("แมนยู");
+  await type("ไม่พบทีมนี้");
+  expect(document.body.textContent).toContain("ลองใช้ชื่อภาษาอังกฤษ");
+});
+
 it("keeps available sections visible and retries only the failed category", async () => {
   explore
     .mockResolvedValueOnce({ data: [] })

@@ -320,6 +320,21 @@ describe("Following search", () => {
     },
   );
 
+  it.each([
+    ["th", "ลองใช้ชื่อภาษาอังกฤษ"],
+    ["en-US", "Try the English name"],
+  ])("keeps Thai input in the full following search in %s", async (locale, hint) => {
+    api.explore
+      .mockResolvedValueOnce({ data: [] })
+      .mockResolvedValueOnce({ data: [{ entityType: "team", id: 42, name: "Manchester United" }] });
+    await renderAccount(locale);
+    await search("ไม่มีชื่อทีม");
+    expect(document.body.textContent).toContain(hint);
+    await search("แมนยู");
+    expect(document.querySelector('[role="option"]')?.textContent).toContain("Manchester United");
+    const more = document.querySelector<HTMLAnchorElement>('a[href^="/explore?"]');
+    expect(new URL(more!.href).searchParams.get("q")).toBe("แมนยู");
+  });
   it("explains a full favorites list without adding the new club", async () => {
     api.explore.mockResolvedValueOnce({ data: [{ id: 42, entityType: "team", name: "River FC" }] });
     api.add.mockRejectedValueOnce(new ApiRequestError("limit", 429, "FAVORITES_FULL"));

@@ -9,6 +9,12 @@ export const appConfig = {
 
 export const defaultTimeZone = "Asia/Bangkok";
 
+export function catalogEmptyMessage(query: string, en = false) {
+  if (/[ก-๛]/.test(query))
+    return en ? "No results. Try the English name." : "ไม่พบข้อมูล ลองใช้ชื่อภาษาอังกฤษ";
+  return en ? "No matching results" : "ไม่พบข้อมูลที่ตรงกับคำค้นหา";
+}
+
 // Only these public reasons may cross redirects or reach UI. Never display a
 // provider message, or disclose whether an email address belongs to an account.
 const authNotices = {

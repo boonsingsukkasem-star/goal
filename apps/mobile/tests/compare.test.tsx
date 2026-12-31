@@ -537,6 +537,37 @@ describe("AI Compare", () => {
     expect(screen.getByText(/Only two recent games/)).toBeTruthy();
     expect(goalApi.requestAiComparison).toHaveBeenCalledTimes(1);
   });
+  it("lets a Thai query select the matching English name and suggests a fallback for unknown terms", async () => {
+    const screen = await start();
+    const input = screen.getByLabelText("ค้นหาทีม A");
+    await fireEvent.changeText(input, "ไม่เจอทีมนี้");
+    await advance();
+    expect(screen.getByText(/ลองใช้ชื่อภาษาอังกฤษ/)).toBeTruthy();
+    const list = jest.mocked(goalApi.listFootballComparisonOptions);
+    list.mockResolvedValueOnce({
+      data: [
+        {
+          id: 1,
+          entityType: "team",
+          name: "Manchester United",
+          imageUrl: null,
+          shortCode: null,
+          founded: null,
+        },
+      ],
+      generatedAt: "2026-12-31T01:00:00Z",
+      query: "แมนยู",
+      source: "saved",
+      page: 1,
+      perPage: 6,
+      hasMore: false,
+    });
+    await fireEvent.changeText(input, "แมนยู");
+    await advance();
+    expect(list.mock.lastCall?.[0]).toMatchObject({ q: "แมนยู", entityType: "team" });
+    await fireEvent.press(screen.getByText("Manchester United"));
+    expect(screen.getByLabelText("ค้นหาทีม A").props.value).toBe("Manchester United");
+  });
   it("excludes the opposing team immediately and never reports empty while a search is pending", async () => {
     const screen = await start();
     await fireEvent.press(screen.getAllByText("United")[0]!);

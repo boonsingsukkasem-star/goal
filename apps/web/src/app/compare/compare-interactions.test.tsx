@@ -623,6 +623,31 @@ describe("comparison interactions", () => {
     expect(api.list.mock.lastCall?.[0].source).toBeUndefined();
   });
 
+  it("keeps the Thai query when matching a player with an English name", async () => {
+    await mount(false);
+    const input = document.querySelector<HTMLInputElement>('input[role="combobox"]')!;
+    const type = async (q: string) => {
+      await act(async () => {
+        input.focus();
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, q);
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await act(async () => vi.advanceTimersByTimeAsync(310));
+    };
+    api.list.mockResolvedValueOnce({ data: [], hasMore: false, page: 1, source: "saved" });
+    await type("ไม่เจอคนนี้");
+    expect(document.body.textContent).toContain("ลองใช้ชื่อภาษาอังกฤษ");
+    api.list.mockResolvedValueOnce({
+      data: [{ ...players[0], displayName: "L. Messi" }],
+      hasMore: false,
+      page: 1,
+      source: "saved",
+    });
+    await type("เมสซี่");
+    expect(api.list.mock.lastCall?.[0].q).toBe("เมสซี่");
+    expect(document.querySelector("[cmdk-item]")?.textContent).toContain("L. Messi");
+  });
+
   it("retries a failed options page without losing existing choices or switching queries", async () => {
     await act(async () =>
       root.render(

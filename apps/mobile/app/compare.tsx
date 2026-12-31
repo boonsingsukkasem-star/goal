@@ -1,4 +1,4 @@
-import { teamContext } from "@goal-app/config";
+import { catalogEmptyMessage, teamContext } from "@goal-app/config";
 import { semanticColors } from "@goal-app/design-tokens";
 import {
   ApiRequestError,
@@ -129,7 +129,13 @@ function EntitySearch({
           setHasMore(false);
           onSelect(null);
         }}
-        placeholder={(en ? "Search " : "ค้นหา") + kind + "..."}
+        placeholder={
+          en
+            ? "Search " + kind + "..."
+            : entityType === "team"
+              ? "ค้นหาทีม เช่น แมนยู"
+              : "ค้นหานักเตะ เช่น เมสซี่"
+        }
         placeholderTextColor={semanticColors.muted}
         value={selected ? itemName(selected) : query}
       />
@@ -194,9 +200,7 @@ function EntitySearch({
         !items.length && (
           <Text className="mt-2 font-body-thai text-muted">
             {query.trim()
-              ? en
-                ? "No matching results"
-                : "ไม่พบข้อมูลที่ตรงกับคำค้นหา"
+              ? catalogEmptyMessage(query, en)
               : en
                 ? "No other options on this page"
                 : "ไม่มีตัวเลือกเพิ่มเติมในหน้านี้"}

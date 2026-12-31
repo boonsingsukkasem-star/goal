@@ -1,6 +1,6 @@
 "use client";
 
-import { teamContext } from "@goal-app/config";
+import { catalogEmptyMessage, teamContext } from "@goal-app/config";
 import {
   exploreFootballCatalog,
   type FootballCatalogResponse,
@@ -323,7 +323,11 @@ function SearchResults({ query, types }: { query: string; types: string }) {
           ))}
         </div>
       ) : page && !warning && !page.nextCursor ? (
-        <EmptySection label="ที่ตรงกับคำค้นหา" />
+        <StatePanel
+          icon={Search}
+          title={catalogEmptyMessage(query)}
+          description="ลองตรวจการสะกด หรือเลือกประเภทอื่น"
+        />
       ) : null}
       {page?.nextCursor && (
         <div className="flex flex-col items-center gap-2">
@@ -441,7 +445,8 @@ export function ExploreCatalog({
               Search The Pitch
             </h1>
             <p className="mt-3 max-w-2xl text-sm leading-6 text-muted-foreground sm:text-base">
-              ค้นหาลีก สโมสร หรือนักเตะ ถ้าลีกชื่อซ้ำให้เติมประเทศ เช่น Premier League England
+              ลองค้นหา แมนยู เมสซี่ หรือไทยลีก ถ้าลีกชื่อซ้ำให้เติมประเทศ เช่น Premier League
+              England
             </p>
           </div>
 
