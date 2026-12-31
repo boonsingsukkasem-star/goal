@@ -3774,6 +3774,24 @@
       "FootballFixtureDetail": {
         "type": "object",
         "properties": {
+          "shootout": {
+            "description": "Confirmed final penalty shootout, separate from the match score.",
+            "type": "object",
+            "properties": {
+              "home": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "away": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": ["home", "away"],
+            "additionalProperties": false
+          },
           "awayScore": {
             "anyOf": [
               {
@@ -4526,6 +4544,24 @@
             "items": {
               "type": "object",
               "properties": {
+                "shootout": {
+                  "description": "Confirmed final penalty shootout, separate from the match score.",
+                  "type": "object",
+                  "properties": {
+                    "home": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "away": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": ["home", "away"],
+                  "additionalProperties": false
+                },
                 "awayScore": {
                   "anyOf": [
                     {
@@ -5277,6 +5313,24 @@
             "items": {
               "type": "object",
               "properties": {
+                "shootout": {
+                  "description": "Confirmed final penalty shootout, separate from the match score.",
+                  "type": "object",
+                  "properties": {
+                    "home": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "away": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": ["home", "away"],
+                  "additionalProperties": false
+                },
                 "awayScore": {
                   "anyOf": [
                     {
@@ -5965,6 +6019,24 @@
             "items": {
               "type": "object",
               "properties": {
+                "shootout": {
+                  "description": "Confirmed final penalty shootout, separate from the match score.",
+                  "type": "object",
+                  "properties": {
+                    "home": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "away": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": ["home", "away"],
+                  "additionalProperties": false
+                },
                 "awayScore": {
                   "anyOf": [
                     {
@@ -6347,6 +6419,24 @@
                 "fixture": {
                   "type": "object",
                   "properties": {
+                    "shootout": {
+                      "description": "Confirmed final penalty shootout, separate from the match score.",
+                      "type": "object",
+                      "properties": {
+                        "home": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "away": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": ["home", "away"],
+                      "additionalProperties": false
+                    },
                     "awayScore": {
                       "anyOf": [
                         {
@@ -7417,6 +7507,24 @@
                 "fixture": {
                   "type": "object",
                   "properties": {
+                    "shootout": {
+                      "description": "Confirmed final penalty shootout, separate from the match score.",
+                      "type": "object",
+                      "properties": {
+                        "home": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "away": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": ["home", "away"],
+                      "additionalProperties": false
+                    },
                     "awayScore": {
                       "anyOf": [
                         {

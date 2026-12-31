@@ -128,8 +128,7 @@ export function getTeamForm(fixtures: readonly TeamFormFixture[], teamId: number
     if (!team || (team.location !== "home" && team.location !== "away")) continue;
     if (state.code === "PEN") {
       // The displayed score can be tied after extra time. A shootout still has a winner.
-      const winner = participants.find((side) => side.winner === true);
-      if (!winner && team.winner === null) continue;
+      if (participants.filter((side) => side.winner === true).length !== 1) continue;
       form.push({ fixtureId: id, result: team.winner === true ? "W" : "L" });
     } else {
       const margin = team.location === "home" ? homeScore - awayScore : awayScore - homeScore;
@@ -275,34 +274,75 @@ export function matchStateName(code: string | null, en: boolean) {
 }
 
 // Shootout attempts in the timeline can be incomplete and must never be summed.
-export function shootoutLabel(
-  fixture: {
-    state: { code: string | null };
-    scores: readonly { description: string; location: string | null; goals: number | null }[];
-    participants: readonly { location: string; team: { name: string }; winner: boolean | null }[];
-  },
-  en: boolean,
-) {
-  if (fixture.state.code !== "PEN") return null;
-  const kicks = fixture.scores.filter((row) => row.description === "PENALTY");
-  const home = kicks.find((row) => row.location === "home")?.goals;
-  const away = kicks.find((row) => row.location === "away")?.goals;
-  const winners = fixture.participants.filter((side) => side.winner === true);
+type ShootoutFixture = {
+  state: { code: string | null };
+  shootout?: { home: number; away: number };
+  scores?: readonly {
+    description: string;
+    location: string | null;
+    goals: number | null;
+    teamId?: number | null;
+  }[];
+  participants?: readonly {
+    location: string;
+    team: { name: string; id?: number };
+    winner: boolean | null;
+  }[];
+};
+
+export function shootoutLabel(fixture: ShootoutFixture, en: boolean) {
+  if (fixture.state?.code !== "PEN") return null;
+  const kicks = (fixture.scores ?? []).filter((row) => row.description === "PENALTY");
+  const home = fixture.shootout?.home ?? kicks.find((row) => row.location === "home")?.goals;
+  const away = fixture.shootout?.away ?? kicks.find((row) => row.location === "away")?.goals;
+  const sides = fixture.participants ?? [];
+  const winners = sides.filter((side) => side.winner === true);
   if (winners.length > 1) return null;
   const winner = winners[0];
   if (
-    kicks.length === 2 &&
+    (fixture.shootout || kicks.length === 2) &&
     home != null &&
     away != null &&
+    Number.isInteger(home) &&
+    Number.isInteger(away) &&
     home >= 0 &&
     away >= 0 &&
     home !== away
   ) {
-    if (winner && winner.location !== (home > away ? "home" : "away")) return null;
+    const winningSide = home > away ? "home" : "away";
+    if (
+      sides.some((side) => side.winner != null && side.winner !== (side.location === winningSide))
+    )
+      return null;
+    if (
+      !fixture.shootout &&
+      kicks.some(
+        (kick) =>
+          kick.teamId != null &&
+          sides.some(
+            (side) =>
+              side.location === kick.location &&
+              side.team.id != null &&
+              side.team.id !== kick.teamId,
+          ),
+      )
+    )
+      return null;
     return (en ? "Penalties " : "จุดโทษ ") + home + "–" + away;
   }
   if (!winner?.team.name) return null;
   return winner.team.name + (en ? " won on penalties" : " ชนะจุดโทษ");
+}
+
+export function recentMatchScore(
+  fixture: ShootoutFixture & { homeScore: number | null; awayScore: number | null },
+  en = false,
+) {
+  const penalties = shootoutLabel(fixture, en);
+  if (fixture.homeScore == null || fixture.awayScore == null)
+    return penalties ?? fixture.state.code;
+  const score = fixture.homeScore + "–" + fixture.awayScore;
+  return fixture.state.code === "PEN" ? score + " · " + (penalties ?? "PEN") : score;
 }
 
 export function matchTime(value: string, en: boolean) {
@@ -326,8 +366,7 @@ export function canShowMatchScore(code: string | null) {
 }
 
 export function communityMatchInfo(
-  fixture: {
-    state: { code: string | null };
+  fixture: ShootoutFixture & {
     startsAt: string;
     isLive: boolean;
     homeScore: number | null;
@@ -343,7 +382,8 @@ export function communityMatchInfo(
     ? en
       ? "Saved score"
       : "สกอร์ที่บันทึกไว้"
-    : (fixture.isLive && code !== "LIVE" ? "LIVE · " : "") + matchStateName(code, en);
+    : (shootoutLabel(fixture, en) ??
+      (fixture.isLive && code !== "LIVE" ? "LIVE · " : "") + matchStateName(code, en));
   const showTime = saved || hasConfirmedKickoff(code);
   const time = saved || fixture.startsAt;
   const hasScore =

@@ -15,12 +15,15 @@ import type { FootballFixtureDetailMomentumItem } from "./footballFixtureDetailM
 import type { FootballFixtureDetailParticipantsItem } from "./footballFixtureDetailParticipantsItem";
 import type { FootballFixtureDetailRound } from "./footballFixtureDetailRound";
 import type { FootballFixtureDetailScoresItem } from "./footballFixtureDetailScoresItem";
+import type { FootballFixtureDetailShootout } from "./footballFixtureDetailShootout";
 import type { FootballFixtureDetailSource } from "./footballFixtureDetailSource";
 import type { FootballFixtureDetailStage } from "./footballFixtureDetailStage";
 import type { FootballFixtureDetailState } from "./footballFixtureDetailState";
 import type { FootballFixtureDetailStatisticsItem } from "./footballFixtureDetailStatisticsItem";
 
 export interface FootballFixtureDetail {
+  /** Confirmed final penalty shootout, separate from the match score. */
+  shootout?: FootballFixtureDetailShootout;
   awayScore: number | null;
   homeScore: number | null;
   /**

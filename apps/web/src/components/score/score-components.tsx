@@ -133,7 +133,7 @@ export function LeagueFixtures({
               key={fixture.id}
             >
               <span
-                className={`font-label text-xs font-bold uppercase ${fixture.isLive ? "text-primary" : "text-foreground"}`}
+                className={`font-label text-xs font-bold uppercase [overflow-wrap:anywhere] ${fixture.isLive ? "text-primary" : "text-foreground"}`}
               >
                 {fixtureStatus(fixture)}
               </span>

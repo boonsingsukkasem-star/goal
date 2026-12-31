@@ -15,10 +15,14 @@ function fixtureTeams(fixture: CalendarFixture) {
 export function FixtureCalendarRow({ fixture }: { fixture: CalendarFixture }) {
   const { away, home } = fixtureTeams(fixture);
   const hideScore = !canShowMatchScore(fixture.state.code);
+  const score =
+    !hideScore && fixture.homeScore != null && fixture.awayScore != null
+      ? " · " + fixture.homeScore + "–" + fixture.awayScore
+      : "";
 
   return (
     <Link
-      aria-label={`${home} พบ ${away} · ${fixtureStatus(fixture)}`}
+      aria-label={`${home} พบ ${away} · ${fixtureStatus(fixture)}${score}`}
       className={cn(
         "group relative flex min-h-24 flex-col bg-surface transition-colors hover:bg-surface-elevated focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary sm:min-h-20 sm:flex-row",
         fixture.isLive &&
@@ -37,7 +41,7 @@ export function FixtureCalendarRow({ fixture }: { fixture: CalendarFixture }) {
           </span>
         ) : (
           <time
-            className="font-label text-xs font-bold text-foreground"
+            className="font-label text-xs font-bold text-foreground [overflow-wrap:anywhere]"
             dateTime={fixture.startsAt}
           >
             {fixtureStatus(fixture)}

@@ -37,6 +37,103 @@ function service(
 }
 
 describe("FootballReadService", () => {
+  describe("shootout summaries", () => {
+    const fixture = {
+      id: 7,
+      api_football_id: 37,
+      league: { id: 8, name: "Cup", image_url: null },
+      name: "United vs City",
+      home_score: 1,
+      away_score: 1,
+      is_live: false,
+      season_id: 9,
+      starts_at: "2026-09-18T00:00:00Z",
+      state_id: 5,
+      state_code: "PEN",
+      state_name: "After penalties",
+      length_minutes: null,
+      result_info: null,
+    };
+    const sides = ["home", "away"].map((location, i) => ({
+      fixture_id: 7,
+      location,
+      winner: i === 1,
+      team: {
+        id: i + 1,
+        name: i === 0 ? "United" : "City",
+        founded: null,
+        short_code: null,
+        image_url: null,
+      },
+    }));
+    const kicks = sides.map((side, i) => ({
+      fixture_id: 7,
+      description: "PENALTY",
+      team_id: i + 1,
+      location: side.location,
+      goals: i === 0 ? 0 : 3,
+    }));
+    function setup(scores = queryResult(kicks), rows = [fixture], detail = false) {
+      const from = vi.fn((table: string) => {
+        if (table === "football_fixture_scores") return scores;
+        if (table === "football_fixture_participants") return queryResult(sides);
+        if (table === "football_fixtures") return queryResult(detail ? rows[0] : rows);
+        return queryResult([]);
+      });
+      return { reader: service({ from } as never), from, scores };
+    }
+    it("reads only finished shootouts once per page and preserves the ordinary score and zero kicks", async () => {
+      const { reader, from, scores } = setup(queryResult([...kicks].reverse()), [
+        fixture,
+        { ...fixture, id: 8, state_code: "FT" },
+        { ...fixture, id: 9 },
+        { ...fixture, id: 10, state_code: "P" },
+      ]);
+      const { data } = await reader.listFixtures({});
+      expect(data[0]).toMatchObject({ homeScore: 1, awayScore: 1, shootout: { home: 0, away: 3 } });
+      expect(data.slice(1).every((row) => !("shootout" in row))).toBe(true);
+      expect(from.mock.calls.filter(([table]) => table === "football_fixture_scores")).toHaveLength(
+        1,
+      );
+      expect(scores.in).toHaveBeenCalledWith("fixture_id", [7, 9]);
+      expect(scores.eq).toHaveBeenCalledWith("description", "PENALTY");
+    });
+    it("keeps community, profile and match results aligned without another detail read", async () => {
+      const { reader } = setup();
+      const expected = { home: 0, away: 3 };
+      expect((await reader.getFixtureSummariesByIds([7]))[0]).toHaveProperty("shootout", expected);
+      const detail = setup(queryResult(kicks), [fixture], true);
+      expect(await detail.reader.getFixture(7)).toHaveProperty("shootout", expected);
+      expect(
+        detail.from.mock.calls.filter(([table]) => table === "football_fixture_scores"),
+      ).toHaveLength(1);
+    });
+    it("keeps results available if the optional score lookup fails or the records conflict", async () => {
+      const failed = queryResult([]);
+      failed.then = (resolve) => resolve({ data: null, error: { code: "57014" } });
+      for (const scores of [
+        failed,
+        queryResult(kicks.slice(0, 1)),
+        queryResult([...kicks, kicks[0]]),
+        queryResult(kicks.map((row) => ({ ...row, goals: 0 }))),
+        queryResult(kicks.map((row) => ({ ...row, goals: 3 - row.goals }))),
+        queryResult(kicks.map((row) => ({ ...row, team_id: 8 }))),
+      ]) {
+        const { reader } = setup(scores);
+        const [row] = (await reader.listFixtures({})).data;
+        expect(row).toMatchObject({ id: 7, homeScore: 1, awayScore: 1 });
+        expect(row).not.toHaveProperty("shootout");
+      }
+    });
+    it("never looks up penalty details during play or for regular finals", async () => {
+      const { reader, from } = setup(undefined, [
+        { ...fixture, state_code: "P" },
+        { ...fixture, id: 9, state_code: "FT" },
+      ]);
+      await reader.listFixtures({});
+      expect(from).not.toHaveBeenCalledWith("football_fixture_scores");
+    });
+  });
   it("resolves an archived kickoff only with one matching competition and both ordered teams", async () => {
     const archived = {
       id: 7,

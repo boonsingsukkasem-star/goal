@@ -1,4 +1,5 @@
 import type { FootballFixturePage, FootballFixturePageDataItem } from "@goal-app/api-client";
+import { shootoutLabel } from "@goal-app/config";
 type Fixture = Pick<
   FootballFixturePageDataItem,
   "state" | "startsAt" | "isLive" | "scoreObservedAt"
@@ -29,7 +30,10 @@ const labels: Record<string, string> = {
   BT: "พักช่วงต่อเวลา",
   LIVE: "LIVE",
 };
-export function fixtureStatus(fixture: Fixture) {
+export function fixtureStatus(
+  fixture: Fixture & Partial<Pick<FootballFixturePageDataItem, "shootout" | "participants">>,
+  includeShootout = true,
+) {
   if (fixture.scoreObservedAt)
     return (
       "บันทึก " +
@@ -42,6 +46,8 @@ export function fixtureStatus(fixture: Fixture) {
         timeZone: "Asia/Bangkok",
       }).format(new Date(fixture.scoreObservedAt))
     );
+  if (includeShootout && fixture.state.code === "PEN")
+    return shootoutLabel(fixture, false) ?? labels.PEN!;
   if (fixture.state.code !== "NS")
     return labels[fixture.state.code ?? ""] ?? fixture.state.name ?? "รออัปเดต";
   return new Intl.DateTimeFormat("th-TH", {

@@ -171,6 +171,10 @@ export const footballFixtureParticipantSchema = z.object({
 });
 
 export const footballFixtureSummarySchema = z.object({
+  shootout: z
+    .object({ home: z.number().int().nonnegative(), away: z.number().int().nonnegative() })
+    .optional()
+    .describe("Confirmed final penalty shootout, separate from the match score."),
   awayScore: z.number().int().nonnegative().nullable(),
   homeScore: z.number().int().nonnegative().nullable(),
   id: z.number().int().positive(),

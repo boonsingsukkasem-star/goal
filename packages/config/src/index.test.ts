@@ -11,6 +11,7 @@ import {
   getLeagueForm,
   matchEventText,
   nextCheerBoundary,
+  recentMatchScore,
   shootoutLabel,
 } from "./index";
 
@@ -45,6 +46,31 @@ describe("shootout result", () => {
     expect(shootoutLabel(fixture, false)).toBe("จุดโทษ 0–3");
     for (const code of ["P", "FT", "AET", null])
       expect(shootoutLabel({ ...fixture, state: { code } }, true)).toBeNull();
+  });
+  it("uses confirmed summary scores on lists, and only reports the winner without a pair", () => {
+    const summary = {
+      state: fixture.state,
+      participants: fixture.participants,
+      shootout: { home: 0, away: 3 },
+      isLive: false,
+      startsAt: "2026-12-01T00:00:00Z",
+      homeScore: 1,
+      awayScore: 1,
+    };
+    expect(shootoutLabel(summary, false)).toBe("จุดโทษ 0–3");
+    expect(recentMatchScore(summary, true)).toBe("1–1 · Penalties 0–3");
+    expect(recentMatchScore({ ...summary, shootout: undefined, participants: [] }, false)).toBe(
+      "1–1 · PEN",
+    );
+    expect(communityMatchInfo(summary, true)).toMatchObject({
+      score: "1 : 1",
+      status: expect.stringContaining("Penalties 0–3"),
+    });
+    expect(shootoutLabel({ ...summary, shootout: undefined }, true)).toBe(
+      "United won on penalties",
+    );
+    expect(shootoutLabel({ ...summary, shootout: { home: 4, away: 3 } }, false)).toBeNull();
+    expect(shootoutLabel({ ...summary, state: { code: "P" } }, true)).toBeNull();
   });
 
   it("uses only the confirmed winner when scores are incomplete", () => {
@@ -168,6 +194,12 @@ describe("recent team form", () => {
     ]);
     expect(getTeamForm(fixtures, 10)).toEqual([]);
     expect(fixtures[0]?.id).toBe(1);
+  });
+
+  it.each([true, false])("skips contradictory shootout winners (%s)", (winner) => {
+    const row = match(8, "PEN", "home", winner);
+    row.participants.push({ location: "away", team: { id: 8 }, winner });
+    expect(getTeamForm([row], 7)).toEqual([]);
   });
 
   it("keeps the last five distinct completed games", () => {

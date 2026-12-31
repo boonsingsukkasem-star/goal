@@ -8,10 +8,13 @@
 import type { MatchFollowsResponseDataItemFixtureLeague } from "./matchFollowsResponseDataItemFixtureLeague";
 import type { MatchFollowsResponseDataItemFixtureParticipantsItem } from "./matchFollowsResponseDataItemFixtureParticipantsItem";
 import type { MatchFollowsResponseDataItemFixtureRound } from "./matchFollowsResponseDataItemFixtureRound";
+import type { MatchFollowsResponseDataItemFixtureShootout } from "./matchFollowsResponseDataItemFixtureShootout";
 import type { MatchFollowsResponseDataItemFixtureStage } from "./matchFollowsResponseDataItemFixtureStage";
 import type { MatchFollowsResponseDataItemFixtureState } from "./matchFollowsResponseDataItemFixtureState";
 
 export type MatchFollowsResponseDataItemFixture = {
+  /** Confirmed final penalty shootout, separate from the match score. */
+  shootout?: MatchFollowsResponseDataItemFixtureShootout;
   awayScore: number | null;
   homeScore: number | null;
   /**

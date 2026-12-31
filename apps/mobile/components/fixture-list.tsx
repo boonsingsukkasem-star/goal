@@ -4,6 +4,7 @@ import {
   defaultTimeZone,
   hasConfirmedKickoff,
   leagueLabel,
+  shootoutLabel,
 } from "@goal-app/config";
 import { Link } from "expo-router";
 import { useState } from "react";
@@ -92,6 +93,7 @@ function FixtureRow({
         ? "Saved score"
         : "ข้อมูลที่บันทึกไว้"
       : fixtureLabel(fixture, en);
+  const penalties = shootoutLabel(fixture, en);
   const league = [leagueLabel(fixture.league), fixture.stage?.name, fixture.round?.name]
     .filter(Boolean)
     .join(" · ");
@@ -155,6 +157,9 @@ function FixtureRow({
                   </View>
                 );
               })}
+              {penalties && (
+                <Text className="font-body-thai text-sm text-primary">{penalties}</Text>
+              )}
             </View>
           </View>
         </Pressable>

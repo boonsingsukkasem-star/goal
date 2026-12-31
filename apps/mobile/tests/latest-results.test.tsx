@@ -64,6 +64,22 @@ function hourly(liveUpdatedAt: string | null): FootballFixturePage {
   };
 }
 describe("Historical scores", () => {
+  it.each([
+    ["/fixtures?language=en", "Penalties 0–3"],
+    ["/", "จุดโทษ 0–3"],
+  ])("shows confirmed penalty kicks separately on %s", async (path, label) => {
+    const final = {
+      ...match,
+      state: { id: 5, name: "After penalties", code: "PEN" },
+      homeScore: 1,
+      awayScore: 1,
+      shootout: { home: 0, away: 3 },
+    };
+    list.mockResolvedValue({ data: [final], nextCursor: null });
+    const screen = await renderRouter(routes, { initialUrl: path });
+    expect(await screen.findByText(label)).toBeTruthy();
+    expect(screen.getAllByText("1")).toHaveLength(2);
+  });
   it("does not render zeroes and invalid kickoff times on postponed and scheduled matches", async () => {
     const row = { ...match, homeScore: 0, awayScore: 0 };
     list.mockResolvedValue({

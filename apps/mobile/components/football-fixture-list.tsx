@@ -4,6 +4,7 @@ import {
   defaultTimeZone,
   hasConfirmedKickoff,
   leagueLabel,
+  shootoutLabel,
 } from "@goal-app/config";
 import { Link } from "expo-router";
 import { Pressable, Text, View } from "react-native";
@@ -47,7 +48,7 @@ export function FootballFixtureList({
               <Pressable>
                 <Text className="font-body-thai text-xs text-muted">
                   {[
-                    fixtureLabel(fixture, en),
+                    shootoutLabel(fixture, en) ?? fixtureLabel(fixture, en),
                     hasConfirmedKickoff(fixture.state.code)
                       ? new Date(fixture.startsAt).toLocaleString(en ? "en-GB" : "th-TH", {
                           timeZone: defaultTimeZone,

@@ -258,16 +258,20 @@ export class FootballReadService {
     const rows = (data ?? []) as unknown as DataRow[];
     const hasMore = rows.length > parsed.data.limit;
     const pageRows = rows.slice(0, parsed.data.limit);
-    const [participants, feed] = await Promise.all([
-      this.participantsFor(pageRows.map((row) => Number(row.id))),
+    const [fixturesPage, feed] = await Promise.all([
+      this.summariesFor(pageRows, now),
       this.feedStatus(
         parsed.data.liveOnly || parsed.data.status === "played" ? undefined : { from, to },
       ),
     ]);
-    const summaries = pageRows.map((row) => ({
-      ...this.mapSummary(row, participants, now),
+    const summaries = fixturesPage.map((summary, index) => ({
+      ...summary,
       ...(saved
-        ? { scoreObservedAt: new Date(String(row.provider_last_processed_at)).toISOString() }
+        ? {
+            scoreObservedAt: new Date(
+              String(pageRows[index]!.provider_last_processed_at),
+            ).toISOString(),
+          }
         : {}),
     }));
     const last = summaries.at(-1);
@@ -418,7 +422,12 @@ export class FootballReadService {
     }
     if (!fixture.data) throw new NotFoundException("Fixture not found");
     const participantMap = new Map([[fixtureId, (participantRows.data ?? []) as DataRow[]]]);
-    const summary = this.mapSummary(fixture.data as DataRow, participantMap);
+    const summary = this.mapSummary(
+      fixture.data as DataRow,
+      participantMap,
+      Date.now(),
+      (scores.data ?? []) as DataRow[],
+    );
     return footballFixtureDetailSchema.parse({
       ...summary,
       source: fixture.data.api_football_id ? "api-football" : "archived",
@@ -496,11 +505,10 @@ export class FootballReadService {
       .in("id", uniqueIds);
     if (error) this.unavailable(error);
     const rows = (data ?? []) as unknown as DataRow[];
-    const participants = await this.participantsFor(uniqueIds);
-    const now = Date.now();
+    const summaries = await this.summariesFor(rows);
     const byId = new Map(
-      rows.map((row) => {
-        const summary = this.mapSummary(row, participants, now);
+      rows.map((row, index) => {
+        const summary = summaries[index]!;
         const observed = Date.parse(String(row.provider_last_processed_at));
         const saved =
           !summary.isLive &&
@@ -603,9 +611,8 @@ export class FootballReadService {
     if (failure) this.logger.warn({ operation: "profile_fixtures", code: failure.code, ...scope });
     const recent = past.slice(0, Math.max(10, 20 - next.length)).reverse();
     const rows = [...recent, ...next.slice(0, 20 - recent.length)];
-    const participants = await this.participantsFor(rows.map((row) => Number(row.id)));
     return {
-      fixtures: rows.map((row) => this.mapSummary(row, participants)),
+      fixtures: await this.summariesFor(rows),
       ...(failure ? { fixturesIncomplete: true } : {}),
     };
   }
@@ -778,6 +785,60 @@ export class FootballReadService {
     });
   }
 
+  private async summariesFor(rows: DataRow[], now = Date.now()) {
+    const [participants, kicks] = await Promise.all([
+      this.participantsFor(rows.map((row) => Number(row.id))),
+      this.shootoutsFor(
+        rows.filter((row) => row.state_code === "PEN").map((row) => Number(row.id)),
+      ),
+    ]);
+    return rows.map((row) => this.mapSummary(row, participants, now, kicks.get(Number(row.id))));
+  }
+
+  private async shootoutsFor(fixtureIds: number[]) {
+    const result = new Map<number, DataRow[]>();
+    if (!fixtureIds.length) return result;
+    const { data, error } = await this.supabase
+      .getClient()
+      .from("football_fixture_scores")
+      .select("fixture_id,team_id,location,description,goals")
+      .eq("description", "PENALTY")
+      .in("fixture_id", fixtureIds);
+    if (error) {
+      this.logger.warn({ operation: "fixture_shootouts", code: error.code });
+      return result;
+    }
+    for (const row of (data ?? []) as DataRow[]) {
+      const id = Number(row.fixture_id);
+      result.set(id, [...(result.get(id) ?? []), row]);
+    }
+    return result;
+  }
+
+  private confirmedShootout(scores: DataRow[], sides: DataRow[]) {
+    const kicks = scores.filter((row) => row.description === "PENALTY");
+    if (kicks.length !== 2 || sides.length !== 2) return;
+    const goalsFor = (location: string) => {
+      const kick = kicks.find((row) => row.location === location);
+      const side = sides.find((row) => row.location === location);
+      if (
+        !kick ||
+        !side ||
+        (kick.team_id != null && Number(kick.team_id) !== Number((side.team as DataRow).id))
+      )
+        return;
+      if (typeof kick.goals === "number" && Number.isInteger(kick.goals) && kick.goals >= 0)
+        return kick.goals;
+    };
+    const home = goalsFor("home");
+    const away = goalsFor("away");
+    if (home == null || away == null || home === away) return;
+    const winner = home > away ? "home" : "away";
+    if (sides.some((side) => side.winner != null && side.winner !== (side.location === winner)))
+      return;
+    return { home, away };
+  }
+
   private async participantsFor(fixtureIds: number[]): Promise<Map<number, DataRow[]>> {
     const result = new Map<number, DataRow[]>();
     if (fixtureIds.length === 0) return result;
@@ -798,6 +859,7 @@ export class FootballReadService {
     row: DataRow,
     participants: Map<number, DataRow[]>,
     now = Date.now(),
+    scores: DataRow[] = [],
   ): FootballFixtureSummary {
     const id = Number(row.id);
     const league = row.league as DataRow;
@@ -816,10 +878,15 @@ export class FootballReadService {
     const scheduled = code === "NS" || code === "TBD";
     const missedKickoff = scheduled && Date.parse(String(row.starts_at)) < now - kickoffGraceMs;
     const unknownResult = (inProgress && !live) || missedKickoff;
+    const shootout =
+      !unknownResult && code === "PEN"
+        ? this.confirmedShootout(scores, participants.get(id) ?? [])
+        : undefined;
     // The archive can contain real partial scores even when its state was lost.
     const hideScore =
       row.api_football_id != null && (scheduled || code === "PST" || code === "CANC");
     return {
+      ...(shootout && { shootout }),
       awayScore: hideScore ? null : (row.away_score as number | null),
       homeScore: hideScore ? null : (row.home_score as number | null),
       id,

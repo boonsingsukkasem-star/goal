@@ -83,6 +83,33 @@ async function click(label: string) {
 }
 
 describe("match calendar interactions", () => {
+  it("displays separate shootout scores on Home and Fixtures, including the accessible result", async () => {
+    const final = {
+      ...live,
+      isLive: false,
+      homeScore: 1,
+      awayScore: 1,
+      state: { id: 8, code: "PEN", name: "After penalties" },
+      shootout: { home: 5, away: 4 },
+    };
+    const page = { data: [final], nextCursor: null };
+    const check = () => {
+      const link = document.querySelector('a[href="/match/42"]');
+      expect(link?.textContent).toContain("จุดโทษ 5–4");
+      expect(link?.getAttribute("aria-label")).toContain("1–1");
+      expect(link?.getAttribute("aria-label")).toContain("จุดโทษ 5–4");
+    };
+    await render(<HomeFixtureBoard initial={page} todayKey="2026-12-31" />);
+    check();
+    await render(
+      <FixturesBrowser
+        initial={page}
+        initialError={false}
+        initialRange={getFixtureRange("today")}
+      />,
+    );
+    check();
+  });
   it("shows each recorded Bangkok time without claiming a live or final result, then replaces snapshots on refresh", async () => {
     vi.setSystemTime(new Date("2026-12-31T16:45:00Z"));
     const snapshot = {

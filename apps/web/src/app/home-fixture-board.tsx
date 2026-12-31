@@ -409,15 +409,19 @@ export function HomeFixtureBoard({
                     ? "สกอร์ที่บันทึกไว้"
                     : fixtureStatus(fixture);
                 const showScore = canShowMatchScore(fixture.state.code);
+                const score =
+                  showScore && fixture.homeScore != null && fixture.awayScore != null
+                    ? " · " + fixture.homeScore + "–" + fixture.awayScore
+                    : "";
                 return (
                   <Link
-                    aria-label={`${home.name} พบ ${away.name} · ${status}`}
+                    aria-label={`${home.name} พบ ${away.name} · ${status}${score}`}
                     className="grid grid-cols-[4.5rem_minmax(0,1fr)] items-center gap-3 rounded-lg border border-border bg-surface px-3 py-4 transition-colors hover:bg-surface-elevated focus-visible:outline-2 focus-visible:outline-primary sm:grid-cols-[5.5rem_minmax(0,1fr)] sm:px-4"
                     href={`/match/${fixture.id}`}
                     key={fixture.id}
                   >
                     <span
-                      className={`border-r border-border pr-3 text-center text-xs font-bold ${fixture.isLive && !failure && !waitingForLive && !feedIssue ? "text-primary" : "text-muted-foreground"}`}
+                      className={`border-r border-border pr-3 text-center text-xs font-bold [overflow-wrap:anywhere] ${fixture.isLive && !failure && !waitingForLive && !feedIssue ? "text-primary" : "text-muted-foreground"}`}
                     >
                       {status}
                     </span>

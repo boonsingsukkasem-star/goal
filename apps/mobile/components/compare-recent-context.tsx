@@ -3,7 +3,7 @@ import type {
   FootballPlayerProfile,
   FootballTeamProfile,
 } from "@goal-app/api-client";
-import { defaultTimeZone } from "@goal-app/config";
+import { defaultTimeZone, recentMatchScore } from "@goal-app/config";
 import { Link } from "expo-router";
 import { useEffect, useState } from "react";
 import { Pressable, Text, View } from "react-native";
@@ -26,10 +26,7 @@ function recentMatches(profile: Profile, en: boolean) {
             id: match.id,
             name: match.name,
             startsAt: match.startsAt,
-            detail:
-              match.homeScore == null || match.awayScore == null
-                ? match.state.code
-                : match.homeScore + "–" + match.awayScore,
+            detail: recentMatchScore(match, en),
             stats: null,
           }));
   return matches.sort((a, b) => Date.parse(b.startsAt) - Date.parse(a.startsAt)).slice(0, 5);

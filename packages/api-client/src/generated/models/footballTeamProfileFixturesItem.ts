@@ -8,10 +8,13 @@
 import type { FootballTeamProfileFixturesItemLeague } from "./footballTeamProfileFixturesItemLeague";
 import type { FootballTeamProfileFixturesItemParticipantsItem } from "./footballTeamProfileFixturesItemParticipantsItem";
 import type { FootballTeamProfileFixturesItemRound } from "./footballTeamProfileFixturesItemRound";
+import type { FootballTeamProfileFixturesItemShootout } from "./footballTeamProfileFixturesItemShootout";
 import type { FootballTeamProfileFixturesItemStage } from "./footballTeamProfileFixturesItemStage";
 import type { FootballTeamProfileFixturesItemState } from "./footballTeamProfileFixturesItemState";
 
 export type FootballTeamProfileFixturesItem = {
+  /** Confirmed final penalty shootout, separate from the match score. */
+  shootout?: FootballTeamProfileFixturesItemShootout;
   awayScore: number | null;
   homeScore: number | null;
   /**

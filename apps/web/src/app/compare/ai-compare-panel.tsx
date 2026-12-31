@@ -1,6 +1,11 @@
 "use client";
 
-import { catalogEmptyMessage, defaultTimeZone, teamContext } from "@goal-app/config";
+import {
+  catalogEmptyMessage,
+  defaultTimeZone,
+  recentMatchScore,
+  teamContext,
+} from "@goal-app/config";
 import {
   ApiRequestError,
   getAiComparison,
@@ -1169,10 +1174,7 @@ function RecentContext({
           id: fixture.id,
           name: fixture.name,
           startsAt: fixture.startsAt,
-          score:
-            fixture.homeScore == null || fixture.awayScore == null
-              ? fixture.state.code
-              : fixture.homeScore + "–" + fixture.awayScore,
+          score: recentMatchScore(fixture),
           stats: null,
         }));
   return (

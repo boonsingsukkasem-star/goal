@@ -92,7 +92,7 @@ function formatStatus(fixture: FootballFixtureDetail) {
   ) {
     return `${fixture.elapsed}' LIVE`;
   }
-  return fixture.state.code === "NS" ? "ยังไม่เริ่มแข่งขัน" : fixtureStatus(fixture);
+  return fixture.state.code === "NS" ? "ยังไม่เริ่มแข่งขัน" : fixtureStatus(fixture, false);
 }
 
 function EventPlayer({ id, name }: { id: number | null; name: string }) {
