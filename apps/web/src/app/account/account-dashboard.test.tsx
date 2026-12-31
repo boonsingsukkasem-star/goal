@@ -7,6 +7,8 @@ import { AccountDashboard } from "./account-dashboard";
 
 const api = vi.hoisted(() => ({
   read: vi.fn(),
+  update: vi.fn(),
+  getProfile: vi.fn(),
   save: vi.fn(),
   favorites: vi.fn(),
   explore: vi.fn(),
@@ -18,7 +20,6 @@ vi.mock("@/lib/auth/actions", () => ({
   deleteAccount: vi.fn(),
   linkProvider: vi.fn(),
   signOut: vi.fn(),
-  updateProfile: vi.fn(),
   requestAccountPasswordReset: vi.fn(),
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: api.refresh }) }));
@@ -34,6 +35,8 @@ vi.mock("@goal-app/api-client", async (original) => ({
   listMyMatchFollows: async () => ({ data: [] }),
   getNotificationPreferences: api.read,
   updateNotificationPreferences: api.save,
+  updateMyProfile: api.update,
+  getMyProfile: api.getProfile,
 }));
 const prefs = {
   goal: true,
@@ -83,13 +86,13 @@ afterEach(async () => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
-async function renderAccount(locale = "th") {
+async function renderAccount(locale = "th", avatarUrl: string | null = null) {
   await act(async () => {
     root.render(
       <AccountDashboard
         user={{
           id: "fan",
-          avatarUrl: null,
+          avatarUrl,
           createdAt: "2026-01-01T00:00:00Z",
           displayName: "Fan",
           email: "fan@example.invalid",
@@ -106,6 +109,16 @@ async function renderAccount(locale = "th") {
 }
 
 describe("Account identity", () => {
+  it("localizes the profile image label and does not load an unsafe provider URL", async () => {
+    const load = vi.spyOn(HTMLImageElement.prototype, "src", "set");
+    try {
+      await renderAccount("en-US", "https://user:password@images.example.org/avatar");
+      expect(load).not.toHaveBeenCalledWith("https://user:password@images.example.org/avatar");
+      expect(container.querySelector('[aria-label="Profile photo of Fan"]')).not.toBeNull();
+    } finally {
+      load.mockRestore();
+    }
+  });
   it("binds every account form to the rendered owner, including the change-password request", async () => {
     await renderAccount();
     await click(button("Edit profile"));
@@ -113,6 +126,70 @@ describe("Account identity", () => {
     const forms = [...container.querySelectorAll("form")];
     expect(forms.length).toBeGreaterThanOrEqual(4);
     for (const form of forms) expect(new FormData(form).get("owner")).toBe("fan");
+  });
+  it("uses only the fields edited since opening and displays the profile returned by the API", async () => {
+    await renderAccount("en-US");
+    await click(button("Edit profile"));
+    const name = container.querySelector<HTMLInputElement>("#profile-display-name")!;
+    name.value = "  New name  ";
+    await renderAccount("th-TH");
+    api.update.mockResolvedValueOnce({
+      id: "fan",
+      email: "fan@example.invalid",
+      providers: ["email"],
+      createdAt: "2026-01-01T00:00:00Z",
+      displayName: "Server name",
+      avatarUrl: null,
+      timezone: "UTC",
+      locale: "th-TH",
+    });
+    await click(button("Save profile"));
+    expect(api.update).toHaveBeenCalledExactlyOnceWith(
+      { ownerId: "fan", displayName: { before: "Fan", after: "New name" } },
+      { headers: { authorization: "Bearer first" } },
+    );
+    expect(container.querySelector("h1")?.textContent).toBe("Server name");
+    await click(button("Edit profile"));
+    expect(container.querySelector<HTMLInputElement>("#profile-timezone")?.value).toBe("UTC");
+  });
+  it("preserves a draft on conflict and refreshes the editor only after confirmation", async () => {
+    await renderAccount("en-US");
+    await click(button("Edit profile"));
+    const input = container.querySelector<HTMLInputElement>("#profile-display-name")!;
+    input.value = "My draft";
+    api.update.mockRejectedValueOnce({ status: 409 });
+    await click(button("Save profile"));
+    expect(input.value).toBe("My draft");
+    expect(api.getProfile).not.toHaveBeenCalled();
+    api.getProfile.mockResolvedValueOnce({
+      id: "fan",
+      email: "fan@example.invalid",
+      providers: ["email"],
+      createdAt: "2026-01-01T00:00:00Z",
+      displayName: "Elsewhere",
+      avatarUrl: null,
+      locale: "en-US",
+      timezone: "UTC",
+    });
+    await click(button("Reload latest profile"));
+    expect(container.querySelector("h1")?.textContent).toBe("Elsewhere");
+    expect(api.update).toHaveBeenCalledTimes(1);
+  });
+  it("validates a changed avatar and verifies who owns the draft before saving", async () => {
+    await renderAccount();
+    await click(button("Edit profile"));
+    const avatar = container.querySelector<HTMLInputElement>("#profile-avatar-url")!;
+    avatar.value = "https://user:pass@example.com/avatar";
+    await click(button("Save profile"));
+    expect(container.textContent).toContain("ไม่มีชื่อผู้ใช้หรือรหัสผ่าน");
+    expect(api.update).not.toHaveBeenCalled();
+    avatar.value = "https://example.com/avatar";
+    api.getSession.mockResolvedValueOnce({
+      data: { session: { user: { id: "other" }, access_token: "other" } },
+    });
+    await click(button("Save profile"));
+    expect(api.update).not.toHaveBeenCalled();
+    expect(api.refresh).toHaveBeenCalled();
   });
   it("never loads another user's private data into an old account page", async () => {
     api.getSession.mockResolvedValue({

@@ -56,6 +56,7 @@ import type {
   RelatedNewsResponse,
   RequestAiMatchAnalysisParams,
   UpdateNotificationPreferencesDto,
+  UpdateProfileDto,
   UserProfileDto,
 } from "./models";
 
@@ -99,6 +100,25 @@ export const getMyProfile = async (options?: RequestInit): Promise<UserProfileDt
   return goalFetch<UserProfileDto>(getGetMyProfileUrl(), {
     ...options,
     method: "GET",
+  });
+};
+
+export const getUpdateMyProfileUrl = () => {
+  return `/v1/me`;
+};
+
+/**
+ * @summary Update only the signed-in member's edited profile fields
+ */
+export const updateMyProfile = async (
+  updateProfileDto: UpdateProfileDto,
+  options?: RequestInit,
+): Promise<UserProfileDto> => {
+  return goalFetch<UserProfileDto>(getUpdateMyProfileUrl(), {
+    ...options,
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(updateProfileDto),
   });
 };
 

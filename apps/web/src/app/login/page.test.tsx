@@ -3,7 +3,10 @@ import { expect, it, vi } from "vitest";
 
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => ({ value: "fan" }) }) }));
 vi.mock("@/lib/supabase/env", () => ({ hasSupabasePublicEnvironment: () => true }));
-vi.mock("@/lib/supabase/providers", () => ({ getAuthProviders: async () => ({ providers: [] }) }));
+const providers = vi.hoisted(() =>
+  vi.fn().mockResolvedValue({ providers: [], email: true, signup: true }),
+);
+vi.mock("@/lib/supabase/providers", () => ({ getAuthProviders: providers }));
 const getUser = vi.hoisted(() => vi.fn().mockResolvedValue({ data: { user: null } }));
 vi.mock("@/lib/supabase/server", () => ({
   createSupabaseServerClient: async () => ({
@@ -20,6 +23,37 @@ vi.mock("@/lib/auth/actions", () => ({
 }));
 
 import LoginPage from "./page";
+
+it.each(["signin", "signup", "resend", "forgot"])(
+  "only shows enabled alternatives for %s when email is disabled",
+  async (mode) => {
+    providers.mockResolvedValueOnce({ providers: ["google"], email: false, signup: false });
+    const html = renderToStaticMarkup(
+      await LoginPage({ searchParams: Promise.resolve({ mode, next: "/match/42" }) }),
+    );
+    expect(html).toContain("Continue with Google");
+    expect(html).toContain('value="/match/42"');
+    expect(html).not.toContain('name="email"');
+    expect(html).not.toContain("mode=signup");
+    expect(html).not.toContain("mode=resend");
+  },
+);
+it("removes signup links and handles bookmarked signup when new accounts are disabled", async () => {
+  providers.mockResolvedValueOnce({ providers: [], email: true, signup: false });
+  const html = renderToStaticMarkup(
+    await LoginPage({ searchParams: Promise.resolve({ mode: "signup" }) }),
+  );
+  expect(html).toContain("Sign In To Goal");
+  expect(html).not.toContain('name="displayName"');
+  expect(html).not.toContain("mode=signup");
+  expect(html).toContain("mode=forgot");
+});
+it("offers a route back to public scores when all login methods are off", async () => {
+  providers.mockResolvedValueOnce({ providers: [], email: false, signup: false });
+  const html = renderToStaticMarkup(await LoginPage({ searchParams: Promise.resolve({}) }));
+  expect(html).toContain("กลับไปดูผลการแข่งขัน");
+  expect(html).not.toContain('name="password"');
+});
 
 it("offers a new signup link after expiry without making the user resubmit a password", async () => {
   const render = async (mode?: string) =>

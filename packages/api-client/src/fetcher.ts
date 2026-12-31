@@ -106,6 +106,12 @@ const successResponseSchemas: ReadonlyArray<{
     schema: userProfileSchema,
   },
   {
+    method: "PATCH",
+    openApiPath: "/v1/me",
+    path: /^\/v1\/me$/,
+    schema: userProfileSchema,
+  },
+  {
     method: "DELETE",
     openApiPath: "/v1/me",
     path: /^\/v1\/me$/,

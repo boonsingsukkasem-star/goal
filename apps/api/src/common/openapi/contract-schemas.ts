@@ -31,6 +31,7 @@ import {
   healthResponseSchema,
   readinessResponseSchema,
   userProfileSchema,
+  updateProfileSchema,
 } from "@goal-app/contracts";
 import type { OpenAPIObject } from "@nestjs/swagger";
 import { toJSONSchema, type ZodType } from "zod";
@@ -70,6 +71,7 @@ export const openApiSchemaNames = {
   pushDeviceRemovalResponse: "PushDeviceRemovalResponse",
   readiness: "ReadinessResponseDto",
   userProfile: "UserProfileDto",
+  updateProfile: "UpdateProfileDto",
 } as const;
 
 export function openApiSchemaRef(name: string): { $ref: string } {
@@ -116,4 +118,5 @@ export const contractOpenApiSchemas: Record<string, SchemaObject> = {
   [openApiSchemaNames.pushDeviceRemovalResponse]: schema(pushDeviceRemovalResponseSchema),
   [openApiSchemaNames.readiness]: schema(readinessResponseSchema),
   [openApiSchemaNames.userProfile]: schema(userProfileSchema),
+  [openApiSchemaNames.updateProfile]: schema(updateProfileSchema),
 };

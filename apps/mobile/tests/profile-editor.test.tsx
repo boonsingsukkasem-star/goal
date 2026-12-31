@@ -4,24 +4,18 @@ import { fireEvent, render, waitFor } from "@testing-library/react-native";
 
 import { ProfileEditor } from "@/components/profile-editor";
 
-const mockEq = jest.fn(() => ({
-  select: () => ({
-    single: async () => ({
-      data: {
-        user_id: "member",
-        display_name: "สมชาย",
-        avatar_url: null,
-        locale: "th-TH",
-        timezone: "Asia/Tokyo",
-        updated_at: "new",
-      },
-      error: null,
-    }),
-  }),
+const mockUpdate = jest.fn<(...args: unknown[]) => Promise<UserProfileDto>>(async () => ({
+  ...profile,
+  displayName: "สมชาย",
+  timezone: "Asia/Tokyo",
+  updatedAt: "new",
 }));
-const mockUpdate = jest.fn(() => ({ eq: mockEq }));
-jest.mock("@/lib/auth/supabase", () => ({
-  getSupabaseClient: () => ({ from: () => ({ update: mockUpdate }) }),
+const mockReload = jest.fn(async () => ({ ...profile, displayName: "Elsewhere" }));
+jest.mock("@/lib/api", () => ({
+  goalApi: {
+    updateMyProfile: (...args: unknown[]) => mockUpdate(...args),
+    getMyProfile: () => mockReload(),
+  },
 }));
 
 const profile: UserProfileDto = {
@@ -54,7 +48,8 @@ describe("ProfileEditor", () => {
     await fireEvent.press(screen.getByText("บันทึกโปรไฟล์"));
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
     expect(mockUpdate).toHaveBeenCalledWith({
-      display_name: "สมชาย",
+      ownerId: "member",
+      displayName: { before: "Member", after: "สมชาย" },
     });
     expect(onSaved.mock.calls[0]?.[0]).toEqual({
       ...profile,
@@ -62,7 +57,25 @@ describe("ProfileEditor", () => {
       timezone: "Asia/Tokyo",
       updatedAt: "new",
     });
-    expect(mockEq).toHaveBeenCalledWith("user_id", "member");
+  });
+
+  it("retains a conflicted draft until the user chooses to reload the same account", async () => {
+    const onSaved = jest.fn();
+    const screen = await render(
+      <ProfileEditor profile={profile} busy={false} setBusy={jest.fn()} onSaved={onSaved} en />,
+    );
+    mockUpdate.mockRejectedValueOnce({ status: 409 });
+    await fireEvent.press(screen.getByText("Edit profile"));
+    await fireEvent.changeText(screen.getByLabelText("Display name"), "Draft");
+    await fireEvent.press(screen.getByText("Save profile"));
+    expect(screen.getByDisplayValue("Draft")).toBeTruthy();
+    expect(onSaved).not.toHaveBeenCalled();
+    await fireEvent.press(await screen.findByText("Reload latest profile"));
+    expect(mockReload).toHaveBeenCalledTimes(1);
+    expect(onSaved.mock.calls[0]?.[0]).toEqual(
+      expect.objectContaining({ displayName: "Elsewhere" }),
+    );
+    expect(screen.queryByDisplayValue("Draft")).toBeNull();
   });
 
   it("can change only the time zone on an unnamed profile without resetting another locale", async () => {
@@ -79,7 +92,10 @@ describe("ProfileEditor", () => {
     await fireEvent.press(screen.getByText("Edit profile"));
     await fireEvent.changeText(screen.getByLabelText("Time zone"), "Asia/Tokyo");
     await fireEvent.press(screen.getByText("Save profile"));
-    expect(mockUpdate).toHaveBeenCalledWith({ timezone: "Asia/Tokyo" });
+    expect(mockUpdate).toHaveBeenCalledWith({
+      ownerId: "member",
+      timezone: { before: "Asia/Bangkok", after: "Asia/Tokyo" },
+    });
   });
   it("keeps the original edit baseline during a refresh and skips unchanged fields", async () => {
     mockUpdate.mockClear();
@@ -94,7 +110,10 @@ describe("ProfileEditor", () => {
       <ProfileEditor {...props} profile={{ ...profile, timezone: "Asia/Tokyo" }} />,
     );
     await fireEvent.press(screen.getByText("Save profile"));
-    expect(mockUpdate).toHaveBeenCalledWith({ display_name: "สมชาย" });
+    expect(mockUpdate).toHaveBeenCalledWith({
+      ownerId: "member",
+      displayName: { before: "Member", after: "สมชาย" },
+    });
     expect(props.onSaved.mock.calls[0]?.[1]).toBeUndefined();
   });
 });

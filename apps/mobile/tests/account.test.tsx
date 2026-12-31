@@ -15,22 +15,11 @@ const mockProfile = {
   avatarUrl: null,
 };
 const mockLoad = jest.fn(async () => mockProfile);
-const mockUpdate = jest.fn(() => ({
-  eq: () => ({
-    select: () => ({
-      single: async () => ({
-        data: {
-          user_id: "member",
-          display_name: "Saved name",
-          avatar_url: null,
-          locale: "en-US",
-          timezone: "Asia/Bangkok",
-          updated_at: "updated",
-        },
-        error: null,
-      }),
-    }),
-  }),
+const mockUpdate = jest.fn(async () => ({
+  ...mockProfile,
+  displayName: "Saved name",
+  locale: "en-US",
+  avatarUrl: "https://example.org/saved.jpg",
 }));
 const mockUser = { user: { id: "member", email: "member@example.com", app_metadata: {} } };
 const mockGetSession = jest.fn(async () => ({
@@ -58,13 +47,13 @@ jest.mock("@/lib/auth/signup-destination", () => ({
 jest.mock("@/lib/auth/apple", () => ({ getAppleDeletionCode: jest.fn() }));
 jest.mock("@/lib/auth/supabase", () => ({
   getSupabaseClient: () => ({
-    from: () => ({ update: mockUpdate }),
     auth: { signOut: mockSignOut, getSession: mockGetSession, resetPasswordForEmail: mockReset },
   }),
 }));
 jest.mock("@/lib/api", () => ({
   goalApi: {
     getMyProfile: () => mockLoad(),
+    updateMyProfile: (...args: []) => mockUpdate(...args),
     deleteMyAccount: (...args: unknown[]) => mockDeleteAccount(...args),
   },
 }));
@@ -104,7 +93,18 @@ describe("Account actions", () => {
     await act(async () => router.back());
     await fireEvent.press(await screen.findByText("บันทึกโปรไฟล์"));
     expect(await screen.findByText("Profile saved")).toBeTruthy();
-    expect(mockUpdate).toHaveBeenCalledWith({ display_name: "Saved name", locale: "en-US" });
+    expect(mockUpdate).toHaveBeenCalledWith({
+      ownerId: "member",
+      displayName: { before: "Original", after: "Saved name" },
+      locale: { before: "th-TH", after: "en-US" },
+    });
+    expect(screen.getByLabelText("Profile photo").props.source.uri).toBe(
+      "https://example.org/saved.jpg",
+    );
+    await fireEvent(screen.getByLabelText("Profile photo"), "error", {
+      nativeEvent: { error: "unavailable" },
+    });
+    expect(screen.queryByLabelText("Profile photo")).toBeNull();
     await act(async () => finish());
     expect(screen.getByText("Saved name")).toBeTruthy();
     expect(screen.getByText("Edit profile")).toBeTruthy();

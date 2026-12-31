@@ -1,4 +1,5 @@
 import { semanticColors } from "@goal-app/design-tokens";
+import { profileAvatarSchema } from "@goal-app/contracts";
 import { Link, router, useIsFocused, useLocalSearchParams } from "expo-router";
 import type { UserProfileDto } from "@goal-app/api-client";
 import {
@@ -10,7 +11,7 @@ import {
   Trash as Trash2,
 } from "iconoir-react-native";
 import { useEffect, useRef, useState } from "react";
-import { Alert, Platform, Pressable, ScrollView, Text, View } from "react-native";
+import { Alert, Image, Platform, Pressable, ScrollView, Text, View } from "react-native";
 import { ScoreShell } from "@/components/score-shell";
 
 import { ProfileEditor } from "@/components/profile-editor";
@@ -88,9 +89,11 @@ export default function AccountScreen() {
     };
   }, [focused, session, reload]);
 
+  const [failedAvatar, setFailedAvatar] = useState<string>();
   if (!session) return null;
   const owner = session.user.id;
   const currentProfile = profile?.id === session.user.id ? profile : null;
+  const avatar = profileAvatarSchema.safeParse(currentProfile?.avatarUrl);
   const providers =
     currentProfile?.providers ??
     (session?.user.app_metadata.providers as
@@ -243,6 +246,14 @@ export default function AccountScreen() {
       >
         <View className="rounded-lg border border-border bg-surface p-6">
           <Text className="font-label text-sm tracking-[2px] text-accent">ACCOUNT</Text>
+          {avatar.success && failedAvatar !== avatar.data && (
+            <Image
+              accessibilityLabel={en ? "Profile photo" : "รูปโปรไฟล์"}
+              className="mt-4 size-20 rounded-lg bg-surface-elevated"
+              onError={() => setFailedAvatar(avatar.data)}
+              source={{ uri: avatar.data }}
+            />
+          )}
           <Text className="mt-2 font-headline-thai text-4xl text-foreground">
             {currentProfile?.displayName ?? session?.user.email ?? (en ? "Loading" : "กำลังโหลด")}
           </Text>

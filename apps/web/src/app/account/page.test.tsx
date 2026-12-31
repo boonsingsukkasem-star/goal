@@ -28,6 +28,19 @@ vi.mock("./account-dashboard", () => ({ AccountDashboard: () => null }));
 import AccountPage from "./page";
 
 describe("Account avatar", () => {
+  it("keeps the exact missing name and avoids a second profile read when the API is available", async () => {
+    single.mockClear();
+    getProfile.mockResolvedValueOnce({ id: "user", displayName: null, avatarUrl: null });
+    const page = await AccountPage({ searchParams: Promise.resolve({}) });
+    expect(page.props.user.displayName).toBeNull();
+    expect(single).not.toHaveBeenCalled();
+  });
+  it("never shows profile data returned for another user", async () => {
+    getProfile.mockResolvedValueOnce({ id: "other", displayName: "Private" });
+    single.mockResolvedValueOnce({ data: { display_name: "Local" } });
+    const page = await AccountPage({ searchParams: Promise.resolve({}) });
+    expect(page.props.user.displayName).toBe("Local");
+  });
   it("keeps a cleared profile image empty instead of restoring the provider image", async () => {
     getProfile.mockResolvedValue({ avatarUrl: null });
     single.mockResolvedValue({ data: { avatar_url: null } });

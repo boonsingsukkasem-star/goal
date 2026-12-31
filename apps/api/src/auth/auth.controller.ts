@@ -1,6 +1,13 @@
 import type { DeleteAccountResponse, UserProfile } from "@goal-app/contracts";
-import { Body, Controller, Delete, Get, Inject, UseGuards } from "@nestjs/common";
-import { ApiBearerAuth, ApiBody, ApiOkResponse, ApiOperation, ApiTags } from "@nestjs/swagger";
+import { Body, Controller, Delete, Get, Inject, Patch, UseGuards } from "@nestjs/common";
+import {
+  ApiBearerAuth,
+  ApiBody,
+  ApiConflictResponse,
+  ApiOkResponse,
+  ApiOperation,
+  ApiTags,
+} from "@nestjs/swagger";
 
 import type { AuthPrincipal } from "./auth-principal";
 import { ApiAuthenticatedErrors } from "../common/openapi/api-error-responses";
@@ -26,6 +33,25 @@ export class AuthController {
   @ApiAuthenticatedErrors()
   getProfile(@CurrentUser() principal: AuthPrincipal): Promise<UserProfile> {
     return this.auth.getProfile(principal);
+  }
+
+  @Patch()
+  @ApiOperation({
+    operationId: "updateMyProfile",
+    summary: "Update only the signed-in member's edited profile fields",
+  })
+  @ApiBody({ schema: openApiSchemaRef(openApiSchemaNames.updateProfile) })
+  @ApiOkResponse({ schema: openApiSchemaRef(openApiSchemaNames.userProfile) })
+  @ApiConflictResponse({
+    description: "Account or edited fields changed since the form opened",
+    schema: openApiSchemaRef(openApiSchemaNames.apiError),
+  })
+  @ApiAuthenticatedErrors({ notFound: true })
+  updateProfile(
+    @CurrentUser() principal: AuthPrincipal,
+    @Body() input: unknown,
+  ): Promise<UserProfile> {
+    return this.auth.updateProfile(principal, input);
   }
 
   @Delete()

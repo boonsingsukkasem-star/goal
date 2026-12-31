@@ -20,10 +20,36 @@ it("offers only explicitly enabled sign-in methods", async () => {
       }),
     ),
   );
-  await expect(getAuthProviders()).resolves.toEqual({ apple: false, providers: ["google"] });
+  await expect(getAuthProviders()).resolves.toEqual({
+    apple: false,
+    providers: ["google"],
+    email: true,
+    signup: true,
+  });
 });
 
 it("continues to offer email when OAuth settings cannot be retrieved", async () => {
   vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
-  await expect(getAuthProviders()).resolves.toEqual({ apple: false, providers: [] });
+  await expect(getAuthProviders()).resolves.toEqual({
+    apple: false,
+    providers: [],
+    email: true,
+    signup: true,
+  });
+});
+
+it("distinguishes disabled email from a closed signup policy", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ external: { email: false, google: true } }))
+      .mockResolvedValueOnce(Response.json({ external: { email: true }, disable_signup: true })),
+  );
+  await expect(getAuthProviders()).resolves.toMatchObject({
+    email: false,
+    signup: false,
+    providers: ["google"],
+  });
+  await expect(getAuthProviders()).resolves.toMatchObject({ email: true, signup: false });
 });

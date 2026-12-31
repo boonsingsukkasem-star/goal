@@ -59,6 +59,23 @@ describe("generated OpenAPI contract", () => {
   });
 
   it("publishes stable operation IDs for Orval and AI schemas", () => {
+    expect(document.paths["/v1/me"]?.patch).toMatchObject({
+      operationId: "updateMyProfile",
+      security: [{ bearer: [] }],
+      requestBody: {
+        content: {
+          "application/json": { schema: { $ref: "#/components/schemas/UpdateProfileDto" } },
+        },
+      },
+      responses: {
+        "200": {
+          content: {
+            "application/json": { schema: { $ref: "#/components/schemas/UserProfileDto" } },
+          },
+        },
+        "409": expect.anything(),
+      },
+    });
     expect(document.paths["/v1/football/fixtures"]?.get?.operationId).toBe("listFootballFixtures");
     expect(document.paths["/v1/ai/matches/{fixtureId}/analysis"]?.get).toMatchObject({
       operationId: "getAiMatchAnalysis",

@@ -7,7 +7,6 @@ import {
   requestAccountPasswordReset,
   signOut,
   updatePassword,
-  updateProfile,
 } from "./actions";
 
 const auth = vi.hoisted(() => ({
@@ -73,13 +72,7 @@ describe("web account actions", () => {
   });
 
   it("rejects old account forms after another tab replaced the session", async () => {
-    for (const action of [
-      deleteAccount,
-      updateProfile,
-      linkProvider,
-      signOut,
-      requestAccountPasswordReset,
-    ]) {
+    for (const action of [deleteAccount, linkProvider, signOut, requestAccountPasswordReset]) {
       await expect(action(accountForm("previous"))).rejects.toThrow(
         "/account?error=session-changed",
       );
@@ -113,13 +106,6 @@ describe("web account actions", () => {
     });
     auth.resetPasswordForEmail.mockResolvedValueOnce({ error: new Error("failed") });
     await expect(requestAccountPasswordReset(form)).rejects.toThrow("/account?error=reset-request");
-  });
-
-  it("rejects an avatar with embedded credentials before attempting to save", async () => {
-    const form = accountForm();
-    form.set("avatarUrl", "https://user:pass@site.test/avatar");
-    await expect(updateProfile(form)).rejects.toThrow("/account?error=avatar");
-    expect(profile.from).not.toHaveBeenCalled();
   });
 
   it("uses the exact allowlisted callback and retains a bounded return path on success and failure", async () => {

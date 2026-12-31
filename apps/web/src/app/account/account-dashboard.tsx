@@ -4,6 +4,10 @@ import {
   addMyFavorite,
   exploreFootballCatalog,
   getNotificationPreferences,
+  getMyProfile,
+  profileChanges,
+  updateMyProfile,
+  type UpdateProfileDto,
   listMyFavorites,
   listMyMatchFollows,
   preferenceChanges,
@@ -17,6 +21,7 @@ import {
   type NotificationPreferences,
   type UpdateNotificationPreferencesDto,
 } from "@goal-app/api-client";
+import { profileAvatarSchema } from "@goal-app/contracts";
 import {
   BellNotification as BellRing,
   Clock as Clock3,
@@ -56,7 +61,6 @@ import {
   linkProvider,
   requestAccountPasswordReset,
   signOut,
-  updateProfile,
 } from "@/lib/auth/actions";
 import { signOutWarning } from "@/lib/auth/sign-out-warning";
 
@@ -105,7 +109,7 @@ type AccountUser = {
   id: string;
   avatarUrl: string | null;
   createdAt: string;
-  displayName: string;
+  displayName: string | null;
   email: string;
   locale: string;
   providers: string[];
@@ -167,19 +171,27 @@ function ToggleRow({
 }
 
 export function AccountDashboard({
+  emailEnabled = true,
   enabledProviders,
   feedback,
   profileAvailable,
-  user,
+  user: initialUser,
 }: {
   enabledProviders: ("facebook" | "google")[];
+  emailEnabled?: boolean;
   profileAvailable: boolean;
   feedback: { error?: string; linked: boolean; updated: boolean; reset?: boolean };
   user: AccountUser;
 }) {
   const router = useRouter();
   const [sessionChanged, setSessionChanged] = useState(false);
-  const [editing, setEditing] = useState(false);
+  const [savedProfile, setSavedProfile] = useState<{
+    source: AccountUser;
+    profile: AccountUser;
+  } | null>(null);
+  const user = savedProfile?.source === initialUser ? savedProfile.profile : initialUser;
+  const [editing, setEditing] = useState<AccountUser | null>(null);
+  const [profileConflict, setProfileConflict] = useState(false);
   const [favorites, setFavorites] = useState<FavoritesResponseDataItem[]>([]);
   const [follows, setFollows] = useState<MatchFollowsResponseDataItem[]>([]);
   const [savedPreferences, setSavedPreferences] = useState<NotificationPreferences>({
@@ -406,6 +418,75 @@ export function AccountDashboard({
     }
   };
 
+  async function submitProfile(patch: UpdateProfileDto | null) {
+    if (!editing || busyKey !== null) return;
+    setBusyKey("profile");
+    setMessage(null);
+    try {
+      const options = await accountRequest();
+      const saved = patch ? await updateMyProfile(patch, options) : await getMyProfile(options);
+      if (saved.id !== user.id) {
+        setSessionChanged(true);
+        return;
+      }
+      setSavedProfile({ profile: saved, source: initialUser });
+      setEditing(null);
+      setProfileConflict(false);
+      if (patch)
+        setMessage({
+          text: saved.locale.startsWith("en") ? "Profile saved" : "อัปเดตโปรไฟล์แล้ว",
+          error: false,
+        });
+      router.refresh();
+    } catch (error) {
+      if ((error as { status?: number })?.status === 409) {
+        setProfileConflict(true);
+        setMessage({
+          error: true,
+          text: english
+            ? "This profile changed elsewhere. Reloading will discard your draft."
+            : "ข้อมูลโปรไฟล์เปลี่ยนไปจากอุปกรณ์อื่น หากโหลดใหม่จะทิ้งการแก้ไขที่ยังไม่บันทึก",
+        });
+      } else
+        setMessage({
+          error: true,
+          text: english
+            ? "Could not update your profile. Try again."
+            : "อัปเดตโปรไฟล์ไม่ได้ กรุณาลองอีกครั้ง",
+        });
+    } finally {
+      setBusyKey(null);
+    }
+  }
+  function saveProfile(form: HTMLFormElement) {
+    if (!editing || busyKey !== null) return;
+    const data = new FormData(form);
+    const result = profileChanges(editing, {
+      displayName: String(data.get("displayName") ?? ""),
+      avatarUrl: String(data.get("avatarUrl") ?? ""),
+      locale: String(data.get("locale") ?? ""),
+      timezone: String(data.get("timezone") ?? ""),
+    });
+    if ("error" in result) {
+      const errors = {
+        displayName: english
+          ? "Enter a display name of up to 80 characters."
+          : accountErrors.get("profile")!,
+        avatarUrl: english
+          ? "Enter an HTTPS image URL without a username or password."
+          : accountErrors.get("avatar")!,
+        timezone: english
+          ? "Enter a valid time zone such as Asia/Bangkok."
+          : accountErrors.get("timezone")!,
+        locale: english ? "Choose a supported language." : "เลือกภาษาที่รองรับ",
+      };
+      setMessage({ error: true, text: errors[result.error] });
+    } else if (result.patch) void submitProfile(result.patch);
+    else {
+      setEditing(null);
+      setMessage(null);
+    }
+  }
   const savePreferences = async () => {
     if (!canSave) return;
     try {
@@ -438,6 +519,8 @@ export function AccountDashboard({
       </main>
     );
   const username = user.email.split("@")[0] || "goal-fan";
+  const displayName = user.displayName || username;
+  const avatar = profileAvatarSchema.safeParse(user.avatarUrl);
   const memberYear = new Date(user.createdAt).getFullYear();
 
   return (
@@ -446,10 +529,10 @@ export function AccountDashboard({
         <div className="relative shrink-0">
           <FootballEntityAvatar
             className="size-32 border-2 text-5xl md:size-40"
-            fallback={initials(user.displayName)}
+            fallback={initials(displayName)}
             imageClassName="object-cover grayscale transition duration-300 hover:grayscale-0"
-            imageUrl={user.avatarUrl}
-            name={`รูปโปรไฟล์ของ ${user.displayName}`}
+            imageUrl={avatar.success ? avatar.data : null}
+            name={english ? `Profile photo of ${displayName}` : `รูปโปรไฟล์ของ ${displayName}`}
           />
           <div
             aria-hidden="true"
@@ -461,15 +544,19 @@ export function AccountDashboard({
             Profile &amp; preferences
           </p>
           <h1 className="mt-2 break-words font-headline text-4xl leading-none uppercase sm:text-5xl">
-            {user.displayName}
+            {displayName}
           </h1>
           <p className="mt-3 font-label text-xs tracking-[0.08em] text-muted-foreground uppercase">
             @{username} · Member since {Number.isNaN(memberYear) ? "—" : memberYear}
           </p>
           <Button
             className="mt-5"
-            disabled={!profileAvailable}
-            onClick={() => setEditing((current) => !current)}
+            disabled={!profileAvailable || busyKey === "profile"}
+            onClick={() => {
+              setEditing(editing ? null : user);
+              setProfileConflict(false);
+              setMessage(null);
+            }}
             variant="outline"
           >
             <Pencil /> {editing ? "Close editor" : "Edit profile"}
@@ -556,49 +643,73 @@ export function AccountDashboard({
             <CardTitle>Edit Profile</CardTitle>
           </CardHeader>
           <CardContent>
-            <form action={updateProfile} className="grid gap-4 md:grid-cols-2">
-              <input name="owner" type="hidden" value={user.id} />
-              <Field>
-                <FieldLabel htmlFor="profile-display-name">Display name</FieldLabel>
-                <Input
-                  defaultValue={user.displayName}
-                  id="profile-display-name"
-                  maxLength={80}
-                  name="displayName"
-                  required
-                />
-              </Field>
-              <Field>
-                <FieldLabel htmlFor="profile-avatar-url">Avatar URL (HTTPS)</FieldLabel>
-                <Input
-                  defaultValue={user.avatarUrl ?? ""}
-                  id="profile-avatar-url"
-                  name="avatarUrl"
-                  placeholder="https://..."
-                  type="url"
-                />
-              </Field>
-              <Field>
-                <FieldLabel htmlFor="profile-locale">Language</FieldLabel>
-                <NativeSelect defaultValue={user.locale} id="profile-locale" name="locale">
-                  <NativeSelectOption value="th-TH">ไทย</NativeSelectOption>
-                  <NativeSelectOption value="en-US">English</NativeSelectOption>
-                </NativeSelect>
-              </Field>
-              <Field>
-                <FieldLabel htmlFor="profile-timezone">Timezone</FieldLabel>
-                <Input
-                  defaultValue={user.timezone}
-                  id="profile-timezone"
-                  maxLength={64}
-                  name="timezone"
-                  placeholder="Asia/Bangkok"
-                  required
-                />
-              </Field>
-              <Button className="md:col-span-2 md:justify-self-start" type="submit">
-                Save profile
-              </Button>
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                saveProfile(event.currentTarget);
+              }}
+            >
+              <fieldset className="grid gap-4 md:grid-cols-2" disabled={busyKey === "profile"}>
+                <input name="owner" type="hidden" value={user.id} />
+                <Field>
+                  <FieldLabel htmlFor="profile-display-name">Display name</FieldLabel>
+                  <Input
+                    defaultValue={editing.displayName ?? ""}
+                    id="profile-display-name"
+                    maxLength={80}
+                    name="displayName"
+                  />
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="profile-avatar-url">Avatar URL (HTTPS)</FieldLabel>
+                  <Input
+                    defaultValue={editing.avatarUrl ?? ""}
+                    maxLength={2048}
+                    id="profile-avatar-url"
+                    name="avatarUrl"
+                    placeholder="https://..."
+                    type="url"
+                  />
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="profile-locale">Language</FieldLabel>
+                  <NativeSelect defaultValue={editing.locale} id="profile-locale" name="locale">
+                    {!["th-TH", "en-US"].includes(editing.locale) && (
+                      <NativeSelectOption value={editing.locale}>
+                        {editing.locale}
+                      </NativeSelectOption>
+                    )}
+                    <NativeSelectOption value="th-TH">ไทย</NativeSelectOption>
+                    <NativeSelectOption value="en-US">English</NativeSelectOption>
+                  </NativeSelect>
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="profile-timezone">Timezone</FieldLabel>
+                  <Input
+                    defaultValue={editing.timezone}
+                    id="profile-timezone"
+                    maxLength={64}
+                    name="timezone"
+                    placeholder="Asia/Bangkok"
+                    required
+                  />
+                </Field>
+                <div className="flex flex-wrap gap-3 md:col-span-2">
+                  <Button disabled={busyKey !== null} type="submit">
+                    {busyKey === "profile" ? <Spinner /> : "Save profile"}
+                  </Button>
+                  {profileConflict && (
+                    <Button
+                      disabled={busyKey !== null}
+                      type="button"
+                      variant="outline"
+                      onClick={() => void submitProfile(null)}
+                    >
+                      {english ? "Reload latest profile" : "โหลดโปรไฟล์ล่าสุด"}
+                    </Button>
+                  )}
+                </div>
+              </fieldset>
             </form>
           </CardContent>
         </Card>
@@ -805,7 +916,7 @@ export function AccountDashboard({
                       </form>
                     );
                   })}
-                {user.email && user.providers.includes("email") && (
+                {emailEnabled && user.email && user.providers.includes("email") && (
                   <form action={requestAccountPasswordReset}>
                     <input name="owner" type="hidden" value={user.id} />
                     <AuthSubmitButton variant="outline" pendingLabel="Sending…">

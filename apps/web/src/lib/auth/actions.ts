@@ -2,7 +2,6 @@
 
 import { configureGoalApi, deleteMyAccount } from "@goal-app/api-client";
 import { redirect } from "next/navigation";
-import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -194,43 +193,6 @@ export async function linkProvider(formData: FormData): Promise<void> {
   if (error || !data.url) redirect("/account?error=link");
   await rememberReturnPath({ kind: "link", owner: user.id, next: "/account" });
   redirect(data.url);
-}
-
-export async function updateProfile(formData: FormData): Promise<void> {
-  const displayName = value(formData, "displayName");
-  const avatarUrl = value(formData, "avatarUrl");
-  const locale = value(formData, "locale");
-  const timezone = value(formData, "timezone");
-
-  if (!displayName || displayName.length > 80) redirect("/account?error=profile");
-  if (avatarUrl) {
-    const url = URL.canParse(avatarUrl) ? new URL(avatarUrl) : null;
-    if (!url || !avatarUrl.startsWith("https://") || url.username || url.password)
-      redirect("/account?error=avatar");
-  }
-  if (locale !== "th-TH" && locale !== "en-US") redirect("/account?error=locale");
-  try {
-    new Intl.DateTimeFormat("en-US", { timeZone: timezone }).format();
-  } catch {
-    redirect("/account?error=timezone");
-  }
-
-  const { supabase, user } = await accountOwner(formData);
-  const { error } = await supabase
-    .from("profiles")
-    .update({
-      avatar_url: avatarUrl || null,
-      display_name: displayName,
-      locale,
-      timezone,
-    })
-    .eq("user_id", user.id)
-    .select("user_id")
-    .single();
-  if (error) redirect("/account?error=profile-save");
-
-  revalidatePath("/account");
-  redirect("/account?updated=1");
 }
 
 export async function signOut(formData: FormData): Promise<void> {

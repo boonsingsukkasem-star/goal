@@ -13,7 +13,10 @@ export async function getAuthProviders() {
     });
     if (response.ok) {
       const settings = await response.json();
+      const email = settings?.external?.email !== false;
       return {
+        email,
+        signup: email && settings?.disable_signup !== true,
         apple: settings?.external?.apple === true,
         providers: webProviders.filter((name) => settings?.external?.[name] === true),
       };
@@ -21,5 +24,5 @@ export async function getAuthProviders() {
   } catch {
     // Email auth is independent of the public OAuth discovery request.
   }
-  return { apple: false, providers: [] as WebProvider[] };
+  return { apple: false, email: true, signup: true, providers: [] as WebProvider[] };
 }

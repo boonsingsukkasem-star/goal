@@ -150,7 +150,7 @@ export default async function LoginPage({
   searchParams: Promise<{ error?: string; message?: string; mode?: string; next?: string }>;
 }) {
   const params = await searchParams;
-  const mode = modeFrom(params.mode);
+  const requestedMode = modeFrom(params.mode);
   const next = authReturnPath(params.next);
   if (!hasSupabasePublicEnvironment()) {
     return (
@@ -162,14 +162,15 @@ export default async function LoginPage({
       </main>
     );
   }
-  const resetOwner = mode === "reset" ? (await cookies()).get(resetOwnerCookie)?.value : undefined;
-  if (mode === "reset" && !resetOwner) redirect("/login?error=reset-session&mode=forgot");
-  const social = mode === "signin" || mode === "signup" ? getAuthProviders() : null;
+  const resetOwner =
+    requestedMode === "reset" ? (await cookies()).get(resetOwnerCookie)?.value : undefined;
+  if (requestedMode === "reset" && !resetOwner) redirect("/login?error=reset-session&mode=forgot");
+  const social = requestedMode !== "reset" ? getAuthProviders() : null;
   const logoutWarning = signOutWarning(params.error);
-  if (mode !== "reset") {
+  if (requestedMode !== "reset") {
     const supabase = await createSupabaseServerClient();
     const { data } = await supabase.auth.getUser();
-    if (data.user && mode === "forgot" && params.error === "reset-session") {
+    if (data.user && requestedMode === "forgot" && params.error === "reset-session") {
       return (
         <main className="mx-auto max-w-lg px-5 py-16">
           <h1 className="text-2xl font-bold">ลิงก์ตั้งรหัสผ่านนี้ใช้กับบัญชีที่เปิดอยู่ไม่ได้</h1>
@@ -184,6 +185,11 @@ export default async function LoginPage({
     if (data.user) redirect(logoutWarning ? `/account?error=${params.error}` : next);
   }
   const auth = await social;
+  const mode =
+    auth && (!auth.email || (requestedMode === "signup" && !auth.signup))
+      ? "signin"
+      : requestedMode;
+  const emailEnabled = auth?.email !== false;
   const error =
     logoutWarning ??
     (params.error
@@ -279,22 +285,33 @@ export default async function LoginPage({
               </Alert>
             )}
 
-            {auth && auth.providers.length > 0 && (
+            {auth && (mode === "signin" || mode === "signup") && auth.providers.length > 0 && (
               <>
                 <div className="mt-8">
                   <SocialAuth enabled={auth.providers} next={next} />
                 </div>
-                <div className="my-6 flex items-center gap-4">
-                  <Separator className="flex-1" />
-                  <span className="font-label text-[0.65rem] font-bold tracking-[0.12em] text-muted-foreground">
-                    OR
-                  </span>
-                  <Separator className="flex-1" />
-                </div>
+                {emailEnabled && (
+                  <div className="my-6 flex items-center gap-4">
+                    <Separator className="flex-1" />
+                    <span className="font-label text-[0.65rem] font-bold tracking-[0.12em] text-muted-foreground">
+                      OR
+                    </span>
+                    <Separator className="flex-1" />
+                  </div>
+                )}
               </>
             )}
 
-            {mode === "forgot" || mode === "resend" ? (
+            {!emailEnabled ? (
+              auth?.providers.length === 0 && (
+                <div className="mt-6 space-y-4">
+                  <p role="status">ยังเข้าสู่ระบบบนเว็บไม่ได้ในขณะนี้</p>
+                  <Link href="/" className="text-primary hover:underline">
+                    กลับไปดูผลการแข่งขัน
+                  </Link>
+                </div>
+              )
+            ) : mode === "forgot" || mode === "resend" ? (
               <form
                 action={mode === "resend" ? resendConfirmation : requestPasswordReset}
                 className="mt-8 space-y-6"
@@ -390,34 +407,38 @@ export default async function LoginPage({
               </form>
             )}
 
-            <div className="mt-7 text-center">
-              {mode === "signin" && (
-                <Link
-                  className="mb-4 block text-primary hover:underline"
-                  href={{ pathname: "/login", query: { mode: "resend", next } }}
-                >
-                  ส่งลิงก์ยืนยันอีเมลอีกครั้ง
-                </Link>
-              )}
-              {mode === "signin" ? (
-                <p className="text-muted-foreground">
-                  Don&apos;t have an account?{" "}
+            {emailEnabled && (
+              <div className="mt-7 text-center">
+                {mode === "signin" && (
+                  <Link
+                    className="mb-4 block text-primary hover:underline"
+                    href={{ pathname: "/login", query: { mode: "resend", next } }}
+                  >
+                    ส่งลิงก์ยืนยันอีเมลอีกครั้ง
+                  </Link>
+                )}
+                {mode === "signin" ? (
+                  auth?.signup && (
+                    <p className="text-muted-foreground">
+                      Don&apos;t have an account?{" "}
+                      <Link
+                        className="font-bold text-primary hover:underline"
+                        href={{ pathname: "/login", query: { mode: "signup", next } }}
+                      >
+                        Sign up
+                      </Link>
+                    </p>
+                  )
+                ) : (
                   <Link
                     className="font-bold text-primary hover:underline"
-                    href={{ pathname: "/login", query: { mode: "signup", next } }}
+                    href={{ pathname: "/login", query: { next } }}
                   >
-                    Sign up
+                    กลับไปหน้าเข้าสู่ระบบ
                   </Link>
-                </p>
-              ) : (
-                <Link
-                  className="font-bold text-primary hover:underline"
-                  href={{ pathname: "/login", query: { next } }}
-                >
-                  กลับไปหน้าเข้าสู่ระบบ
-                </Link>
-              )}
-            </div>
+                )}
+              </div>
+            )}
 
             {auth?.apple && (
               <p className="mt-7 flex items-center justify-center gap-2 border-t border-border pt-5 text-center text-xs text-muted-foreground">

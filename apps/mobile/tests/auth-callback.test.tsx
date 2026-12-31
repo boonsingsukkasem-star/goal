@@ -22,8 +22,11 @@ const mockSignup = jest.fn(async () => ({
   data: { session: null, user: { id: "signup-user" } },
   error: null,
 }));
+const mockSettings = jest.fn<
+  () => { external: { email: boolean; google: boolean }; disable_signup?: boolean }
+>(() => ({ external: { email: true, google: true } }));
 jest.mock("@/lib/auth/providers", () => ({
-  useAuthSettings: () => ({ external: { email: true, google: true } }),
+  useAuthSettings: () => mockSettings(),
 }));
 jest.mock("@/lib/auth/apple", () => ({ continueWithApple: jest.fn() }));
 jest.mock("@/lib/auth/secure-storage", () => ({
@@ -160,6 +163,12 @@ async function enterNewPassword(code: string, en = false) {
   return screen;
 }
 describe("mobile auth callback", () => {
+  it("shows a clear unavailable state when email and social sign-in are disabled", async () => {
+    mockSettings.mockReturnValueOnce({ external: { email: false, google: false } });
+    const screen = await renderRouter(routes, { initialUrl: "/auth?language=en" });
+    expect(screen.getByText("Sign-in is currently unavailable.")).toBeTruthy();
+    expect(screen.queryByPlaceholderText("Email")).toBeNull();
+  });
   beforeEach(() => {
     mockStore.clear();
     mockExchange.mockReset();
@@ -303,12 +312,10 @@ describe("mobile auth callback", () => {
     expect(mockExchange).toHaveBeenCalledTimes(1);
   });
   it("rejects an identity callback carrying an error even if it contains a code", async () => {
-    jest
-      .mocked(openAuthSessionAsync)
-      .mockResolvedValueOnce({
-        type: "success",
-        url: "goal://auth/callback?code=bad-link&error=denied",
-      });
+    jest.mocked(openAuthSessionAsync).mockResolvedValueOnce({
+      type: "success",
+      url: "goal://auth/callback?code=bad-link&error=denied",
+    });
     await expect(linkOAuthIdentity("google")).rejects.toThrow();
     expect(mockExchange).not.toHaveBeenCalled();
   });

@@ -47,7 +47,10 @@ export default function AuthScreen() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [displayName, setDisplayName] = useState("");
-  const [signUp, setSignUp] = useState(false);
+  const [signupRequested, setSignUp] = useState(false);
+  const emailEnabled = settings.external?.email !== false;
+  const signUp = signupRequested && emailEnabled && !settings.disable_signup;
+  const appleEnabled = Platform.OS === "ios" && settings.external?.apple === true;
   const [busy, setBusy] = useState(false);
 
   function previousRoute() {
@@ -179,12 +182,12 @@ export default function AuthScreen() {
           <Text className="mt-2 font-headline-thai text-5xl text-foreground">
             {signUp ? (en ? "Create account" : "สร้างบัญชี") : en ? "Sign in" : "เข้าสู่ระบบ"}
           </Text>
-          {!configured ? (
+          {!configured || (!emailEnabled && !enabled.length && !appleEnabled) ? (
             <Text className="mt-4 font-body-thai text-primary">
               {en ? "Sign-in is currently unavailable." : "ระบบบัญชียังไม่พร้อมให้บริการ"}
             </Text>
           ) : (
-            settings.external?.email !== false && (
+            emailEnabled && (
               <>
                 {signUp && (
                   <TextInput
@@ -284,31 +287,32 @@ export default function AuthScreen() {
               {message}
             </Text>
           ) : null}
-          {enabled.length > 0 && <View className="my-5 h-px bg-border" />}
+          {configured && enabled.length > 0 && <View className="my-5 h-px bg-border" />}
           <View className="flex-row gap-3">
-            {enabled.map(({ icon: ProviderIcon, label, provider }) => (
-              <Pressable
-                accessibilityLabel={`Continue with ${label}`}
-                className="flex-1 flex-row items-center justify-center gap-2 rounded-sm border border-border bg-background px-3 py-4"
-                disabled={busy}
-                key={provider}
-                onPress={() =>
-                  void run(async () => {
-                    const destination = authDestination(next, previousRoute(), language);
-                    await clearAuthDestinations();
-                    if (await continueWithOAuth(provider, destination)) {
-                      router.dismissTo(destination);
-                    }
-                    return false;
-                  })
-                }
-              >
-                <ProviderIcon color={semanticColors.foreground} height={18} width={18} />
-                <Text className="font-label text-foreground">{label}</Text>
-              </Pressable>
-            ))}
+            {configured &&
+              enabled.map(({ icon: ProviderIcon, label, provider }) => (
+                <Pressable
+                  accessibilityLabel={`Continue with ${label}`}
+                  className="flex-1 flex-row items-center justify-center gap-2 rounded-sm border border-border bg-background px-3 py-4"
+                  disabled={busy}
+                  key={provider}
+                  onPress={() =>
+                    void run(async () => {
+                      const destination = authDestination(next, previousRoute(), language);
+                      await clearAuthDestinations();
+                      if (await continueWithOAuth(provider, destination)) {
+                        router.dismissTo(destination);
+                      }
+                      return false;
+                    })
+                  }
+                >
+                  <ProviderIcon color={semanticColors.foreground} height={18} width={18} />
+                  <Text className="font-label text-foreground">{label}</Text>
+                </Pressable>
+              ))}
           </View>
-          {Platform.OS === "ios" && settings.external?.apple && (
+          {configured && appleEnabled && (
             <Pressable
               accessibilityLabel="Continue with Apple"
               accessibilityRole="button"
@@ -326,7 +330,7 @@ export default function AuthScreen() {
             </Pressable>
           )}
           {busy && <ActivityIndicator className="mt-4" color={semanticColors.primary} />}
-          {configured && settings.external?.email !== false && !settings.disable_signup && (
+          {configured && emailEnabled && !settings.disable_signup && (
             <Pressable
               disabled={busy}
               className="mt-5 items-center"

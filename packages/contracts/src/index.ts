@@ -61,6 +61,59 @@ export const userProfileSchema = z.object({
   updatedAt: z.iso.datetime(),
 });
 
+export const profileAvatarSchema = z
+  .string()
+  .trim()
+  .max(2048)
+  .refine((value) => {
+    try {
+      const url = new URL(value);
+      return value.startsWith("https://") && !url.username && !url.password;
+    } catch {
+      return false;
+    }
+  });
+
+export const updateProfileSchema = z
+  .strictObject({
+    ownerId: z.uuid(),
+    displayName: z
+      .strictObject({
+        before: z.string().max(160).nullable(),
+        after: z.string().trim().min(1).max(80),
+      })
+      .optional(),
+    avatarUrl: z
+      .strictObject({ before: z.string().nullable(), after: profileAvatarSchema.nullable() })
+      .optional(),
+    locale: z
+      .strictObject({ before: z.string().max(16), after: z.enum(["th-TH", "en-US"]) })
+      .optional(),
+    timezone: z
+      .strictObject({
+        before: z.string().max(64),
+        after: z
+          .string()
+          .trim()
+          .min(1)
+          .max(64)
+          .refine((zone) => {
+            try {
+              new Intl.DateTimeFormat("en", { timeZone: zone }).format();
+              return true;
+            } catch {
+              return false;
+            }
+          }),
+      })
+      .optional(),
+  })
+  .refine((input) =>
+    Boolean(input.displayName || input.avatarUrl || input.locale || input.timezone),
+  );
+
+export type UpdateProfile = z.infer<typeof updateProfileSchema>;
+
 export const deleteAccountRequestSchema = z.object({
   appleAuthorizationCode: z.string().min(1).max(4096).optional(),
   confirmation: z.literal("DELETE"),

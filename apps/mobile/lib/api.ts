@@ -34,6 +34,7 @@ import {
   requestAiMatchAnalysis,
   requestAiComparison,
   unfollowMatch,
+  updateMyProfile,
   updateNotificationPreferences,
 } from "@goal-app/api-client";
 
@@ -84,5 +85,6 @@ export const goalApi = {
   requestAiMatchAnalysis,
   requestAiComparison,
   unfollowMatch,
+  updateMyProfile,
   updateNotificationPreferences,
 };

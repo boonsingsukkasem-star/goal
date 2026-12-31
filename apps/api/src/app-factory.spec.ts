@@ -38,6 +38,11 @@ describe("API production foundation", () => {
     });
   });
 
+  it("requires a verified session before accepting profile changes", async () => {
+    const response = await request(app.getHttpServer()).patch("/v1/me").send({}).expect(401);
+    expect(response.body.error.code).toBe("UNAUTHORIZED");
+  });
+
   it("configures Nest's JSON logger to write through console", () => {
     const consoleLog = vi.spyOn(console, "log").mockImplementation(() => undefined);
 

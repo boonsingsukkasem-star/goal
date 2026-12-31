@@ -25,7 +25,7 @@ export default async function AccountPage({
   if (!userData.user) redirect("/login");
 
   const { data: sessionData } = await supabase.auth.getSession();
-  const [apiProfile, { data: profile }, authProviders] = await Promise.all([
+  const [response, authProviders] = await Promise.all([
     sessionData.session?.user.id === userData.user.id
       ? goalApi()
           .getMyProfile({
@@ -33,13 +33,18 @@ export default async function AccountPage({
           })
           .catch(() => null)
       : null,
-    supabase
-      .from("profiles")
-      .select("avatar_url,created_at,display_name,locale,timezone")
-      .eq("user_id", userData.user.id)
-      .single(),
-    getAuthProviders().catch(() => ({ providers: [] })),
+    getAuthProviders().catch(() => ({ providers: [], email: true })),
   ]);
+  const apiProfile = response?.id === userData.user.id ? response : null;
+  const profile = apiProfile
+    ? null
+    : (
+        await supabase
+          .from("profiles")
+          .select("avatar_url,created_at,display_name,locale,timezone")
+          .eq("user_id", userData.user.id)
+          .single()
+      ).data;
   const providers = (userData.user.app_metadata.providers as string[] | undefined) ?? [];
   const metadata = userData.user.user_metadata as Record<string, unknown>;
   const metadataName = [metadata.display_name, metadata.full_name, metadata.name].find(
@@ -55,6 +60,7 @@ export default async function AccountPage({
     <AccountDashboard
       key={userData.user.id}
       enabledProviders={authProviders.providers}
+      emailEnabled={authProviders.email}
       profileAvailable={Boolean(apiProfile || profile)}
       feedback={{
         error: params.error,
@@ -70,7 +76,11 @@ export default async function AccountPage({
             ? profile.avatar_url
             : (metadataAvatar ?? null),
         createdAt: apiProfile?.createdAt ?? profile?.created_at ?? userData.user.created_at,
-        displayName: apiProfile?.displayName ?? profile?.display_name ?? metadataName ?? "แฟนบอล",
+        displayName: apiProfile
+          ? apiProfile.displayName
+          : profile
+            ? profile.display_name
+            : (metadataName ?? null),
         email: apiProfile?.email ?? userData.user.email ?? "",
         locale: apiProfile?.locale ?? profile?.locale ?? "th-TH",
         providers: apiProfile?.providers ?? providers,

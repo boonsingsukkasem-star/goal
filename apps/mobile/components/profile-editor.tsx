@@ -1,8 +1,8 @@
-import type { UserProfileDto } from "@goal-app/api-client";
+import { profileChanges, type UserProfileDto } from "@goal-app/api-client";
 import { useState } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
 
-import { getSupabaseClient } from "@/lib/auth/supabase";
+import { goalApi } from "@/lib/api";
 
 type Props = {
   profile: UserProfileDto;
@@ -14,6 +14,7 @@ type Props = {
 
 export function ProfileEditor({ profile, busy, setBusy, onSaved, en = false }: Props) {
   const [baseline, setBaseline] = useState<UserProfileDto | null>(null);
+  const [conflict, setConflict] = useState(false);
   const [message, setMessage] = useState("");
   const [displayName, setName] = useState("");
   const [avatarUrl, setAvatar] = useState("");
@@ -26,78 +27,68 @@ export function ProfileEditor({ profile, busy, setBusy, onSaved, en = false }: P
     setTimezone(profile.timezone);
     setLocale(profile.locale);
     setMessage("");
+    setConflict(false);
     setBaseline(profile);
   }
 
   async function save() {
     if (!baseline || baseline.id !== profile.id || busy) return;
-    const name = displayName.trim();
-    const avatar = avatarUrl.trim();
-    const zone = timezone.trim();
-    const nameChanged = name !== (baseline.displayName ?? "").trim();
-    if (nameChanged && (!name || name.length > 80))
-      return setMessage(
-        en ? "Enter a display name of up to 80 characters." : "ระบุชื่อที่แสดงไม่เกิน 80 ตัวอักษร",
-      );
-    try {
-      if (avatar) {
-        const url = new URL(avatar);
-        if (url.protocol !== "https:" || url.username || url.password) throw new Error();
-      }
-    } catch {
-      return setMessage(
-        en
+    const result = profileChanges(baseline, { displayName, avatarUrl, locale, timezone });
+    if ("error" in result) {
+      const errors = {
+        displayName: en
+          ? "Enter a display name of up to 80 characters."
+          : "ระบุชื่อที่แสดงไม่เกิน 80 ตัวอักษร",
+        avatarUrl: en
           ? "Enter an HTTPS profile image URL or leave it blank."
           : "ใช้ URL รูปโปรไฟล์แบบ https:// หรือเว้นว่างไว้",
-      );
-    }
-    try {
-      new Intl.DateTimeFormat("en", { timeZone: zone }).format();
-    } catch {
-      return setMessage(
-        en
+        timezone: en
           ? "Enter a valid time zone such as Asia/Bangkok."
           : "ระบุเขตเวลาที่ถูกต้อง เช่น Asia/Bangkok",
-      );
+        locale: en ? "Choose a supported language." : "เลือกภาษาที่รองรับ",
+      };
+      return setMessage(errors[result.error]);
     }
-    // A background refresh must not turn untouched fields into edits.
-    const changes = {
-      ...(nameChanged && { display_name: name }),
-      ...(avatar !== (baseline.avatarUrl ?? "").trim() && { avatar_url: avatar || null }),
-      ...(zone !== baseline.timezone && { timezone: zone }),
-      ...(locale !== baseline.locale && { locale }),
-    };
-    if (!Object.keys(changes).length) return setBaseline(null);
+    if (!result.patch) {
+      setMessage("");
+      setBaseline(null);
+      return;
+    }
+    await submit(result.patch);
+  }
+
+  async function submit(patch: Parameters<typeof goalApi.updateMyProfile>[0] | null) {
+    if (busy) return;
     setBusy(true);
     setMessage("");
     try {
-      const client = getSupabaseClient();
-      if (!client) throw new Error("Authentication unavailable");
-      const { data, error } = await client
-        .from("profiles")
-        .update(changes)
-        .eq("user_id", profile.id)
-        .select("user_id,display_name,avatar_url,timezone,locale,updated_at")
-        .single();
-      if (error || data?.user_id !== profile.id) throw new Error("Profile update failed");
-      const language = changes.locale ? (data.locale === "en-US" ? "en" : "th") : undefined;
-      onSaved(
-        {
-          ...profile,
-          displayName: data.display_name,
-          avatarUrl: data.avatar_url,
-          timezone: data.timezone,
-          locale: data.locale,
-          updatedAt: data.updated_at,
-        },
-        language,
-      );
+      const saved = patch ? await goalApi.updateMyProfile(patch) : await goalApi.getMyProfile();
+      if (saved.id !== profile.id) throw new Error("Session changed");
+      const language = patch?.locale ? (saved.locale === "en-US" ? "en" : "th") : undefined;
+      onSaved(saved, language);
       setBaseline(null);
-      setMessage((language ? language === "en" : en) ? "Profile saved" : "บันทึกโปรไฟล์แล้ว");
-    } catch {
+      setConflict(false);
       setMessage(
-        en ? "Could not save your profile. Try again." : "บันทึกโปรไฟล์ไม่ได้ กรุณาลองใหม่อีกครั้ง",
+        patch ? ((language ? language === "en" : en) ? "Profile saved" : "บันทึกโปรไฟล์แล้ว") : "",
       );
+    } catch (error) {
+      if ((error as { status?: number })?.status === 409) {
+        setConflict(true);
+        setMessage(
+          en
+            ? "This profile changed elsewhere. Reloading will discard your draft."
+            : "ข้อมูลโปรไฟล์เปลี่ยนไปจากอุปกรณ์อื่น หากโหลดใหม่จะทิ้งการแก้ไขที่ยังไม่บันทึก",
+        );
+      } else
+        setMessage(
+          patch
+            ? en
+              ? "Could not save your profile. Try again."
+              : "บันทึกโปรไฟล์ไม่ได้ กรุณาลองใหม่อีกครั้ง"
+            : en
+              ? "Could not reload your profile. Try again."
+              : "โหลดโปรไฟล์ไม่ได้ กรุณาลองใหม่อีกครั้ง",
+        );
     } finally {
       setBusy(false);
     }
@@ -179,6 +170,13 @@ export function ProfileEditor({ profile, busy, setBusy, onSaved, en = false }: P
             </Pressable>
           </View>
         </>
+      )}
+      {baseline && conflict && (
+        <Pressable accessibilityRole="button" disabled={busy} onPress={() => void submit(null)}>
+          <Text className="font-body-thai text-primary">
+            {en ? "Reload latest profile" : "โหลดโปรไฟล์ล่าสุด"}
+          </Text>
+        </Pressable>
       )}
       {message && (
         <Text accessibilityRole="alert" className="font-body-thai text-primary">
