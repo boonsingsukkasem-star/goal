@@ -1,6 +1,16 @@
 import { z } from "zod";
 
 const id = z.number().int().positive();
+// The provider occasionally reports a negative event minute. Keep the event
+// without inventing a kickoff timestamp or violating the stored clock bounds.
+const eventTime = z
+  .object({
+    elapsed: z.number().int().min(0).max(240).nullable().catch(null),
+    extra: z.number().int().min(0).max(60).nullable().catch(null),
+  })
+  .passthrough()
+  .transform((time) => (time.elapsed === null ? { ...time, extra: null } : time));
+const event = z.object({ time: eventTime.nullish().catch(null) }).passthrough();
 const team = z
   .object({
     id,
@@ -41,7 +51,7 @@ export const apiFootballFixtureSchema = z
       .record(z.string(), z.object({ home: z.number().nullish(), away: z.number().nullish() }))
       .optional(),
     // Omitted sections are deliberately distinct from successfully fetched empty arrays.
-    events: z.array(z.record(z.string(), z.unknown())).optional(),
+    events: z.array(event).optional(),
     lineups: z.array(z.record(z.string(), z.unknown())).optional(),
     statistics: z
       .array(

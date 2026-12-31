@@ -628,17 +628,20 @@ describe("API-Football synchronization", () => {
     });
     expect(q.update).toHaveBeenCalledWith(expect.objectContaining({ standings_status: "empty" }));
   });
-  it("writes valid fixtures around a conflicting row, without falsely acknowledging the whole page", async () => {
-    const { service, rpc } = setup();
-    const stored: number[] = [];
-    rpc.mockImplementation(async (_: string, { payload }: { payload: number[] }) => {
-      if (payload.includes(2)) return { error: { code: "23505" } };
-      stored.push(...payload);
-      return { error: null };
-    });
-    await expect(service.ingestBatch([1, 2, 3, 4], "fixture")).rejects.toThrow("23505");
-    expect(stored).toEqual([1, 3, 4]);
-  });
+  it.each(["23505", "23514"])(
+    "writes valid fixtures around a row failing %s without acknowledging the whole page",
+    async (code) => {
+      const { service, rpc } = setup();
+      const stored: number[] = [];
+      rpc.mockImplementation(async (_: string, { payload }: { payload: number[] }) => {
+        if (payload.includes(2)) return { error: { code } };
+        stored.push(...payload);
+        return { error: null };
+      });
+      await expect(service.ingestBatch([1, 2, 3, 4], "fixture")).rejects.toThrow(code);
+      expect(stored).toEqual([1, 3, 4]);
+    },
+  );
 
   it("batches the live scan and still reconciles full fixture details", async () => {
     const { service, provider, rpc } = setup();

@@ -1089,10 +1089,10 @@ function AiLiveFeed({
     ...fixture.events.map((event) => ({
       key: `event-${event.id}`,
       kind: "event" as const,
-      minute: event.minute ?? 0,
+      minute: event.minute,
       text: [eventText(event).title, eventText(event).detail].filter(Boolean).join(" · "),
     })),
-  ].sort((left, right) => right.minute - left.minute);
+  ].sort((left, right) => (right.minute ?? -1) - (left.minute ?? -1));
 
   return (
     <Card className="flex min-h-[42rem] flex-col lg:col-span-4">
@@ -1135,7 +1135,7 @@ function AiLiveFeed({
                   ) : (
                     <>
                       <span className="font-label text-xs text-muted-foreground">
-                        {item.minute}&apos;
+                        {item.minute === null ? "–" : `${item.minute}′`}
                       </span>
                       <p className="text-sm leading-6 text-foreground-warm">{item.text}</p>
                     </>

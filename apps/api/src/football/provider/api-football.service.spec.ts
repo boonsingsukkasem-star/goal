@@ -34,6 +34,27 @@ const envelope = (response: unknown[], extra = {}) =>
   );
 afterEach(() => vi.restoreAllMocks());
 describe("API-Football boundary", () => {
+  it("preserves the event while discarding invalid clocks that would reject an entire match batch", () => {
+    const times = [
+      { elapsed: -5, extra: null },
+      { elapsed: 90, extra: 61 },
+      { elapsed: 240, extra: 60 },
+      { elapsed: 0, extra: null },
+      { elapsed: 241, extra: 1 },
+    ];
+    const match = apiFootballFixtureSchema.parse({
+      ...fixture,
+      events: times.map((time) => ({ time, detail: "Yellow Card" })),
+    });
+    expect(match.events?.map((event) => event.time)).toEqual([
+      { elapsed: null, extra: null },
+      { elapsed: 90, extra: null },
+      times[2],
+      times[3],
+      { elapsed: null, extra: null },
+    ]);
+    expect(match.events?.[0]?.detail).toBe("Yellow Card");
+  });
   it("coalesces subscription checks and cools down an upstream access denial", async () => {
     const api = service();
     vi.mocked(api.subscription).mockRestore();

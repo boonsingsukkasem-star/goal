@@ -278,7 +278,7 @@ export class FootballSyncService {
     kind: "league" | "fixture",
     fetchedAt = new Date().toISOString(),
   ) {
-    let conflicts = 0;
+    const conflicts: string[] = [];
     const write = async (payload: unknown[]): Promise<void> => {
       const { error } = await this.supabase.getClient().rpc("ingest_api_football_batch", {
         payload,
@@ -286,13 +286,13 @@ export class FootballSyncService {
         p_kind: kind,
       });
       if (!error) return;
-      if (error.code !== "23505" || conflicts >= 5) {
+      if (!["23505", "23514"].includes(error.code) || conflicts.length >= 5) {
         throw new ServiceUnavailableException(`Football batch ingestion failed (${error.code})`);
       }
       // A single conflicting participant must not roll back hundreds of unrelated games.
       // Limit retries on systemic failures, and still send conflicts to the queue's retry policy.
       if (payload.length === 1) {
-        conflicts++;
+        conflicts.push(error.code);
         this.logger.warn({
           operation: "football_batch_conflict",
           kind,
@@ -308,9 +308,9 @@ export class FootballSyncService {
     for (let offset = 0; offset < items.length; offset += 100) {
       await write(items.slice(offset, offset + 100));
     }
-    if (conflicts)
+    if (conflicts.length)
       throw new ServiceUnavailableException(
-        `Football batch ingestion failed (23505, ${conflicts} conflicts)`,
+        `Football batch ingestion failed (${[...new Set(conflicts)].join(", ")}, ${conflicts.length} conflicts)`,
       );
   }
 
