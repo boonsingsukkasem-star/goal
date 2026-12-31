@@ -133,6 +133,7 @@ describe("HomeScreen", () => {
     await waitFor(() => expect(screen.getByText("TRENDING NEWS")).toBeTruthy());
     expect(goalApi.listFootballFixtures).toHaveBeenCalledWith(
       expect.objectContaining({ liveOnly: true }),
+      expect.objectContaining({ signal: expect.anything() }),
     );
     expect(screen.getByText("รออัปเดตผล")).toBeTruthy();
     expect(screen.getByText(/ข่าวมาแรงไม่พร้อมให้บริการ/)).toBeTruthy();

@@ -11,7 +11,7 @@
     "build": "turbo run build",
     "mobile:assets": "node scripts/mobile-brand.mjs --write",
     "test:theme": "node scripts/check-theme.mjs",
-    "test:theme:fixtures": "pnpm --filter @goal-app/web exec vitest run src/app/home-calendar.test.tsx && pnpm --filter @goal-app/mobile exec jest --runInBand --watchman=false tests/latest-results.test.tsx",
+    "test:theme:fixtures": "pnpm --filter @goal-app/web exec vitest run src/app/home-calendar.test.tsx src/app/home-fixture-model.test.ts && pnpm --filter @goal-app/mobile exec jest --runInBand --watchman=false tests/latest-results.test.tsx tests/fixtures.test.tsx tests/index.test.tsx",
     "test:mobile-native": "node scripts/check-mobile-native.mjs",
     "check": "pnpm test:theme && pnpm test:security && pnpm test:secrets && pnpm test:swagger-dev && pnpm orval:check && turbo run lint typecheck test build && pnpm test:artifact",
     "audit:prod": "pnpm audit --prod",

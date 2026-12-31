@@ -1,5 +1,5 @@
 import { describe, expect, it, jest } from "@jest/globals";
-import { fireEvent, renderRouter, waitFor } from "expo-router/testing-library";
+import { act, fireEvent, renderRouter, waitFor } from "expo-router/testing-library";
 
 import { goalApi } from "@/lib/api";
 import { fixtureRefreshMs, fixtureLabel, feedWarning } from "@/lib/fixture-status";
@@ -16,6 +16,23 @@ jest.mock("@/lib/api", () => ({
 }));
 
 describe("FixturesScreen", () => {
+  it("rolls Today forward at Bangkok midnight without resetting manual dates", async () => {
+    const clock = jest.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-31T16:59:50Z"));
+    const list = jest.mocked(goalApi.listFootballFixtures);
+    try {
+      const screen = await renderRouter({ index: FixturesScreen });
+      expect(list.mock.lastCall?.[0]?.from).toBe("2026-12-30T17:00:00.000Z");
+      clock.mockReturnValue(Date.parse("2026-12-31T17:00:02Z"));
+      await act(async () => jest.advanceTimersByTimeAsync(15001));
+      expect(list.mock.lastCall?.[0]?.from).toBe("2026-12-31T17:00:00.000Z");
+      await fireEvent.press(screen.getByLabelText("วันก่อนหน้า"));
+      clock.mockReturnValue(Date.parse("2027-01-01T17:00:02Z"));
+      await act(async () => jest.advanceTimersByTimeAsync(15001));
+      expect(list.mock.lastCall?.[0]?.from).toBe("2026-12-30T17:00:00.000Z");
+    } finally {
+      clock.mockRestore();
+    }
+  });
   it("shows stale provider states and rechecks them until a terminal result arrives", () => {
     const pending = { isLive: false, state: { code: null, name: "รออัปเดตผล", id: 1 } };
     expect(fixtureLabel(pending)).toBe("รออัปเดตผล");

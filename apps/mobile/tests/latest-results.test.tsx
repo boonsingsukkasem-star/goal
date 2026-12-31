@@ -64,6 +64,157 @@ function hourly(liveUpdatedAt: string | null): FootballFixturePage {
   };
 }
 describe("Historical scores", () => {
+  it.each<[string, string[]]>([
+    ["/", ["ทั้งหมด", "สด", "จบแล้ว", "โปรแกรมถัดไป"]],
+    ["/?language=en", ["All", "Live", "Finished", "Upcoming"]],
+  ])(
+    "keeps only the selected Home filter in the web primary colors on %s",
+    async (initialUrl, labels) => {
+      const screen = await renderRouter(routes, { initialUrl });
+      for (const selected of labels) {
+        await fireEvent.press(screen.getByRole("tab", { name: selected }));
+        for (const name of labels) {
+          const tab = screen.getByRole("tab", { name });
+          expect(tab.props.accessibilityState.selected).toBe(name === selected);
+          expect(tab.props.className.includes("bg-primary")).toBe(name === selected);
+          expect(screen.getByText(name).props.className).toContain(
+            name === selected ? "text-primary-foreground" : "text-foreground",
+          );
+        }
+      }
+    },
+  );
+  it("prefers the confirmed final score to an earlier snapshot of the same match", async () => {
+    list
+      .mockResolvedValueOnce({
+        data: [
+          {
+            ...match,
+            state: { id: 3, name: "Awaiting", code: null },
+            homeScore: 0,
+            scoreObservedAt: "2026-09-16T21:00:00Z",
+          },
+        ],
+        nextCursor: null,
+      })
+      .mockResolvedValueOnce(history);
+    const screen = await renderRouter(routes, { initialUrl: "/?language=en" });
+    expect(screen.getByText("FT")).toBeTruthy();
+    expect(screen.getAllByText("Historical League")).toHaveLength(1);
+    expect(screen.queryByText("Saved scores")).toBeNull();
+  });
+  it("does not announce an empty day when the live check failed", async () => {
+    list
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce({ data: [], nextCursor: null });
+    const screen = await renderRouter(routes, { initialUrl: "/?language=en" });
+    expect(screen.getByText(/Retry/)).toBeTruthy();
+    expect(screen.queryByText("No fixtures for this period")).toBeNull();
+  });
+  it("shows today's results and early kickoffs alongside a saved live check, then filters on the server", async () => {
+    const now = jest.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-31T15:00:00Z"));
+    try {
+      const saved = {
+        ...match,
+        id: 91,
+        scoreObservedAt: "2026-12-31T14:30:00Z",
+        state: { id: 3, name: "Awaiting", code: null },
+        startsAt: "2026-12-31T14:00:00Z",
+        league: { ...match.league, id: 91, name: "Earlier match" },
+      };
+      const final = { ...match, startsAt: "2026-12-31T12:00:00Z" };
+      const next = {
+        ...match,
+        id: 11,
+        startsAt: "2026-12-31T19:00:00Z",
+        state: { id: 1, code: "NS", name: "Not started" },
+        homeScore: null,
+        awayScore: null,
+      };
+      list.mockImplementation(async (q) => ({
+        data: q?.liveOnly
+          ? [saved]
+          : q?.status === "finished"
+            ? [final]
+            : q?.status === "upcoming"
+              ? [next]
+              : [final, next],
+        nextCursor: null,
+      }));
+      const screen = await renderRouter(routes, { initialUrl: "/?language=en" });
+      expect(screen.getByText("Saved scores")).toBeTruthy();
+      expect(screen.getByText("FT")).toBeTruthy();
+      expect(screen.getByText("02:00")).toBeTruthy();
+      expect(screen.getByText(/Tomorrow morning.*06:00/)).toBeTruthy();
+      expect(screen.getAllByText("Historical League")).toHaveLength(2);
+      expect(list.mock.calls[1]?.[0]).toMatchObject({
+        from: "2026-12-30T17:00:00.000Z",
+        to: "2026-12-31T22:59:59.999Z",
+        order: "asc",
+      });
+      await fireEvent.press(screen.getByText("Finished"));
+      expect(list.mock.lastCall?.[0]?.status).toBe("finished");
+      expect(screen.queryByText("02:00")).toBeNull();
+      expect(screen.queryByText("Saved scores")).toBeNull();
+      await fireEvent.press(screen.getByText("Upcoming"));
+      expect(list.mock.lastCall?.[0]).toMatchObject({
+        status: "upcoming",
+        from: "2026-12-31T15:00:00.000Z",
+      });
+      expect(screen.queryByText("FT")).toBeNull();
+      await fireEvent.press(screen.getByText("Live"));
+      expect(list.mock.lastCall?.[0]).toMatchObject({ liveOnly: true, includeLastKnown: true });
+      expect(screen.getByText("Saved scores")).toBeTruthy();
+      await fireEvent.press(screen.getByLabelText("Next day"));
+      expect(list.mock.lastCall?.[0]?.liveOnly).toBeUndefined();
+      expect(list.mock.lastCall?.[0]?.from).toBe("2026-12-31T17:00:00.000Z");
+    } finally {
+      now.mockRestore();
+    }
+  });
+  it("can load the calendar when Live is offline, retry a cursor and discard a stale page after switching filters", async () => {
+    let complete!: (page: FootballFixturePage) => void;
+    const pending = new Promise<FootballFixturePage>((resolve) => {
+      complete = resolve;
+    });
+    list
+      .mockRejectedValueOnce(new Error("live unavailable"))
+      .mockResolvedValueOnce({ ...history, nextCursor: "more" })
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockReturnValueOnce(pending)
+      .mockResolvedValueOnce({ data: [], nextCursor: null });
+    const screen = await renderRouter(routes);
+    expect(screen.getByText("Historical League")).toBeTruthy();
+    await fireEvent.press(screen.getByText("โหลดเพิ่ม"));
+    expect(screen.getByText("Historical League")).toBeTruthy();
+    await fireEvent.press(screen.getByText("ลองโหลดเพิ่มอีกครั้ง"));
+    expect(list.mock.lastCall?.[0]?.cursor).toBe("more");
+    const signal = list.mock.lastCall?.[1]?.signal;
+    await fireEvent.press(screen.getByText("โปรแกรมถัดไป"));
+    expect(signal?.aborted).toBe(true);
+    await act(async () => {
+      complete(history);
+      await pending;
+    });
+    expect(screen.queryByText("Historical League")).toBeNull();
+    expect(screen.getByText("ยังไม่มีโปรแกรมในช่วงนี้")).toBeTruthy();
+  });
+  it("moves Home to the new Bangkok day automatically but leaves an explicitly chosen past date alone", async () => {
+    const clock = jest.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-31T16:59:55Z"));
+    try {
+      const screen = await renderRouter(routes);
+      expect(list.mock.lastCall?.[0]?.from).toBe("2026-12-30T17:00:00.000Z");
+      clock.mockReturnValue(Date.parse("2026-12-31T17:00:10Z"));
+      await act(async () => jest.advanceTimersByTimeAsync(30001));
+      expect(list.mock.lastCall?.[0]?.from).toBe("2026-12-31T17:00:00.000Z");
+      await fireEvent.press(screen.getByText("เมื่อวาน"));
+      clock.mockReturnValue(Date.parse("2027-01-01T17:00:10Z"));
+      await act(async () => jest.advanceTimersByTimeAsync(30001));
+      expect(list.mock.lastCall?.[0]?.from).toBe("2026-12-30T17:00:00.000Z");
+    } finally {
+      clock.mockRestore();
+    }
+  });
   it("expires a live calendar row and restores its live colors only after an updated response", async () => {
     const data = [{ ...match, isLive: true, state: { id: 2, code: "1H", name: "First half" } }];
     list.mockResolvedValueOnce({ ...hourly(new Date(Date.now() - 599000).toISOString()), data });
@@ -313,12 +464,16 @@ describe("Historical scores", () => {
     ["/live", 10000],
     ["/", 30000],
   ])("labels retained scores after a failed refresh on %s", async (initialUrl, interval) => {
-    list
-      .mockResolvedValueOnce({
+    let first = true;
+    list.mockImplementation(async (query) => {
+      if (!query?.liveOnly) return { data: [], nextCursor: null };
+      if (!first) throw new Error("offline");
+      first = false;
+      return {
         ...hourly(new Date().toISOString()),
         data: [{ ...match, isLive: true, state: { id: 2, code: "1H", name: "First half" } }],
-      })
-      .mockRejectedValueOnce(new Error("offline"));
+      };
+    });
     const screen = await renderRouter(routes, { initialUrl });
     expect(screen.getByText("Historical League")).toBeTruthy();
     await act(async () => {

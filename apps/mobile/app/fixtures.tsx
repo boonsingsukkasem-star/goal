@@ -16,6 +16,7 @@ import { ScoreShell } from "@/components/score-shell";
 import { LatestResultsButton } from "@/components/latest-results-button";
 import { goalApi } from "@/lib/api";
 import { feedWarning } from "@/lib/fixture-status";
+import { useBangkokDay } from "@/lib/use-bangkok-day";
 
 type RangeMode = "results" | "today" | "upcoming" | "history";
 
@@ -42,7 +43,9 @@ export default function FixturesScreen() {
 function Calendar({ historyDate, en }: { historyDate?: string; en: boolean }) {
   const locale = en ? "en-GB" : "th-TH";
   const [mode, setMode] = useState<RangeMode>(historyDate ? "history" : "today");
-  const [dateKey, setDateKey] = useState(() => historyDate ?? getDateKey());
+  const today = useBangkokDay();
+  const [chosenDay, setChosenDay] = useState(historyDate);
+  const dateKey = chosenDay ?? today;
   const [calendarWarning, setWarning] = useState<string | null>(null);
   const [liveUntil, setLiveUntil] = useState<number | null>(null);
   const expired = liveUntil === 0;
@@ -65,9 +68,10 @@ function Calendar({ historyDate, en }: { historyDate?: string; en: boolean }) {
   const upcomingFrom = useRef("");
   const activeTab = mode === "history" ? "results" : mode;
   function shiftDay(offset: number) {
-    setDateKey((key) =>
-      getDateKey(new Date(Date.parse(getBangkokDayWindow(key).from) + offset * 86400000)),
+    const day = getDateKey(
+      new Date(Date.parse(getBangkokDayWindow(dateKey).from) + offset * 86400000),
     );
+    setChosenDay(mode === "today" && day === today ? undefined : day);
   }
   const load = async (selectedMode: RangeMode, day: string, nextCursor?: string) => {
     currentRequest.current?.abort();
@@ -152,12 +156,11 @@ function Calendar({ historyDate, en }: { historyDate?: string; en: boolean }) {
               accessibilityState={{ selected: activeTab === value }}
               key={value}
               onPress={() => {
-                const today = getDateKey(new Date(Date.now()));
+                setChosenDay(undefined);
                 if (mode === value && dateKey === today) {
                   void load(mode, today);
                 } else {
                   setMode(value);
-                  setDateKey(today);
                 }
               }}
             >
@@ -187,7 +190,7 @@ function Calendar({ historyDate, en }: { historyDate?: string; en: boolean }) {
             </Text>
             <Pressable
               accessibilityLabel={en ? "Next day" : "วันถัดไป"}
-              disabled={mode === "history" && dateKey >= getDateKey()}
+              disabled={mode === "history" && dateKey >= today}
               className="p-3"
               onPress={() => shiftDay(1)}
             >
@@ -241,7 +244,7 @@ function Calendar({ historyDate, en }: { historyDate?: string; en: boolean }) {
               if (mode === "history" && dateKey === date) void load(mode, date);
               else {
                 setMode("history");
-                setDateKey(date);
+                setChosenDay(date);
               }
             }}
           />

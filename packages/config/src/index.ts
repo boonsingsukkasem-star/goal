@@ -1,3 +1,11 @@
+import {
+  defaultTimeZone,
+  getBangkokDayWindow,
+  getDateKey,
+  type FixtureRangeMode,
+} from "./home-fixtures";
+export * from "./home-fixtures";
+
 export const appConfig = {
   bundleIdentifier: "th.co.goal.app",
   codename: "Goal",
@@ -6,8 +14,6 @@ export const appConfig = {
   environments: ["nonprod", "prod"],
   navigation: ["home", "live", "match", "ai-analysis", "news", "explore"],
 } as const;
-
-export const defaultTimeZone = "Asia/Bangkok";
 
 // A page of fixtures can stay on screen much longer than the API live window.
 // Loading another page must not extend the first page's freshness.
@@ -224,27 +230,6 @@ export function canCheer(startsAt: string, now: number) {
 export function nextCheerBoundary(startsAt: string, now: number) {
   const { start, end } = cheerWindow(startsAt);
   return now < start ? start : now <= end ? end + 1 : null;
-}
-
-export type FixtureRangeMode = "results" | "today" | "upcoming";
-
-export function getDateKey(date = new Date(), timeZone = defaultTimeZone): string {
-  const parts = new Intl.DateTimeFormat("en", {
-    day: "2-digit",
-    month: "2-digit",
-    timeZone,
-    year: "numeric",
-  }).formatToParts(date);
-  const value = Object.fromEntries(parts.map((part) => [part.type, part.value]));
-  return `${value.year}-${value.month}-${value.day}`;
-}
-
-export function getBangkokDayWindow(dateKey = getDateKey()): { from: string; to: string } {
-  const from = new Date(`${dateKey}T00:00:00+07:00`);
-  const to = new Date(from);
-  to.setUTCDate(to.getUTCDate() + 1);
-  to.setUTCMilliseconds(to.getUTCMilliseconds() - 1);
-  return { from: from.toISOString(), to: to.toISOString() };
 }
 
 export function getFixtureRange(mode: FixtureRangeMode, date = new Date()) {
