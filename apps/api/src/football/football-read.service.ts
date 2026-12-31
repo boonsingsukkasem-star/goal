@@ -258,22 +258,12 @@ export class FootballReadService {
     const rows = (data ?? []) as unknown as DataRow[];
     const hasMore = rows.length > parsed.data.limit;
     const pageRows = rows.slice(0, parsed.data.limit);
-    const [fixturesPage, feed] = await Promise.all([
+    const [summaries, feed] = await Promise.all([
       this.summariesFor(pageRows, now),
       this.feedStatus(
         parsed.data.liveOnly || parsed.data.status === "played" ? undefined : { from, to },
       ),
     ]);
-    const summaries = fixturesPage.map((summary, index) => ({
-      ...summary,
-      ...(saved
-        ? {
-            scoreObservedAt: new Date(
-              String(pageRows[index]!.provider_last_processed_at),
-            ).toISOString(),
-          }
-        : {}),
-    }));
     const last = summaries.at(-1);
     return footballFixturePageSchema.parse({
       feed,
@@ -493,9 +483,7 @@ export class FootballReadService {
     });
   }
 
-  async getFixtureSummariesByIds(
-    fixtureIds: number[],
-  ): Promise<(FootballFixtureSummary & { scoreObservedAt?: string })[]> {
+  async getFixtureSummariesByIds(fixtureIds: number[]): Promise<FootballFixtureSummary[]> {
     const uniqueIds = [...new Set(fixtureIds)].filter((id) => Number.isInteger(id) && id > 0);
     if (uniqueIds.length === 0) return [];
     const { data, error } = await this.supabase
@@ -506,24 +494,7 @@ export class FootballReadService {
     if (error) this.unavailable(error);
     const rows = (data ?? []) as unknown as DataRow[];
     const summaries = await this.summariesFor(rows);
-    const byId = new Map(
-      rows.map((row, index) => {
-        const summary = summaries[index]!;
-        const observed = Date.parse(String(row.provider_last_processed_at));
-        const saved =
-          !summary.isLive &&
-          !summary.state.code &&
-          row.is_live &&
-          liveStatusCodes.has(String(row.state_code)) &&
-          summary.homeScore != null &&
-          summary.awayScore != null &&
-          Number.isFinite(observed);
-        return [
-          summary.id,
-          saved ? { ...summary, scoreObservedAt: new Date(observed).toISOString() } : summary,
-        ] as const;
-      }),
-    );
+    const byId = new Map(summaries.map((summary) => [summary.id, summary]));
     return uniqueIds.flatMap((id) => {
       const fixture = byId.get(id);
       return fixture ? [fixture] : [];
@@ -863,11 +834,13 @@ export class FootballReadService {
   ): FootballFixtureSummary {
     const id = Number(row.id);
     const league = row.league as DataRow;
+    const observed = Date.parse(String(row.provider_last_processed_at));
+    const kickoff = Date.parse(String(row.starts_at));
     const live =
       Boolean(row.is_live) &&
-      Date.parse(String(row.provider_last_processed_at)) >= now - liveObservationTtlMs &&
-      Date.parse(String(row.starts_at)) <= now &&
-      Date.parse(String(row.starts_at)) >= now - liveKickoffTtlMs;
+      observed >= now - liveObservationTtlMs &&
+      kickoff <= now &&
+      kickoff >= now - liveKickoffTtlMs;
     // The provider cutover reset is_live, but legacy in-play status codes survive.
     const code = String(row.state_code ?? "");
     const inProgress =
@@ -876,8 +849,18 @@ export class FootballReadService {
       code.startsWith("INPLAY") ||
       code === "BREAK";
     const scheduled = code === "NS" || code === "TBD";
-    const missedKickoff = scheduled && Date.parse(String(row.starts_at)) < now - kickoffGraceMs;
+    const missedKickoff = scheduled && kickoff < now - kickoffGraceMs;
     const unknownResult = (inProgress && !live) || missedKickoff;
+    // Use the same evidence on every route. A missed kickoff or an old
+    // provider status by itself is not an observation of the score.
+    const saved =
+      !live &&
+      row.is_live === true &&
+      liveStatusCodes.has(code) &&
+      row.home_score != null &&
+      row.away_score != null &&
+      observed >= kickoff &&
+      observed <= now;
     const shootout =
       !unknownResult && code === "PEN"
         ? this.confirmedShootout(scores, participants.get(id) ?? [])
@@ -886,6 +869,7 @@ export class FootballReadService {
     const hideScore =
       row.api_football_id != null && (scheduled || code === "PST" || code === "CANC");
     return {
+      ...(saved && { scoreObservedAt: new Date(observed).toISOString() }),
       ...(shootout && { shootout }),
       awayScore: hideScore ? null : (row.away_score as number | null),
       homeScore: hideScore ? null : (row.home_score as number | null),

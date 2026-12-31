@@ -157,6 +157,36 @@ describe("AI match companion", () => {
       if (language === "en") expect(screen.queryByText("รออัปเดตผล")).toBeNull();
     },
   );
+  it.each([
+    ["th", "สกอร์ที่บันทึกไว้", "รออัปเดตผล"],
+    ["en", "Saved score", "Awaiting result"],
+  ])(
+    "keeps the dated observation until the final score is confirmed in %s",
+    async (language, label, waiting) => {
+      const snapshot = {
+        ...match(42),
+        homeScore: 0,
+        awayScore: 0,
+        state: { id: 3, code: null, name: "รออัปเดตผล" },
+        startsAt: "2026-12-31T14:30:00Z",
+        sourceUpdatedAt: "2026-12-31T15:56:45Z",
+        scoreObservedAt: "2026-12-31T15:56:45Z",
+      };
+      fixture
+        .mockResolvedValueOnce(snapshot)
+        .mockResolvedValueOnce({ ...match(42), homeScore: 1, awayScore: 0 });
+      const screen = await renderRouter(matchRoutes, {
+        initialUrl: "/match/42?language=" + language,
+      });
+      expect(screen.getByText(waiting)).toBeTruthy();
+      expect(screen.getByText(new RegExp(label + ".*22:56"))).toBeTruthy();
+      expect(screen.getAllByText(/22:56/)).toHaveLength(1);
+      expect(screen.getByText(/21:30/)).toBeTruthy();
+      await act(async () => jest.advanceTimersByTimeAsync(60_000));
+      expect(screen.getByText("1 : 0")).toBeTruthy();
+      expect(screen.queryByText(/22:56/)).toBeNull();
+    },
+  );
   it("keeps a stale score without a live badge after a failed refresh and restores the current clock on retry", async () => {
     const current = {
       ...match(42),

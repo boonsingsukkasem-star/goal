@@ -13,6 +13,9 @@ import {
   hasConfirmedKickoff,
   matchEventText,
   matchMinute,
+  matchStateName,
+  matchTime,
+  savedScoreLabel,
   shootoutLabel,
   leagueLabel,
 } from "@goal-app/config";
@@ -84,7 +87,8 @@ function findExpectedGoals(fixture: FootballFixtureDetail, teamId?: number) {
   return statistic?.value ?? null;
 }
 
-function formatStatus(fixture: FootballFixtureDetail) {
+function formatStatus(fixture: FootballFixtureDetail, en: boolean) {
+  if (fixture.scoreObservedAt) return matchStateName(null, en);
   if (
     fixture.isLive &&
     !["HT", "BT", "P", "INT", "SUSP"].includes(fixture.state.code ?? "") &&
@@ -92,6 +96,7 @@ function formatStatus(fixture: FootballFixtureDetail) {
   ) {
     return `${fixture.elapsed}' LIVE`;
   }
+  if (en) return matchStateName(fixture.state.code, true);
   return fixture.state.code === "NS" ? "ยังไม่เริ่มแข่งขัน" : fixtureStatus(fixture, false);
 }
 
@@ -127,7 +132,7 @@ export function MatchHero({
         {fixture.isLive ? (
           <span className="goal-live-pulse size-2 rounded-full bg-primary" />
         ) : null}
-        {formatStatus(fixture)}
+        {formatStatus(fixture, en)}
       </div>
       <CardContent className="relative grid min-h-64 grid-cols-[1fr_auto_1fr] items-center gap-3 px-3 pb-6 pt-14 text-center sm:gap-8 sm:px-8">
         <TeamIdentity
@@ -144,13 +149,27 @@ export function MatchHero({
           </div>
           {hasConfirmedKickoff(fixture.state.code) && (
             <p className="mt-3 text-xs text-muted-foreground">
-              {formatKickoff(fixture.startsAt)} · เวลาไทย
+              {en
+                ? "Kickoff · " + matchTime(fixture.startsAt, true) + " (Bangkok)"
+                : "เวลาแข่งขัน · " + formatKickoff(fixture.startsAt) + " · เวลาไทย"}
             </p>
           )}
-          {fixture.sourceUpdatedAt && (
+          {fixture.scoreObservedAt && (
+            <p className="mt-2 text-xs text-muted-foreground">
+              {savedScoreLabel(fixture.scoreObservedAt, en)}
+            </p>
+          )}
+          {fixture.sourceUpdatedAt && fixture.sourceUpdatedAt !== fixture.scoreObservedAt && (
             <p className="mt-2 text-[0.65rem] text-muted-foreground">
-              {fixture.source === "archived" ? "ข้อมูลเก็บจากผู้ให้บริการเดิม" : "API-Football"} ·
-              ข้อมูลล่าสุด {formatKickoff(fixture.sourceUpdatedAt)}
+              {fixture.source === "archived"
+                ? en
+                  ? "Archived"
+                  : "ข้อมูลเก็บจากผู้ให้บริการเดิม"
+                : "API-Football"}{" "}
+              ·{" "}
+              {en
+                ? "Last updated " + matchTime(fixture.sourceUpdatedAt, true) + " (Bangkok)"
+                : "ข้อมูลล่าสุด " + formatKickoff(fixture.sourceUpdatedAt)}
             </p>
           )}
           {Object.values(fixture.dataStatus ?? {}).some((section) => section.state === "error") && (

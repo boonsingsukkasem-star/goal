@@ -207,6 +207,27 @@ describe("profile navigation", () => {
     await fireEvent.press(screen.getByText("Home"));
     expect(screen.getByText("Match 101 EN")).toBeTruthy();
   });
+  it.each(["team", "league"])(
+    "links the saved score and its observation time on the %s screen to the right match",
+    async (kind) => {
+      const snapshot = {
+        ...teamProfile().fixtures[0]!,
+        state: { code: null, name: "รออัปเดตผล", id: 3 },
+        scoreObservedAt: "2026-01-01T11:39:00Z",
+        isLive: false,
+      };
+      if (kind === "team") team.mockResolvedValueOnce({ ...teamProfile(), fixtures: [snapshot] });
+      else league.mockResolvedValueOnce({ ...seasonProfile(0), fixtures: [snapshot] });
+      const screen = await renderRouter(seasonRoutes, {
+        initialUrl: kind === "team" ? "/team/19?language=en" : "/league/39?language=en",
+      });
+      expect(screen.getByText(/Awaiting result/)).toBeTruthy();
+      expect(screen.getByText(/Saved score.*18:39/)).toBeTruthy();
+      expect(screen.queryByText("Recent form")).toBeNull();
+      await fireEvent.press(screen.getByText(/Saved score.*18:39/));
+      expect(screen.getByText("Match 401 EN")).toBeTruthy();
+    },
+  );
   it("omits the placeholder score and time of a cancelled league match", async () => {
     const profile = seasonProfile(0);
     league.mockResolvedValueOnce({

@@ -365,6 +365,14 @@ export function hasConfirmedKickoff(code: string | null) {
   return code !== "TBD" && code !== "PST" && code !== "CANC";
 }
 
+export function savedScoreLabel(observedAt: string, en: boolean) {
+  return (
+    (en ? "Saved score · " : "สกอร์ที่บันทึกไว้ · ") +
+    matchTime(observedAt, en) +
+    (en ? " (Bangkok)" : " น. (เวลาไทย)")
+  );
+}
+
 export function canShowMatchScore(code: string | null) {
   return code !== "NS" && hasConfirmedKickoff(code);
 }

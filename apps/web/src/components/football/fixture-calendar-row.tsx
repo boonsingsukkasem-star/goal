@@ -49,7 +49,7 @@ export function FixtureCalendarRow({
         ) : (
           <time
             className="font-label text-xs font-bold text-foreground [overflow-wrap:anywhere]"
-            dateTime={fixture.startsAt}
+            dateTime={fixture.scoreObservedAt ?? fixture.startsAt}
           >
             {status}
           </time>

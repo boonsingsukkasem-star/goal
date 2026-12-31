@@ -189,6 +189,24 @@ describe("match calendar interactions", () => {
     );
     check();
   });
+  it("keeps the observation timestamp on a saved calendar score, including the machine-readable time", async () => {
+    const snapshot = {
+      ...live,
+      isLive: false,
+      scoreObservedAt: "2026-12-31T16:24:00Z",
+      state: { id: 3, name: "รออัปเดตผล", code: null },
+    };
+    await render(
+      <FixturesBrowser
+        initial={{ data: [snapshot], nextCursor: null }}
+        initialError={false}
+        initialRange={getFixtureRange("today")}
+      />,
+    );
+    const time = document.querySelector('a[href="/match/42"] time');
+    expect(time?.textContent).toMatch(/บันทึก.*23:24/);
+    expect(time?.getAttribute("datetime")).toBe(snapshot.scoreObservedAt);
+  });
   it("shows each recorded Bangkok time without claiming a live or final result, then replaces snapshots on refresh", async () => {
     vi.setSystemTime(new Date("2026-12-31T16:45:00Z"));
     const snapshot = {

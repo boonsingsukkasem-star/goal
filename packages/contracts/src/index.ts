@@ -171,6 +171,10 @@ export const footballFixtureParticipantSchema = z.object({
 });
 
 export const footballFixtureSummarySchema = z.object({
+  scoreObservedAt: z.iso
+    .datetime()
+    .optional()
+    .describe("Time of a saved in-play score shown while fresh live data is unavailable."),
   shootout: z
     .object({ home: z.number().int().nonnegative(), away: z.number().int().nonnegative() })
     .optional()
@@ -301,15 +305,9 @@ export const footballFixtureDetailSchema = footballFixtureSummarySchema.extend({
     .default([]),
 });
 
-const observedFixtureSchema = footballFixtureSummarySchema.extend({
-  scoreObservedAt: z.iso
-    .datetime()
-    .optional()
-    .describe("Time of a saved in-play score shown while fresh live data is unavailable."),
-});
 export const footballFixturePageSchema = z.object({
   feed: footballFeedStatusSchema.nullable().optional(),
-  data: z.array(observedFixtureSchema),
+  data: z.array(footballFixtureSummarySchema),
   nextCursor: z.string().nullable(),
 });
 
@@ -585,7 +583,7 @@ export const matchFollowSchema = z.object({
   updatedAt: z.iso.datetime(),
 });
 export const matchFollowListItemSchema = matchFollowSchema.extend({
-  fixture: observedFixtureSchema,
+  fixture: footballFixtureSummarySchema,
 });
 export const matchFollowsResponseSchema = z.object({
   data: z.array(matchFollowListItemSchema),
@@ -604,7 +602,7 @@ export const personalizedFeedReasonSchema = z.enum([
 ]);
 export const personalizedFixtureSchema = z.object({
   favoritePlayerIds: z.array(z.number().int().positive()).optional(),
-  fixture: observedFixtureSchema,
+  fixture: footballFixtureSummarySchema,
   reasons: z.array(personalizedFeedReasonSchema).min(1),
 });
 export const personalizedFeedResponseSchema = z.object({

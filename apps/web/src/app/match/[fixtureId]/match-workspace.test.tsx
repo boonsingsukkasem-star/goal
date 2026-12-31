@@ -39,6 +39,30 @@ function renderMatch(value: FootballFixtureDetail) {
 }
 
 describe("match presentation", () => {
+  it.each([
+    ["th", "สกอร์ที่บันทึกไว้", "รออัปเดตผล"],
+    ["en", "Saved score", "Awaiting result"],
+  ])("labels the observed score separately from kickoff in %s", (language, saved, waiting) => {
+    const snapshot = {
+      ...fixture,
+      homeScore: 0,
+      awayScore: 0,
+      source: "api-football" as const,
+      state: { id: 3, code: null, name: "รออัปเดตผล" },
+      startsAt: "2026-12-31T14:30:00Z",
+      scoreObservedAt: "2026-12-31T15:56:45Z",
+      sourceUpdatedAt: "2026-12-31T15:56:45Z",
+    };
+    const html = renderToStaticMarkup(
+      createElement(MatchHero, { fixture: snapshot, en: language === "en" }),
+    );
+    expect(html).toContain("0 - 0");
+    expect(html).toContain(waiting);
+    expect(html).toContain("21:30");
+    expect(html).toMatch(new RegExp(saved + ".*22:56"));
+    expect(html.match(/22:56/g)).toHaveLength(1);
+    expect(html).not.toContain("LIVE");
+  });
   it("links both teams in home/away order only when distinct and preserves language", () => {
     const team = { id: 19, name: "United", imageUrl: null, shortCode: null, founded: null };
     const home = { location: "home" as const, team, winner: null };

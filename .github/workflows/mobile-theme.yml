@@ -10,6 +10,7 @@ on:
       - "packages/design-tokens/**"
       - "packages/config/**"
       - "packages/contracts/**"
+      - "packages/api-client/**"
       - "apps/web/package.json"
       - "apps/web/vitest.config.*"
       - "scripts/check-theme.mjs"
@@ -40,5 +41,5 @@ jobs:
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - run: pnpm test:theme
       - run: pnpm test:mobile-native
-      - run: pnpm --filter @goal-app/config --filter @goal-app/contracts --filter @goal-app/design-tokens build
+      - run: pnpm --filter @goal-app/config --filter @goal-app/api-client... --filter @goal-app/design-tokens build
       - run: pnpm test:theme:fixtures

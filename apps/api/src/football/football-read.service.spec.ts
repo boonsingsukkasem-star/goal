@@ -37,6 +37,56 @@ function service(
 }
 
 describe("FootballReadService", () => {
+  it("keeps the same dated, unconfirmed score on the calendar, match and community", async () => {
+    const now = Date.now();
+    const observed = new Date(now - 35 * 60_000).toISOString();
+    const row = {
+      id: 7,
+      api_football_id: 107,
+      season_id: 9,
+      league: { id: 8, name: "League", image_url: null },
+      name: "Home vs Away",
+      home_score: 0,
+      away_score: 0,
+      starts_at: new Date(now - 90 * 60_000).toISOString(),
+      provider_last_processed_at: observed,
+      is_live: true,
+      state_id: 3,
+      state_code: "HT",
+      state_name: "Half Time",
+      length_minutes: null,
+      result_info: null,
+      elapsed: 45,
+    };
+    const from = vi.fn((table: string) => {
+      if (table !== "football_fixtures") return queryResult([]);
+      const query = queryResult([row]);
+      query.maybeSingle.mockResolvedValue({ data: row, error: null });
+      return query;
+    });
+    const reader = service({ from } as never);
+    const expected = {
+      scoreObservedAt: observed,
+      isLive: false,
+      state: { code: null },
+      homeScore: 0,
+      awayScore: 0,
+    };
+    expect((await reader.listFixtures({})).data[0]).toMatchObject(expected);
+    expect(await reader.getFixture(7)).toMatchObject({ ...expected, elapsed: null });
+    expect((await reader.getFixtureSummariesByIds([7]))[0]).toMatchObject(expected);
+    row.provider_last_processed_at = new Date(Date.parse(row.starts_at) - 60_000).toISOString();
+    expect(await reader.getFixture(7)).not.toHaveProperty("scoreObservedAt");
+    Object.assign(row, {
+      state_code: "FT",
+      is_live: false,
+      home_score: 1,
+      provider_last_processed_at: observed,
+    });
+    expect(await reader.getFixture(7)).not.toHaveProperty("scoreObservedAt");
+    Object.assign(row, { state_code: "NS", is_live: false });
+    expect(await reader.getFixture(7)).not.toHaveProperty("scoreObservedAt");
+  });
   describe("shootout summaries", () => {
     const fixture = {
       id: 7,

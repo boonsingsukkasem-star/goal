@@ -2,6 +2,7 @@ import { semanticColors } from "@goal-app/design-tokens";
 import {
   canShowMatchScore,
   hasConfirmedKickoff,
+  savedScoreLabel,
   shootoutLabel,
   leagueLabel,
 } from "@goal-app/config";
@@ -213,7 +214,12 @@ function MatchDetail({
                   {en ? "(Bangkok)" : "น. (เวลาไทย)"}
                 </Text>
               )}
-              {fixture.sourceUpdatedAt && (
+              {fixture.scoreObservedAt && (
+                <Text className="mt-1 text-center font-body-thai text-xs text-muted">
+                  {savedScoreLabel(fixture.scoreObservedAt, en)}
+                </Text>
+              )}
+              {fixture.sourceUpdatedAt && fixture.sourceUpdatedAt !== fixture.scoreObservedAt && (
                 <Text className="mt-1 text-center font-body-thai text-xs text-muted">
                   {en ? "Last updated" : "ข้อมูลล่าสุด"} · {matchTime(fixture.sourceUpdatedAt, en)}{" "}
                   {en ? "(Bangkok)" : "น. (เวลาไทย)"}

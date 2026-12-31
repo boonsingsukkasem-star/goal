@@ -4,6 +4,7 @@ import {
   defaultTimeZone,
   hasConfirmedKickoff,
   leagueLabel,
+  savedScoreLabel,
   shootoutLabel,
 } from "@goal-app/config";
 import { Link } from "expo-router";
@@ -60,6 +61,11 @@ export function FootballFixtureList({
                     .filter(Boolean)
                     .join(" · ")}
                 </Text>
+                {fixture.scoreObservedAt && (
+                  <Text className="mt-1 font-body-thai text-xs text-muted">
+                    {savedScoreLabel(fixture.scoreObservedAt, en)}
+                  </Text>
+                )}
                 <View className="mt-2 flex-row items-center justify-between gap-3">
                   <Text className="flex-1 font-body-thai text-foreground">
                     {home?.name ?? "Home"} — {away?.name ?? "Away"}

@@ -80,7 +80,8 @@ function FixtureRow({
     minute: "2-digit",
   });
   const status = fixture.scoreObservedAt
-    ? new Date(fixture.scoreObservedAt).toLocaleString(locale, {
+    ? (en ? "Saved " : "บันทึก ") +
+      new Date(fixture.scoreObservedAt).toLocaleString(locale, {
         timeZone: defaultTimeZone,
         day: "numeric",
         month: "short",
@@ -118,7 +119,7 @@ function FixtureRow({
         <Pressable className="border-x border-b border-border bg-surface active:bg-surface-elevated">
           <View className="flex-row items-center gap-3 px-3 py-3">
             <View className="w-16 items-center gap-1">
-              {calendar && !fixture.isLive && (
+              {calendar && !fixture.isLive && !fixture.scoreObservedAt && (
                 <Text className="text-center font-label text-[11px] text-muted">
                   {date.toLocaleDateString(locale, {
                     day: "numeric",
@@ -142,9 +143,13 @@ function FixtureRow({
               >
                 {status ?? time}
               </Text>
-              {calendar && !fixture.isLive && status && hasConfirmedKickoff(fixture.state.code) && (
-                <Text className="font-label text-[11px] text-muted">{time}</Text>
-              )}
+              {calendar &&
+                !fixture.isLive &&
+                !fixture.scoreObservedAt &&
+                status &&
+                hasConfirmedKickoff(fixture.state.code) && (
+                  <Text className="font-label text-[11px] text-muted">{time}</Text>
+                )}
             </View>
             <View className="flex-1 gap-1 border-l border-border pl-3">
               {(["home", "away"] as const).map((side) => {
