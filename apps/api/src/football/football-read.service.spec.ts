@@ -504,6 +504,42 @@ describe("FootballReadService", () => {
     expect(fixtureQuery.gte).toHaveBeenCalledWith("provider_last_processed_at", expect.any(String));
   });
 
+  it("timestamps settled-out live observations in follows and the personalized feed only when both goals are known", async () => {
+    const now = Date.now();
+    const row = {
+      id: 1,
+      league: { id: 8, name: "League", image_url: null },
+      name: "Home vs Away",
+      home_score: 0,
+      away_score: 0,
+      is_live: true,
+      season_id: 2026,
+      starts_at: new Date(now - 90 * 60_000).toISOString(),
+      provider_last_processed_at: new Date(now - 30 * 60_000).toISOString(),
+      state_id: 3,
+      state_code: "HT",
+      state_name: "Half Time",
+    };
+    const fixtures = [
+      row,
+      { ...row, id: 2, away_score: null },
+      { ...row, id: 3, is_live: false, state_code: "FT" },
+      { ...row, id: 4, provider_last_processed_at: new Date(now).toISOString() },
+    ];
+    const from = vi.fn((table: string) =>
+      queryResult(table === "football_fixtures" ? fixtures : []),
+    );
+    const results = await service({
+      from,
+    } as unknown as Partial<SupabaseClient>).getFixtureSummariesByIds([1, 2, 3, 4]);
+    expect(results[0]).toMatchObject({
+      isLive: false,
+      state: { code: null },
+      scoreObservedAt: row.provider_last_processed_at,
+    });
+    for (const result of results.slice(1)) expect(result).not.toHaveProperty("scoreObservedAt");
+  });
+
   it("does not claim that a stale half-time score is still live or invent a final score", async () => {
     const fixture = {
       id: 1,

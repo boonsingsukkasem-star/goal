@@ -10,6 +10,7 @@ import {
   type UpdateProfileDto,
   listMyFavorites,
   listMyMatchFollows,
+  watchVisibleData,
   preferenceChanges,
   removeMyFavorite,
   unfollowMatch,
@@ -218,6 +219,7 @@ export function AccountDashboard({
   const [searching, setSearching] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [scoreFailed, setScoreFailed] = useState(false);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [draft, setDraft] = useState<UpdateNotificationPreferencesDto>({});
   const preferences = { ...savedPreferences, ...draft };
@@ -289,7 +291,10 @@ export function AccountDashboard({
         ]);
         if (signal.aborted) return;
         if (favoriteResult.status === "fulfilled") setFavorites(favoriteResult.value.data);
-        if (followResult.status === "fulfilled") setFollows(followResult.value.data);
+        if (followResult.status === "fulfilled") {
+          setFollows(followResult.value.data);
+          setScoreFailed(false);
+        }
         if (preferenceResult.status === "fulfilled") {
           // Retrying a different section must preserve unsaved edits.
           setDraft((edits) => preferenceChanges(preferenceResult.value, edits));
@@ -309,6 +314,32 @@ export function AccountDashboard({
     void loadPrivateData();
     return () => controller.abort();
   }, [attempt, accountRequest]);
+
+  const hasFollows = follows.length > 0;
+  useEffect(() => {
+    if (sessionChanged || loading || busyKey || !hasFollows) return;
+    const visible = () => document.visibilityState !== "hidden";
+    const scores = watchVisibleData(
+      visible(),
+      async (signal) => {
+        const options = await accountRequest();
+        signal.throwIfAborted();
+        return listMyMatchFollows({ ...options, signal });
+      },
+      (page) => {
+        setFollows(page.data);
+        setScoreFailed(false);
+      },
+      () => setScoreFailed(true),
+      60_000,
+    );
+    const change = () => scores.setActive(visible());
+    document.addEventListener("visibilitychange", change);
+    return () => {
+      document.removeEventListener("visibilitychange", change);
+      scores.stop();
+    };
+  }, [sessionChanged, loading, busyKey, hasFollows, accountRequest]);
 
   useEffect(() => {
     const normalized = query.trim();
@@ -866,6 +897,11 @@ export function AccountDashboard({
               </Button>
             </CardHeader>
             <CardContent className="space-y-2">
+              {scoreFailed && hasFollows && (
+                <p className="text-sm text-muted-foreground" role="status">
+                  อัปเดตสกอร์ไม่ได้ กำลังแสดงข้อมูลที่บันทึกไว้และจะลองใหม่อัตโนมัติ
+                </p>
+              )}
               {!loading && !failed.follows && follows.length === 0 ? (
                 <p className="text-sm text-muted-foreground">ยังไม่มีแมตช์ที่ติดตาม</p>
               ) : (
@@ -883,6 +919,7 @@ export function AccountDashboard({
                         Unfollow
                       </Button>
                     }
+                    offline={scoreFailed || failed.follows}
                     fixture={follow.fixture}
                     key={follow.fixtureId}
                   />

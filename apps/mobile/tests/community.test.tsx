@@ -262,6 +262,31 @@ describe("CommunityScreen", () => {
     await act(async () => finish({ data: [{ ...follow, fixture }] }));
     expect(screen.getByLabelText("แจ้งเตือนแมตช์ 23").props.value).toBe(false);
   });
+  it("shows the match result in follows and distinguishes a saved score from a final in the feed", async () => {
+    follows.mockResolvedValueOnce({ data: [{ ...follow, fixture }] });
+    feed.mockResolvedValueOnce({
+      data: [
+        {
+          fixture: {
+            ...fixture,
+            id: 24,
+            homeScore: 0,
+            awayScore: 0,
+            state: { ...fixture.state, code: null },
+            scoreObservedAt: "2026-12-31T17:39:00Z",
+          },
+          reasons: ["favorite_team"],
+        },
+      ],
+      generatedAt: stamp,
+    });
+    const screen = await renderRouter(routes, { initialUrl: "/?language=en" });
+    expect(await screen.findByText(/Full-time.*1 Jan 2027.*00:00/)).toBeTruthy();
+    expect(screen.getByText(/Saved score.*00:39/)).toBeTruthy();
+    expect(screen.getByText("0 : 0")).toBeTruthy();
+    expect(screen.queryByText(/LIVE ·/)).toBeNull();
+  });
+
   it("keeps English controls, delivery status and lineup destination in the inbox", async () => {
     mockStatus = "delivery-unavailable";
     feed.mockResolvedValueOnce({
@@ -318,6 +343,38 @@ describe("CommunityScreen", () => {
     );
     await fireEvent.press(await screen.findByText("Team A"));
     expect(screen.getByText("19/en")).toBeTruthy();
+  });
+  it("refreshes visible feed scores after a push without reloading the preference form", async () => {
+    jest
+      .mocked(goalApi.listMyNotifications)
+      .mockResolvedValueOnce({ data: [], nextCursor: null })
+      .mockResolvedValueOnce({ data: [historyItem], nextCursor: null });
+    const live = {
+      ...fixture,
+      isLive: true,
+      state: { ...fixture.state, code: "2H" },
+      awayScore: 0,
+    };
+    feed
+      .mockResolvedValueOnce({
+        data: [{ fixture: live, reasons: ["favorite_team"] }],
+        generatedAt: stamp,
+      })
+      .mockResolvedValueOnce({
+        data: [{ fixture, reasons: ["favorite_team"] }],
+        generatedAt: stamp,
+      });
+    const screen = await renderRouter(routes, { initialUrl: "/?language=en" });
+    expect(screen.getByText(/LIVE · Second half/)).toBeTruthy();
+    const initial = read.mock.calls.length;
+    await act(async () => {
+      mockReceive?.();
+    });
+    expect(screen.getByText(/Full-time/)).toBeTruthy();
+    expect(screen.getByText(historyItem.title)).toBeTruthy();
+    expect(screen.getByText("0 : 1")).toBeTruthy();
+    expect(read).toHaveBeenCalledTimes(initial);
+    await screen.unmount();
   });
   it("updates the visible inbox on a push without reloading preferences", async () => {
     const list = jest.mocked(goalApi.listMyNotifications);

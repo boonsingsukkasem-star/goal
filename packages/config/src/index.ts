@@ -115,6 +115,82 @@ export function getFixtureRange(mode: FixtureRangeMode, date = new Date()) {
   return { from: from.toISOString(), to: to.toISOString() };
 }
 
+const matchStates: Record<string, [string, string]> = {
+  NS: ["ยังไม่เริ่มแข่งขัน", "Not started"],
+  TBD: ["รอยืนยันเวลา", "Time to be confirmed"],
+  "1H": ["ครึ่งแรก", "First half"],
+  "2H": ["ครึ่งหลัง", "Second half"],
+  HT: ["พักครึ่ง", "Half-time"],
+  ET: ["ต่อเวลา", "Extra time"],
+  BT: ["พักช่วงต่อเวลา", "Extra-time break"],
+  P: ["ดวลจุดโทษ", "Penalty shootout"],
+  FT: ["จบการแข่งขัน", "Full-time"],
+  AET: ["จบหลังต่อเวลา", "After extra time"],
+  PEN: ["จบหลังดวลจุดโทษ", "After penalties"],
+  PST: ["เลื่อนแข่ง", "Postponed"],
+  SUSP: ["พักการแข่งขัน", "Suspended"],
+  INT: ["หยุดชั่วคราว", "Interrupted"],
+  CANC: ["ยกเลิก", "Cancelled"],
+  WO: ["ชนะบาย", "Walkover"],
+  ABD: ["ยุติการแข่งขัน", "Abandoned"],
+  AWD: ["ตัดสินผล", "Awarded"],
+};
+export function matchStateName(code: string | null, en: boolean) {
+  if (!code) return en ? "Awaiting result" : "รออัปเดตผล";
+  return matchStates[code]?.[en ? 1 : 0] ?? code;
+}
+
+export function matchTime(value: string, en: boolean) {
+  return new Date(value).toLocaleString(en ? "en-GB" : "th-TH", {
+    timeZone: defaultTimeZone,
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  });
+}
+
+export function communityMatchInfo(
+  fixture: {
+    state: { code: string | null };
+    startsAt: string;
+    isLive: boolean;
+    homeScore: number | null;
+    awayScore: number | null;
+    scoreObservedAt?: string;
+  },
+  en = false,
+  offline = false,
+) {
+  const code = fixture.state?.code ?? null;
+  const saved = !fixture.isLive && !code && fixture.scoreObservedAt;
+  const label = saved
+    ? en
+      ? "Saved score"
+      : "สกอร์ที่บันทึกไว้"
+    : (fixture.isLive && code !== "LIVE" ? "LIVE · " : "") + matchStateName(code, en);
+  const showTime = saved || !["TBD", "PST", "CANC"].includes(code ?? "");
+  const time = saved || fixture.startsAt;
+  const hasScore =
+    fixture.homeScore != null &&
+    fixture.awayScore != null &&
+    !["NS", "TBD", "PST", "CANC"].includes(code ?? "");
+  if (fixture.isLive && offline)
+    return {
+      status: hasScore ? (en ? "Saved score" : "สกอร์ที่บันทึกไว้") : matchStateName(null, en),
+      score: hasScore ? fixture.homeScore + " : " + fixture.awayScore : null,
+    };
+  return {
+    status:
+      showTime && Number.isFinite(Date.parse(time))
+        ? label + " · " + matchTime(time, en) + (en ? " ICT" : " เวลาไทย")
+        : label,
+    score: hasScore ? fixture.homeScore + " : " + fixture.awayScore : null,
+  };
+}
+
 // Scores and event lists can come from different provider requests.
 // Only display a separate check time when the difference is visible in the UI.
 export function eventCheckLabel(
@@ -134,15 +210,7 @@ export function eventCheckLabel(
   const checked = Date.parse(events.checkedAt);
   const updated = Date.parse(fixture.sourceUpdatedAt);
   if (!(Math.floor(checked / 60_000) < Math.floor(updated / 60_000))) return null;
-  const time = new Intl.DateTimeFormat(en ? "en-GB" : "th-TH", {
-    timeZone: defaultTimeZone,
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }).format(checked);
+  const time = matchTime(events.checkedAt, en);
   return en ? `Events checked · ${time} ICT` : `ตรวจเหตุการณ์ล่าสุด · ${time} เวลาไทย`;
 }
 

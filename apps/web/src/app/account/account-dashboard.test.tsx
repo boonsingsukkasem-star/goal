@@ -11,6 +11,7 @@ const api = vi.hoisted(() => ({
   getProfile: vi.fn(),
   save: vi.fn(),
   favorites: vi.fn(),
+  follows: vi.fn(),
   explore: vi.fn(),
   getSession: vi.fn(),
   refresh: vi.fn(),
@@ -32,7 +33,7 @@ vi.mock("@goal-app/api-client", async (original) => ({
   ...(await original<Record<string, unknown>>()),
   listMyFavorites: api.favorites,
   exploreFootballCatalog: api.explore,
-  listMyMatchFollows: async () => ({ data: [] }),
+  listMyMatchFollows: api.follows,
   getNotificationPreferences: api.read,
   updateNotificationPreferences: api.save,
   updateMyProfile: api.update,
@@ -73,6 +74,7 @@ beforeEach(() => {
   document.body.append(container);
   root = createRoot(container);
   api.read.mockResolvedValue(prefs);
+  api.follows.mockResolvedValue({ data: [] });
   api.getSession.mockResolvedValue({
     data: { session: { user: { id: "fan" }, access_token: "first" } },
   });
@@ -109,6 +111,35 @@ async function renderAccount(locale = "th", avatarUrl: string | null = null) {
 }
 
 describe("Account identity", () => {
+  it("refreshes visible followed matches using the account token without replacing settings", async () => {
+    vi.useFakeTimers();
+    const fixture = {
+      id: 42,
+      name: "United vs City",
+      participants: [],
+      league: { name: "League" },
+      state: { code: "HT" },
+      isLive: true,
+      homeScore: 1,
+      awayScore: 1,
+    };
+    api.follows
+      .mockResolvedValueOnce({ data: [{ fixtureId: 42, fixture }] })
+      .mockResolvedValueOnce({
+        data: [
+          {
+            fixtureId: 42,
+            fixture: { ...fixture, homeScore: 2, state: { code: "FT" }, isLive: false },
+          },
+        ],
+      });
+    await renderAccount();
+    expect(container.textContent).toContain("1 : 1");
+    await act(async () => vi.advanceTimersByTimeAsync(60_000));
+    expect(container.textContent).toContain("2 : 1");
+    expect(api.follows.mock.lastCall?.[0].headers.authorization).toBe("Bearer first");
+    expect(api.read).toHaveBeenCalledTimes(1);
+  });
   it("localizes the profile image label and does not load an unsafe provider URL", async () => {
     const load = vi.spyOn(HTMLImageElement.prototype, "src", "set");
     try {

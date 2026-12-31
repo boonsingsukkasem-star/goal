@@ -14,6 +14,8 @@ import {
   mergeNotificationHistory,
   notificationStatusLabels,
   watchNotificationHistory,
+  watchCommunityScores,
+  type ScoreFailure,
   preferenceChanges,
   removeMyFavorite,
   unfollowMatch,
@@ -25,6 +27,7 @@ import {
   type PersonalizedFeedResponse,
   type UpdateNotificationPreferencesDto,
 } from "@goal-app/api-client";
+import { communityMatchInfo } from "@goal-app/config";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
@@ -98,6 +101,37 @@ function PersonalDashboard() {
   const [failed, setFailed] = useState<string[]>([]);
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
 
+  const [scoreFailed, setScoreFailed] = useState<ScoreFailure>(null);
+  const showScores = Boolean(favorites.length || follows.length || feed.length);
+  useEffect(() => {
+    if (!loaded || busy || !showScores) return;
+    const visible = () => document.visibilityState !== "hidden";
+    const scores = watchCommunityScores(
+      visible(),
+      { listMyMatchFollows, getPersonalizedFootballFeed },
+      setFollows,
+      setFeed,
+      (failure) => {
+        setScoreFailed(failure);
+        setFailed((items) =>
+          items.filter((item) =>
+            item === "Feed"
+              ? failure === "feed" || failure === "both"
+              : item === "แมตช์ที่ติดตาม"
+                ? failure === "follows" || failure === "both"
+                : true,
+          ),
+        );
+      },
+    );
+    const change = () => scores.setActive(visible());
+    document.addEventListener("visibilitychange", change);
+    return () => {
+      document.removeEventListener("visibilitychange", change);
+      scores.stop();
+    };
+  }, [loaded, busy, showScores]);
+
   const load = useCallback(async (signal?: AbortSignal) => {
     const results = await Promise.allSettled([
       listMyFavorites({ signal }),
@@ -126,6 +160,7 @@ function PersonalDashboard() {
       "ประวัติการแจ้งเตือน",
     ];
     setFailed(names.filter((_, i) => results[i]?.status === "rejected"));
+    setScoreFailed(null);
     setLoaded(true);
   }, []);
 
@@ -243,6 +278,11 @@ function PersonalDashboard() {
   if (!loaded) return <Loading />;
   return (
     <div className="mt-8 grid gap-5 lg:grid-cols-2">
+      {scoreFailed && showScores && (
+        <p className="lg:col-span-2 text-sm text-muted-foreground" role="status">
+          อัปเดตสกอร์ไม่ได้ กำลังแสดงข้อมูลที่บันทึกไว้และจะลองใหม่อัตโนมัติ
+        </p>
+      )}
       {failed.length > 0 && (
         <Alert className="lg:col-span-2" variant="destructive">
           <AlertDescription>
@@ -351,6 +391,11 @@ function PersonalDashboard() {
                       Unfollow
                     </Button>
                   }
+                  offline={
+                    failed.includes("แมตช์ที่ติดตาม") ||
+                    scoreFailed === "both" ||
+                    scoreFailed === "follows"
+                  }
                   fixture={follow.fixture}
                 />
                 <div className="flex flex-wrap gap-4 px-2 text-sm">
@@ -395,19 +440,32 @@ function PersonalDashboard() {
                   : "เพิ่มรายการโปรดหรือ Follow แมตช์เพื่อสร้าง Feed"}
             </p>
           ) : (
-            feed.map(({ fixture, reasons }) => (
-              <Link
-                className="rounded-2xl border border-border bg-background p-4"
-                href={`/match/${fixture.id}`}
-                key={fixture.id}
-              >
-                <p className="font-label text-xs text-accent">{fixture.league.name}</p>
-                <p className="mt-2 font-semibold">{communityMatchName(fixture)}</p>
-                <p className="mt-2 text-xs text-muted-foreground">
-                  {reasons.map((reason) => feedReasonLabels[reason].th).join(" · ")}
-                </p>
-              </Link>
-            ))
+            feed.map(({ fixture, reasons }) => {
+              const { status, score } = communityMatchInfo(
+                fixture,
+                false,
+                failed.includes("Feed") || scoreFailed === "both" || scoreFailed === "feed",
+              );
+              return (
+                <Link
+                  className="rounded-2xl border border-border bg-background p-4"
+                  href={`/match/${fixture.id}`}
+                  key={fixture.id}
+                >
+                  <p className="font-label text-xs text-accent">{fixture.league.name}</p>
+                  <div className="mt-2 flex items-center justify-between gap-2">
+                    <p className="min-w-0 font-semibold">{communityMatchName(fixture)}</p>
+                    {score && (
+                      <span className="shrink-0 font-headline text-lg text-primary">{score}</span>
+                    )}
+                  </div>
+                  <p className="mt-1 text-xs text-muted-foreground">{status}</p>
+                  <p className="mt-2 text-xs text-muted-foreground">
+                    {reasons.map((reason) => feedReasonLabels[reason].th).join(" · ")}
+                  </p>
+                </Link>
+              );
+            })
           )}
         </CardContent>
       </Card>

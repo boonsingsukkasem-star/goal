@@ -1,6 +1,52 @@
-import type { FavoritesResponse, PersonalizedFeedResponse } from "./generated/models";
+import { watchVisibleData } from "./watch-visible-data";
+import type {
+  FavoritesResponse,
+  PersonalizedFeedResponse,
+  MatchFollowsResponse,
+} from "./generated/models";
 
 type Feed = PersonalizedFeedResponse["data"];
+
+export type ScoreFailure = "feed" | "follows" | "both" | null;
+
+// Independently retain the last good section if just one endpoint fails.
+export function watchCommunityScores(
+  active: boolean,
+  api: {
+    listMyMatchFollows: (options: RequestInit) => Promise<MatchFollowsResponse>;
+    getPersonalizedFootballFeed: (
+      params: { limit: number },
+      options: RequestInit,
+    ) => Promise<PersonalizedFeedResponse>;
+  },
+  setFollows: (rows: MatchFollowsResponse["data"]) => void,
+  setFeed: (rows: Feed) => void,
+  setFailed: (failed: ScoreFailure) => void,
+) {
+  return watchVisibleData(
+    active,
+    (signal) =>
+      Promise.allSettled([
+        api.listMyMatchFollows({ signal }),
+        api.getPersonalizedFootballFeed({ limit: 20 }, { signal }),
+      ]),
+    ([matches, personal]) => {
+      if (matches.status === "fulfilled") setFollows(matches.value.data);
+      if (personal.status === "fulfilled") setFeed(personal.value.data);
+      setFailed(
+        matches.status === "rejected"
+          ? personal.status === "rejected"
+            ? "both"
+            : "follows"
+          : personal.status === "rejected"
+            ? "feed"
+            : null,
+      );
+    },
+    () => setFailed("both"),
+    60_000,
+  );
+}
 
 export const feedReasonLabels = {
   favorite_team: { th: "ทีมโปรด", en: "Favorite team" },

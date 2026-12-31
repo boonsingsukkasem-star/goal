@@ -1,3 +1,4 @@
+import { communityMatchInfo } from "@goal-app/config";
 import { semanticColors } from "@goal-app/design-tokens";
 import {
   communityMatchName,
@@ -7,6 +8,8 @@ import {
   notificationStatusLabels,
   preferenceChanges,
   watchNotificationHistory,
+  watchCommunityScores,
+  type ScoreFailure,
 } from "@goal-app/api-client";
 import * as Notifications from "expo-notifications";
 import type {
@@ -82,6 +85,26 @@ const notificationActions = {
   analysis: { en: "View analysis →", th: "ดูบทวิเคราะห์ →" },
   match: { en: "View match →", th: "ดูการแข่งขัน →" },
 };
+function MatchInfo({
+  fixture,
+  en,
+  offline,
+}: {
+  offline: boolean;
+  fixture: PersonalizedFeedResponse["data"][number]["fixture"];
+  en: boolean;
+}) {
+  const { status, score } = communityMatchInfo(fixture, en, offline);
+  return (
+    <>
+      <Text className="font-label text-xs text-accent">{fixture.league.name.toUpperCase()}</Text>
+      <Text className="mt-1 font-body-thai text-foreground">{communityMatchName(fixture)}</Text>
+      {score && <Text className="mt-1 font-headline text-lg text-primary">{score}</Text>}
+      <Text className="mt-1 font-body-thai text-sm text-muted">{status}</Text>
+    </>
+  );
+}
+
 function NotificationLink({
   item,
   onOpen,
@@ -162,6 +185,33 @@ function CommunityDashboard({
   const patch = saved ? preferenceChanges(saved, draft) : {};
   const hasChanges = Object.keys(patch).length > 0;
 
+  const [scoreFailed, setScoreFailed] = useState<ScoreFailure>(null);
+  const refreshScores = useRef<(() => Promise<void>) | null>(null);
+  const showScores = Boolean(favorites.length || follows.length || feed.length);
+  useEffect(() => {
+    if (!focused || loading || busy || !showScores) return;
+    const visible = () =>
+      AppState.currentState !== "background" && AppState.currentState !== "inactive";
+    const scores = watchCommunityScores(visible(), goalApi, setFollows, setFeed, (failure) => {
+      setScoreFailed(failure);
+      setFailures((items) =>
+        items.filter(
+          (item) =>
+            (item !== "follows" && item !== "feed") || failure === item || failure === "both",
+        ),
+      );
+    });
+    refreshScores.current = scores.refresh;
+    const listener = AppState.addEventListener("change", (state) =>
+      scores.setActive(state === "active"),
+    );
+    return () => {
+      refreshScores.current = null;
+      listener.remove();
+      scores.stop();
+    };
+  }, [focused, loading, busy, showScores, retry]);
+
   function editPreference<K extends keyof NotificationPreferences>(
     key: K,
     value: NotificationPreferences[K],
@@ -204,6 +254,7 @@ function CommunityDashboard({
         setHistory((current) => mergeNotificationHistory(current, historyResult.value));
       } else errors.push("history");
       setFailures(errors);
+      setScoreFailed(null);
       setLoading(false);
     });
     return () => {
@@ -232,7 +283,10 @@ function CommunityDashboard({
     const received =
       Platform.OS === "web"
         ? undefined
-        : Notifications.addNotificationReceivedListener(() => void inbox.refresh());
+        : Notifications.addNotificationReceivedListener(() => {
+            void inbox.refresh();
+            void refreshScores.current?.();
+          });
     return () => {
       received?.remove();
       state.remove();
@@ -355,6 +409,13 @@ function CommunityDashboard({
       <ScrollView contentContainerClassName="px-4 pb-10 pt-5">
         <Text className="font-label text-xs tracking-[2px] text-primary">GOAL FOR YOU</Text>
         <Text className="mt-2 font-headline text-4xl text-foreground">Community &amp; alerts</Text>
+        {scoreFailed && showScores && (
+          <Text accessibilityLiveRegion="polite" className="mt-4 font-body-thai text-sm text-muted">
+            {en
+              ? "Score update failed. Showing saved data and retrying automatically."
+              : "อัปเดตสกอร์ไม่ได้ กำลังแสดงข้อมูลที่บันทึกไว้และจะลองใหม่อัตโนมัติ"}
+          </Text>
+        )}
         {failures.length > 0 && (
           <Pressable className="mt-4" onPress={() => setRetry((value) => value + 1)}>
             <Text className="font-body-thai text-primary">
@@ -460,15 +521,15 @@ function CommunityDashboard({
                       <View className="flex-row items-center justify-between">
                         <Link asChild href={matchHref(follow.fixtureId, en)}>
                           <Pressable className="min-w-0 flex-1 pr-3">
-                            <Text className="font-label text-xs text-accent">
-                              {follow.fixture.league.name.toUpperCase()}
-                            </Text>
-                            <Text className="mt-1 font-body-thai text-foreground">
-                              {communityMatchName(follow.fixture)}
-                            </Text>
-                            <Text className="mt-1 font-headline text-lg text-primary">
-                              {follow.fixture.homeScore ?? "–"} : {follow.fixture.awayScore ?? "–"}
-                            </Text>
+                            <MatchInfo
+                              offline={
+                                failures.includes("follows") ||
+                                scoreFailed === "both" ||
+                                scoreFailed === "follows"
+                              }
+                              fixture={follow.fixture}
+                              en={en}
+                            />
                           </Pressable>
                         </Link>
                         <Pressable
@@ -544,12 +605,15 @@ function CommunityDashboard({
                   feed.map(({ fixture, reasons }) => (
                     <Link asChild href={matchHref(fixture.id, en)} key={fixture.id}>
                       <Pressable className="rounded-md border border-border bg-background p-4">
-                        <Text className="font-label text-xs text-accent">
-                          {fixture.league.name.toUpperCase()}
-                        </Text>
-                        <Text className="mt-2 font-body-thai text-foreground">
-                          {communityMatchName(fixture)}
-                        </Text>
+                        <MatchInfo
+                          offline={
+                            failures.includes("feed") ||
+                            scoreFailed === "both" ||
+                            scoreFailed === "feed"
+                          }
+                          fixture={fixture}
+                          en={en}
+                        />
                         <Text
                           className={
                             en

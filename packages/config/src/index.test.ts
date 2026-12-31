@@ -1,6 +1,39 @@
 import { describe, expect, it } from "vitest";
 
-import { canCheer, getLatestResultQuery, getTeamForm, nextCheerBoundary } from "./index";
+import {
+  communityMatchInfo,
+  canCheer,
+  getLatestResultQuery,
+  getTeamForm,
+  nextCheerBoundary,
+} from "./index";
+
+describe("followed match status", () => {
+  const match = {
+    startsAt: "2026-12-31T17:00:00Z",
+    isLive: false,
+    homeScore: 0,
+    awayScore: 0,
+    state: { code: "FT" },
+  };
+  it.each(["PST", "TBD", "CANC"])(
+    "omits an unconfirmed kickoff and placeholder zeroes for %s",
+    (code) => {
+      const info = communityMatchInfo({ ...match, state: { code } }, true);
+      expect(info.status).not.toContain("00:00");
+      expect(info.score).toBeNull();
+    },
+  );
+  it("removes the live indication from a cached match on network failure", () => {
+    const live = { ...match, isLive: true, state: { code: "HT" } };
+    expect(communityMatchInfo(live, true).status).toContain("LIVE · Half-time");
+    expect(communityMatchInfo(live, true, true)).toEqual({ status: "Saved score", score: "0 : 0" });
+    expect(communityMatchInfo({ ...live, awayScore: null }, false, true)).toEqual({
+      status: "รออัปเดตผล",
+      score: null,
+    });
+  });
+});
 
 describe("recent team form", () => {
   const match = (id: number, code = "FT", location = "home", winner: boolean | null = null) => ({

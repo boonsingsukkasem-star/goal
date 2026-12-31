@@ -481,7 +481,9 @@ export class FootballReadService {
     });
   }
 
-  async getFixtureSummariesByIds(fixtureIds: number[]): Promise<FootballFixtureSummary[]> {
+  async getFixtureSummariesByIds(
+    fixtureIds: number[],
+  ): Promise<(FootballFixtureSummary & { scoreObservedAt?: string })[]> {
     const uniqueIds = [...new Set(fixtureIds)].filter((id) => Number.isInteger(id) && id > 0);
     if (uniqueIds.length === 0) return [];
     const { data, error } = await this.supabase
@@ -492,7 +494,25 @@ export class FootballReadService {
     if (error) this.unavailable(error);
     const rows = (data ?? []) as unknown as DataRow[];
     const participants = await this.participantsFor(uniqueIds);
-    const byId = new Map(rows.map((row) => [Number(row.id), this.mapSummary(row, participants)]));
+    const now = Date.now();
+    const byId = new Map(
+      rows.map((row) => {
+        const summary = this.mapSummary(row, participants, now);
+        const observed = Date.parse(String(row.provider_last_processed_at));
+        const saved =
+          !summary.isLive &&
+          !summary.state.code &&
+          row.is_live &&
+          liveStatusCodes.has(String(row.state_code)) &&
+          summary.homeScore != null &&
+          summary.awayScore != null &&
+          Number.isFinite(observed);
+        return [
+          summary.id,
+          saved ? { ...summary, scoreObservedAt: new Date(observed).toISOString() } : summary,
+        ] as const;
+      }),
+    );
     return uniqueIds.flatMap((id) => {
       const fixture = byId.get(id);
       return fixture ? [fixture] : [];
@@ -734,6 +754,7 @@ export class FootballReadService {
     const live =
       Boolean(row.is_live) &&
       Date.parse(String(row.provider_last_processed_at)) >= now - liveObservationTtlMs &&
+      Date.parse(String(row.starts_at)) <= now &&
       Date.parse(String(row.starts_at)) >= now - liveKickoffTtlMs;
     // The provider cutover reset is_live, but legacy in-play status codes survive.
     const code = String(row.state_code ?? "");

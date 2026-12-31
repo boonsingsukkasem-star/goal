@@ -77,6 +77,50 @@ function button(name: string) {
   return [...document.querySelectorAll("button")].find((item) => item.textContent === name)!;
 }
 
+it("updates scores without touching preferences and cancels reads before an unfollow", async () => {
+  vi.useFakeTimers();
+  const fixture = {
+    id: 42,
+    name: "Town vs United",
+    league: { name: "League" },
+    participants: [],
+    state: { code: "2H" },
+    isLive: true,
+    homeScore: 1,
+    awayScore: 0,
+    startsAt: "2026-12-31T11:00:00Z",
+  };
+  const final = { ...fixture, isLive: false, state: { code: "FT" }, awayScore: 1 };
+  api.feed
+    .mockResolvedValueOnce({ data: [{ fixture, reasons: ["followed_match"] }] })
+    .mockResolvedValueOnce({ data: [{ fixture: final, reasons: ["followed_match"] }] });
+  api.listFollows
+    .mockResolvedValueOnce({ data: [{ fixtureId: 42, fixture }] })
+    .mockResolvedValueOnce({ data: [{ fixtureId: 42, fixture: final }] });
+  await act(async () => root.render(<CommunityDashboard />));
+  expect(document.body.textContent).toContain("LIVE · ครึ่งหลัง");
+  await act(async () => vi.advanceTimersByTimeAsync(60_000));
+  expect(document.body.textContent?.match(/1 : 1/g)).toHaveLength(2);
+  expect(api.read).toHaveBeenCalledTimes(1);
+  api.listFollows.mockRejectedValueOnce(new Error("offline"));
+  api.feed.mockRejectedValueOnce(new Error("offline"));
+  await act(async () => vi.advanceTimersByTimeAsync(60_000));
+  expect(document.body.textContent).toContain("อัปเดตสกอร์ไม่ได้");
+  expect(document.body.textContent?.match(/1 : 1/g)).toHaveLength(2);
+  let finish!: (data: unknown) => void;
+  api.listFollows.mockReturnValueOnce(
+    new Promise((resolve) => {
+      finish = resolve;
+    }),
+  );
+  await act(async () => vi.advanceTimersByTimeAsync(60_000));
+  const request = api.listFollows.mock.lastCall?.[0].signal;
+  await act(async () => button("Unfollow").click());
+  expect(request.aborted).toBe(true);
+  await act(async () => finish({ data: [{ fixtureId: 42, fixture }] }));
+  expect(document.body.textContent).not.toContain("Town vs United");
+});
+
 it("refreshes only the inbox, keeping loaded pages and confirmed reads", async () => {
   vi.useFakeTimers();
   const first = {
@@ -249,6 +293,50 @@ async function timezone(value: string) {
     input.dispatchEvent(new Event("input", { bubbles: true }));
   });
 }
+
+it("distinguishes scheduled fixtures, saved updates and final scores across Community", async () => {
+  const fixture = {
+    id: 42,
+    league: { name: "League" },
+    name: "Home vs Away",
+    participants: [],
+    startsAt: "2026-12-31T17:00:00Z",
+    homeScore: 0,
+    awayScore: 0,
+    state: { code: "FT" },
+    isLive: false,
+  };
+  api.listFollows.mockResolvedValueOnce({
+    data: [
+      { fixtureId: 42, fixture, notificationsEnabled: true, liveAlertsDuringQuietHours: false },
+    ],
+  });
+  api.feed.mockResolvedValueOnce({
+    data: [
+      {
+        fixture: { ...fixture, id: 43, state: { code: "NS" }, homeScore: null, awayScore: null },
+        reasons: ["favorite_team"],
+      },
+      {
+        fixture: {
+          ...fixture,
+          id: 44,
+          state: { code: null },
+          scoreObservedAt: "2026-12-31T17:39:00Z",
+        },
+        reasons: ["favorite_team"],
+      },
+    ],
+  });
+  await act(async () => root.render(<CommunityDashboard />));
+  const row = (id: number) => document.querySelector('a[href="/match/' + id + '"]')!.textContent;
+  expect(row(42)).toMatch(/จบการแข่งขัน.*1 ม.ค. 2570.*00:00/);
+  expect(row(42)).toContain("0 : 0");
+  expect(row(43)).toMatch(/ยังไม่เริ่มแข่งขัน.*00:00/);
+  expect(row(43)).not.toContain("– : –");
+  expect(row(44)).toMatch(/สกอร์ที่บันทึกไว้.*00:39/);
+  expect(row(44)).toContain("0 : 0");
+});
 
 it("patches one match switch and adopts the other switch changed by a second device", async () => {
   api.listFollows.mockResolvedValueOnce({
