@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import {
   communityMatchInfo,
+  teamContext,
+  leagueLabel,
   canCheer,
   getLatestResultQuery,
   getTeamForm,
@@ -10,6 +12,16 @@ import {
   nextCheerBoundary,
   shootoutLabel,
 } from "./index";
+
+it("distinguishes a club country from its latest recorded league", () => {
+  const recentLeague = { name: "Premier League", country: "England" };
+  expect(leagueLabel(recentLeague)).toBe("Premier League · England");
+  expect(leagueLabel({ name: "Cup" })).toBe("Cup");
+  expect(teamContext({ country: "Wales", recentLeague }, true)).toBe("Wales");
+  expect(teamContext({ recentLeague }, false)).toBe("ลีกล่าสุด · Premier League · England");
+  expect(teamContext({ recentLeague }, true)).toBe("Recent league · Premier League · England");
+  expect(teamContext({}, false)).toBe("");
+});
 
 describe("shootout result", () => {
   const fixture = {

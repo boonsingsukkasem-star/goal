@@ -1,4 +1,4 @@
-import { communityMatchInfo } from "@goal-app/config";
+import { communityMatchInfo, leagueLabel } from "@goal-app/config";
 import { semanticColors } from "@goal-app/design-tokens";
 import {
   communityMatchName,
@@ -97,7 +97,9 @@ function MatchInfo({
   const { status, score } = communityMatchInfo(fixture, en, offline);
   return (
     <>
-      <Text className="font-label text-xs text-accent">{fixture.league.name.toUpperCase()}</Text>
+      <Text className="font-label text-xs text-accent">
+        {leagueLabel(fixture.league).toUpperCase()}
+      </Text>
       <Text className="mt-1 font-body-thai text-foreground">{communityMatchName(fixture)}</Text>
       {score && <Text className="mt-1 font-headline text-lg text-primary">{score}</Text>}
       <Text className="mt-1 font-body-thai text-sm text-muted">{status}</Text>

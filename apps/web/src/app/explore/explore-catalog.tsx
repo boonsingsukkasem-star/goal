@@ -1,5 +1,6 @@
 "use client";
 
+import { teamContext } from "@goal-app/config";
 import {
   exploreFootballCatalog,
   type FootballCatalogResponse,
@@ -88,7 +89,7 @@ function LeagueCard({ item }: { item: LeagueItem }) {
       href={itemHref(item)}
       className="min-w-0"
       prefetch={false}
-      aria-label={`ดูข้อมูลลีก ${item.name}`}
+      aria-label={`ดูข้อมูลลีก ${[item.name, item.country].filter(Boolean).join(" · ")}`}
     >
       <Card className="group relative flex h-full min-h-52 flex-col justify-between overflow-hidden bg-[#121317] p-5 [overflow-wrap:anywhere] transition-colors hover:border-primary">
         <div
@@ -103,7 +104,7 @@ function LeagueCard({ item }: { item: LeagueItem }) {
         </div>
         <div className="relative mt-7">
           <p className="font-label text-[0.65rem] tracking-[0.12em] text-primary uppercase">
-            {item.shortCode ?? item.type ?? "League"}
+            {[item.country, item.shortCode ?? item.type ?? "League"].filter(Boolean).join(" · ")}
           </p>
           <div className="mt-1 flex items-end justify-between gap-3 font-headline text-2xl uppercase group-hover:text-primary">
             <span>{item.name}</span>
@@ -121,7 +122,7 @@ function TeamCard({ item }: { item: TeamItem }) {
       href={itemHref(item)}
       className="min-w-0"
       prefetch={false}
-      aria-label={`ดูข้อมูลสโมสร ${item.name}`}
+      aria-label={`ดูข้อมูลสโมสร ${[item.name, teamContext(item, false)].filter(Boolean).join(" · ")}`}
     >
       <Card className="group relative flex h-full min-h-64 flex-col justify-between overflow-hidden bg-[#121317] p-6 [overflow-wrap:anywhere] transition-colors hover:border-primary">
         <div
@@ -143,7 +144,12 @@ function TeamCard({ item }: { item: TeamItem }) {
         <div className="relative mt-8">
           <h3 className="font-headline text-3xl leading-tight uppercase">{item.name}</h3>
           <p className="mt-2 font-label text-[0.68rem] tracking-[0.1em] text-muted-foreground uppercase">
-            {item.founded ? `Established ${item.founded}` : "Football club"}
+            {[
+              teamContext(item, false),
+              item.founded ? `Established ${item.founded}` : "Football club",
+            ]
+              .filter(Boolean)
+              .join(" · ")}
           </p>
           <Button asChild className="mt-5 w-full" variant="outline">
             <span>ดูข้อมูลสโมสร</span>
@@ -218,7 +224,7 @@ function CatalogResultCard({ item, query }: { item: CatalogItem; query: string }
           <p className="truncate font-headline text-xl uppercase group-hover:text-primary">
             {name}
           </p>
-          <p className="mt-1 truncate font-label text-[0.65rem] tracking-[0.08em] text-muted-foreground uppercase">
+          <p className="mt-1 [overflow-wrap:anywhere] font-label text-[0.65rem] tracking-[0.08em] text-muted-foreground uppercase">
             {item.entityType} · {itemDetail(item)}
           </p>
         </div>

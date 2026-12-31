@@ -48,6 +48,35 @@ export class FootballProviderEntityService {
     kind: FootballCatalogEntityType,
     input: CatalogRequest,
   ): Promise<FootballProviderEntityPage> {
+    const page = await this.readPage(kind, input);
+    if (kind !== "team") return page;
+    const ids = page.data.flatMap((item) =>
+      item.entityType === "team" && !item.country ? [item.id] : [],
+    );
+    if (!ids.length) return page;
+    // Enrich only the visible page. Missing context must never change pagination
+    // or cause a second provider request.
+    const { data, error } = await this.supabase
+      .getClient()
+      .rpc("football_team_recent_leagues", { p_team_ids: ids });
+    if (error || !data?.length) return page;
+    const leagues = new Map<number, Row>(data.map((row: Row) => [Number(row.team_id), row]));
+    for (const item of page.data) {
+      const league = leagues.get(item.id);
+      if (item.entityType === "team" && !item.country && typeof league?.league_name === "string") {
+        item.recentLeague = {
+          name: league.league_name,
+          ...(typeof league.country_name === "string" && { country: league.country_name }),
+        };
+      }
+    }
+    return page;
+  }
+
+  private async readPage(
+    kind: FootballCatalogEntityType,
+    input: CatalogRequest,
+  ): Promise<FootballProviderEntityPage> {
     const useSearch = input.query && input.query.length >= 3;
     if (useSearch && input.source !== "saved") {
       try {
@@ -222,6 +251,7 @@ export class FootballProviderEntityService {
       entityType: kind,
       id: Number(row.id),
       imageUrl: row.image_url ?? null,
+      ...(kind !== "player" && row.country_name ? { country: row.country_name } : {}),
       ...(kind === "player"
         ? { displayName: row.display_name, dateOfBirth: row.date_of_birth ?? null }
         : { name: row.name, shortCode: row.short_code ?? null }),

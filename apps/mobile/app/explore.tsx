@@ -1,3 +1,4 @@
+import { teamContext } from "@goal-app/config";
 import { semanticColors } from "@goal-app/design-tokens";
 import type {
   FootballCatalogResponse,
@@ -38,6 +39,7 @@ function itemDetails(item: CatalogItem, en: boolean) {
   if (item.entityType === "player")
     return item.dateOfBirth ? (en ? "Born " : "เกิดปี ") + item.dateOfBirth.slice(0, 4) : null;
   return [
+    item.entityType === "team" ? teamContext(item, en) : item.country,
     item.shortCode,
     item.entityType === "league"
       ? item.type

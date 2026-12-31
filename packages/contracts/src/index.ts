@@ -130,6 +130,7 @@ export type DeleteAccountRequest = z.infer<typeof deleteAccountRequestSchema>;
 export type DeleteAccountResponse = z.infer<typeof deleteAccountResponseSchema>;
 
 export const footballTeamSchema = z.object({
+  country: z.string().min(1).optional(),
   founded: z.number().int().nullable(),
   id: z.number().int().positive(),
   imageUrl: z.url().nullable(),
@@ -138,6 +139,7 @@ export const footballTeamSchema = z.object({
 });
 
 export const footballLeagueSchema = z.object({
+  country: z.string().min(1).optional(),
   id: z.number().int().positive(),
   imageUrl: z.url().nullable(),
   name: z.string().min(1).max(160),
@@ -172,6 +174,7 @@ export const footballFixtureSummarySchema = z.object({
   id: z.number().int().positive(),
   isLive: z.boolean(),
   league: z.object({
+    country: z.string().min(1).optional(),
     id: z.number().int().positive(),
     imageUrl: z.url().nullable(),
     name: z.string(),
@@ -380,9 +383,13 @@ export const footballLeagueProfileSchema = z.object({
 });
 
 export const footballCatalogEntityTypeSchema = z.enum(["league", "team", "player"]);
+const footballCatalogTeamSchema = footballTeamSchema.extend({
+  entityType: z.literal("team"),
+  recentLeague: footballLeagueSchema.pick({ name: true, country: true }).optional(),
+});
 export const footballCatalogItemSchema = z.discriminatedUnion("entityType", [
   footballLeagueSchema.extend({ entityType: z.literal("league") }),
-  footballTeamSchema.extend({ entityType: z.literal("team") }),
+  footballCatalogTeamSchema,
   footballPlayerSchema.extend({ entityType: z.literal("player") }),
 ]);
 export const footballCatalogResponseSchema = z.object({
@@ -395,7 +402,7 @@ export const footballCatalogResponseSchema = z.object({
 });
 
 export const footballComparisonOptionSchema = z.discriminatedUnion("entityType", [
-  footballTeamSchema.extend({ entityType: z.literal("team") }),
+  footballCatalogTeamSchema,
   footballPlayerSchema.extend({ entityType: z.literal("player") }),
 ]);
 export const footballComparisonOptionsResponseSchema = z.object({

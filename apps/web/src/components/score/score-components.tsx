@@ -1,3 +1,4 @@
+import { leagueLabel } from "@goal-app/config";
 import type { FootballFixturePageDataItem, NewsArticlePageDataItem } from "@goal-app/api-client";
 import {
   Bell,
@@ -119,7 +120,7 @@ export function LeagueFixtures({
     <section>
       <Link href={`/league/${league.id}`}>
         <Badge className="mb-2" variant="outline">
-          {league.name}
+          {leagueLabel(league)}
         </Badge>
       </Link>
       <Card>

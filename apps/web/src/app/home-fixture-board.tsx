@@ -391,7 +391,11 @@ export function HomeFixtureBoard({
               <div className="min-w-0 flex-1">
                 <h4 className="font-semibold">{group.league.name}</h4>
                 <p className="text-xs text-muted-foreground">
-                  {[group.stage?.name, group.round?.name ? `รอบ ${group.round.name}` : null]
+                  {[
+                    group.league.country,
+                    group.stage?.name,
+                    group.round?.name ? `รอบ ${group.round.name}` : null,
+                  ]
                     .filter(Boolean)
                     .join(" · ")}
                 </p>

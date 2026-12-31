@@ -27,7 +27,7 @@ import {
   type PersonalizedFeedResponse,
   type UpdateNotificationPreferencesDto,
 } from "@goal-app/api-client";
-import { communityMatchInfo } from "@goal-app/config";
+import { communityMatchInfo, leagueLabel } from "@goal-app/config";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
@@ -463,7 +463,7 @@ function PersonalDashboard() {
                   href={`/match/${fixture.id}`}
                   key={fixture.id}
                 >
-                  <p className="font-label text-xs text-accent">{fixture.league.name}</p>
+                  <p className="font-label text-xs text-accent">{leagueLabel(fixture.league)}</p>
                   <div className="mt-2 flex items-center justify-between gap-2">
                     <p className="min-w-0 font-semibold">{communityMatchName(fixture)}</p>
                     {score && (

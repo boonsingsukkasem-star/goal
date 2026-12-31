@@ -1,3 +1,4 @@
+import { leagueLabel } from "@goal-app/config";
 import type { FootballFixturePageDataItem as ScoreRowFixture } from "@goal-app/api-client";
 import Link from "next/link";
 
@@ -45,7 +46,7 @@ export function FixtureScoreRow({
       >
         <div>
           <p className="font-label text-xs text-muted-foreground">
-            {fixture.league.name} · {fixtureTime(fixture, true)}
+            {leagueLabel(fixture.league)} · {fixtureTime(fixture, true)}
           </p>
           <p className="mt-2 font-semibold">
             {home} — {away}
@@ -68,7 +69,7 @@ export function FixtureScoreRow({
       href={`/match/${fixture.id}`}
     >
       <div>
-        <p className="font-label text-xs text-muted-foreground">{fixture.league.name}</p>
+        <p className="font-label text-xs text-muted-foreground">{leagueLabel(fixture.league)}</p>
         <p className={cn("mt-1 font-label text-sm", liveClassName)}>
           {fixtureTime(fixture, false)}
         </p>

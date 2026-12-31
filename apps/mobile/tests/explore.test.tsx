@@ -19,6 +19,7 @@ jest.mock("@/lib/api", () => ({
             id: 8,
             imageUrl: null,
             name: "Premier League",
+            country: "England",
             shortCode: "EPL",
             type: "domestic",
           },
@@ -75,6 +76,7 @@ describe("ExploreScreen", () => {
     const screen = await renderRouter(routes, { initialUrl: "/explore" });
     await waitFor(() => expect(screen.getByText("Premier League")).toBeTruthy());
     expect(screen.getByText("league")).toBeTruthy();
+    expect(screen.getByText(/England · EPL/)).toBeTruthy();
     await screen.unmount();
   });
 
@@ -92,6 +94,7 @@ describe("ExploreScreen", () => {
           entityType: "team",
           id: 28,
           name: "City",
+          recentLeague: { name: "Premier League", country: "Ghana" },
           shortCode: null,
           imageUrl: null,
           founded: null,
@@ -102,6 +105,7 @@ describe("ExploreScreen", () => {
     });
     await fireEvent.changeText(input, " City ");
     expect(screen.queryByText("Premier League")).toBeNull();
+    expect(await screen.findByText(/Premier League · Ghana/)).toBeTruthy();
     await fireEvent.press(await screen.findByText("City"));
     expect(catalog.mock.lastCall?.[0]).toMatchObject({ types: "team", q: "City" });
     expect(await screen.findByText("Profile 28")).toBeTruthy();

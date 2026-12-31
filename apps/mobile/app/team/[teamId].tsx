@@ -95,6 +95,7 @@ function TeamDetails({ en, id }: { en: boolean; id: number | null }) {
               </Text>
               <Text className="mt-3 font-body-thai text-muted">
                 {[
+                  profile.team.country,
                   profile.team.shortCode,
                   profile.team.founded
                     ? (en ? "Founded " : "ก่อตั้ง ") + profile.team.founded

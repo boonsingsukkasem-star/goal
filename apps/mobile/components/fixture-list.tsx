@@ -1,5 +1,5 @@
 import type { FootballFixturePageDataItem } from "@goal-app/api-client";
-import { defaultTimeZone } from "@goal-app/config";
+import { defaultTimeZone, leagueLabel } from "@goal-app/config";
 import { Link } from "expo-router";
 import { useState } from "react";
 import { Image, Pressable, Text, View } from "react-native";
@@ -87,7 +87,7 @@ function FixtureRow({
         ? "Saved score"
         : "ข้อมูลที่บันทึกไว้"
       : fixtureLabel(fixture, en);
-  const league = [fixture.league.name, fixture.stage?.name, fixture.round?.name]
+  const league = [leagueLabel(fixture.league), fixture.stage?.name, fixture.round?.name]
     .filter(Boolean)
     .join(" · ");
   return (

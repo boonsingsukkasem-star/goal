@@ -9,6 +9,18 @@ export const appConfig = {
 
 export const defaultTimeZone = "Asia/Bangkok";
 
+type LeagueLabel = { name: string; country?: string };
+
+export function leagueLabel(league: LeagueLabel) {
+  return [league.name, league.country].filter(Boolean).join(" · ");
+}
+
+export function teamContext(team: { country?: string; recentLeague?: LeagueLabel }, en: boolean) {
+  if (team.country) return team.country;
+  if (!team.recentLeague) return "";
+  return [en ? "Recent league" : "ลีกล่าสุด", leagueLabel(team.recentLeague)].join(" · ");
+}
+
 interface TeamFormFixture {
   id: number;
   startsAt: string;

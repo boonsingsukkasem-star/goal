@@ -138,7 +138,7 @@ describe("FootballReadService", () => {
     const row = {
       id: 7,
       api_football_id: null,
-      league: { id: 8, name: "League", image_url: null },
+      league: { id: 8, name: "League", image_url: null, country_name: "World" },
       name: "Home vs Away",
       home_score: 1,
       away_score: 0,
@@ -161,11 +161,14 @@ describe("FootballReadService", () => {
       founded: null,
       imageUrl: null,
       name: "Home",
+      country: "Ghana",
       shortCode: null,
     });
     const result = await service({ from } as unknown as Partial<SupabaseClient>, { get }).getTeam(
       8,
     );
+    expect(result.team.country).toBe("Ghana");
+    expect(result.fixtures[0]?.league.country).toBe("World");
     expect(past.gte).not.toHaveBeenCalled();
     expect(past.not).not.toHaveBeenCalledWith("api_football_id", "is", null);
     expect(past.eq).toHaveBeenCalledWith("team_filter.team_id", 8);
@@ -229,16 +232,14 @@ describe("FootballReadService", () => {
     const from = vi.fn((table: string) =>
       table === "football_seasons" ? season : table === "football_standings" ? standings : broken,
     );
-    const get = vi
-      .fn()
-      .mockResolvedValue({
-        entityType: "league",
-        id: 8,
-        name: "League",
-        type: "League",
-        imageUrl: null,
-        shortCode: null,
-      });
+    const get = vi.fn().mockResolvedValue({
+      entityType: "league",
+      id: 8,
+      name: "League",
+      type: "League",
+      imageUrl: null,
+      shortCode: null,
+    });
     const profile = await service({ from } as unknown as Partial<SupabaseClient>, {
       get,
     }).getLeague(8, 9);

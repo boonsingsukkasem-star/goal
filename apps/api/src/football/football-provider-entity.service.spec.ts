@@ -3,13 +3,66 @@ import { describe, expect, it, vi } from "vitest";
 import { FootballProviderEntityService } from "./football-provider-entity.service";
 
 describe("API-Football search pagination", () => {
+  it.each(["team", "league"] as const)("keeps countries on same-name %s results", async (kind) => {
+    const q = {
+      select: () => q,
+      not: () => q,
+      order: () => q,
+      range: async () => ({
+        data: [
+          { id: 1, name: "United", country_name: "England" },
+          { id: 2, name: "United", country_name: "Ghana" },
+          { id: 3, name: "United", country_name: null },
+        ],
+      }),
+    };
+    const service = new FootballProviderEntityService(
+      { getClient: () => ({ from: () => q, rpc: async () => ({ data: [] }) }) } as never,
+      {} as never,
+    );
+    const result = await service.list(kind, { page: 1, perPage: 3, query: null });
+    expect(result.data).toMatchObject([{ country: "England" }, { country: "Ghana" }, { id: 3 }]);
+    expect(result.data[2]).not.toHaveProperty("country");
+  });
+  it("batches league context for teams missing a country and keeps results when the lookup fails", async () => {
+    const q = {
+      select: () => q,
+      not: () => q,
+      order: () => q,
+      range: async () => ({
+        data: [
+          { id: 1, name: "United", country_name: "England" },
+          { id: 2, name: "United" },
+          { id: 3, name: "City" },
+        ],
+      }),
+    };
+    const rpc = vi
+      .fn()
+      .mockResolvedValueOnce({
+        data: [{ team_id: 2, league_name: "Premier League", country_name: "Ghana" }],
+        error: null,
+      })
+      .mockResolvedValueOnce({ data: null, error: { code: "57014" } });
+    const service = new FootballProviderEntityService(
+      { getClient: () => ({ from: () => q, rpc }) } as never,
+      {} as never,
+    );
+    const request = { page: 1, perPage: 3, query: null };
+    const { data } = await service.list("team", request);
+    expect(rpc).toHaveBeenCalledWith("football_team_recent_leagues", { p_team_ids: [2, 3] });
+    expect(data[1]).toMatchObject({ recentLeague: { name: "Premier League", country: "Ghana" } });
+    expect(data[1]).not.toHaveProperty("country");
+    expect(data[2]).not.toHaveProperty("recentLeague");
+    expect((await service.list("team", request)).data).toHaveLength(3);
+  });
   it("resends the identical saved query once through PostgREST after a transient JWT failure", async () => {
     const fetch = vi
       .fn<typeof globalThis.fetch>()
       .mockResolvedValueOnce(
         Response.json({ code: "PGRST303", message: "JWT issued at future" }, { status: 401 }),
       )
-      .mockResolvedValueOnce(Response.json([{ id: 23, name: "United" }]));
+      .mockResolvedValueOnce(Response.json([{ id: 23, name: "United", country_name: "England" }]));
     const client = createClient("https://example.invalid", "test-only", {
       global: { fetch },
       auth: { persistSession: false, autoRefreshToken: false },

@@ -175,7 +175,12 @@ function LeagueDetails({
                 {profile.league.name}
               </Text>
               <Text className="mt-3 font-body-thai text-muted">
-                {[profile.league.shortCode, profile.season?.name, profile.league.type]
+                {[
+                  profile.league.country,
+                  profile.league.shortCode,
+                  profile.season?.name,
+                  profile.league.type,
+                ]
                   .filter(Boolean)
                   .join(" · ")}
               </Text>

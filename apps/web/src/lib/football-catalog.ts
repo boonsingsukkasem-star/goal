@@ -1,3 +1,4 @@
+import { teamContext } from "@goal-app/config";
 import type { FootballCatalogResponseDataItem } from "@goal-app/api-client";
 
 export function footballCatalogName(item: FootballCatalogResponseDataItem): string {
@@ -9,10 +10,11 @@ export function footballCatalogHref(item: FootballCatalogResponseDataItem): stri
 }
 
 export function footballCatalogDetail(item: FootballCatalogResponseDataItem): string {
-  if (item.entityType === "league") return item.type ?? item.shortCode ?? "League";
+  if (item.entityType === "league")
+    return [item.country, item.type ?? item.shortCode ?? "League"].filter(Boolean).join(" · ");
   if (item.entityType === "team") {
     return (
-      [item.shortCode, item.founded ? `ก่อตั้ง ${item.founded}` : null]
+      [teamContext(item, false), item.shortCode, item.founded ? `ก่อตั้ง ${item.founded}` : null]
         .filter(Boolean)
         .join(" · ") || "Football club"
     );

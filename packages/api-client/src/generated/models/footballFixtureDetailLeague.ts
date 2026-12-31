@@ -7,6 +7,8 @@
  */
 
 export type FootballFixtureDetailLeague = {
+  /** @minLength 1 */
+  country?: string;
   /**
    * @maximum 9007199254740991
    * @exclusiveMinimum 0

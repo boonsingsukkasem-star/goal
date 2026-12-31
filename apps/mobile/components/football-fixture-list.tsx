@@ -1,5 +1,5 @@
 import type { FootballFixturePageDataItem } from "@goal-app/api-client";
-import { defaultTimeZone } from "@goal-app/config";
+import { defaultTimeZone, leagueLabel } from "@goal-app/config";
 import { Link } from "expo-router";
 import { Pressable, Text, View } from "react-native";
 
@@ -35,7 +35,7 @@ export function FootballFixtureList({
                 className="pb-2 font-body-thai text-sm text-primary"
                 href={leagueHref(fixture.league.id, en, fixture.seasonId)}
               >
-                {fixture.league.name}
+                {leagueLabel(fixture.league)}
               </Link>
             )}
             <Link asChild href={matchHref(fixture.id, en)}>

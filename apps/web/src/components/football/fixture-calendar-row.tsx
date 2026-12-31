@@ -1,3 +1,4 @@
+import { leagueLabel } from "@goal-app/config";
 import type { FootballFixturePageDataItem as CalendarFixture } from "@goal-app/api-client";
 import Link from "next/link";
 
@@ -27,7 +28,7 @@ export function FixtureCalendarRow({ fixture }: { fixture: CalendarFixture }) {
     >
       <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border bg-[#0d0e12] px-4 py-2 sm:w-32 sm:flex-col sm:items-start sm:justify-center sm:border-r sm:border-b-0">
         <span className="max-w-full truncate font-label text-[0.65rem] font-bold tracking-[0.08em] text-muted-foreground uppercase">
-          {fixture.league.name}
+          {leagueLabel(fixture.league)}
         </span>
         {fixture.isLive ? (
           <span className="inline-flex items-center gap-1.5 border border-destructive px-2 py-0.5 font-label text-[0.65rem] font-bold text-destructive uppercase">

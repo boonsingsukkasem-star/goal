@@ -7,7 +7,13 @@ import {
   type AiMatchAnalysisResponse,
   type FootballFixtureDetail,
 } from "@goal-app/api-client";
-import { eventCheckLabel, matchEventText, matchMinute, shootoutLabel } from "@goal-app/config";
+import {
+  eventCheckLabel,
+  matchEventText,
+  matchMinute,
+  shootoutLabel,
+  leagueLabel,
+} from "@goal-app/config";
 import type { AiLanguage } from "@goal-app/contracts";
 import {
   Activity,
@@ -173,7 +179,7 @@ export function MatchHero({
             className="mt-4 max-w-32 font-label text-xs tracking-[0.1em] text-muted-foreground uppercase hover:text-primary sm:max-w-none"
             href={`/league/${fixture.league.id}?seasonId=${fixture.seasonId}`}
           >
-            {fixture.league.name}
+            {leagueLabel(fixture.league)}
           </Link>
         </div>
         <TeamIdentity
@@ -501,7 +507,7 @@ function OverviewPanel({ fixture, en }: { fixture: FootballFixtureDetail; en: bo
             <div>
               <dt className="text-sm text-muted-foreground">รายการแข่งขัน</dt>
               <dd className="mt-1 font-semibold">
-                {fixture.league.name}
+                {leagueLabel(fixture.league)}
                 {fixture.round?.name ? ` · รอบ ${fixture.round.name}` : ""}
               </dd>
             </div>

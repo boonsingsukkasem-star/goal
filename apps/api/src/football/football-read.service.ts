@@ -695,6 +695,7 @@ export class FootballReadService {
       ...fixtures,
       ...(formFixtures?.length ? { formFixtures } : {}),
       league: {
+        ...(league.country && { country: league.country }),
         id: league.id,
         imageUrl: league.imageUrl,
         name: league.name,
@@ -715,6 +716,7 @@ export class FootballReadService {
     return footballTeamProfileSchema.parse({
       ...fixtures,
       team: {
+        ...(team.country && { country: team.country }),
         founded: team.founded,
         id: team.id,
         imageUrl: team.imageUrl,
@@ -818,6 +820,7 @@ export class FootballReadService {
       id,
       isLive: live,
       league: {
+        ...(typeof league.country_name === "string" && { country: league.country_name }),
         id: Number(league.id),
         imageUrl: league.image_url as string | null,
         name: String(league.name),
@@ -849,6 +852,7 @@ export class FootballReadService {
 
   private mapTeam(row: DataRow) {
     return {
+      ...(typeof row.country_name === "string" && { country: row.country_name }),
       founded: row.founded as number | null,
       id: Number(row.id),
       imageUrl: row.image_url as string | null,

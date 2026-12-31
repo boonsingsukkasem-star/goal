@@ -8,6 +8,8 @@
 
 export type FootballCatalogResponseDataItem =
   | {
+      /** @minLength 1 */
+      country?: string;
       /**
        * @maximum 9007199254740991
        * @exclusiveMinimum 0
@@ -25,6 +27,8 @@ export type FootballCatalogResponseDataItem =
       entityType: "league";
     }
   | {
+      /** @minLength 1 */
+      country?: string;
       founded: number | null;
       /**
        * @maximum 9007199254740991
@@ -36,6 +40,15 @@ export type FootballCatalogResponseDataItem =
       /** @nullable */
       shortCode: string | null;
       entityType: "team";
+      recentLeague?: {
+        /**
+         * @minLength 1
+         * @maxLength 160
+         */
+        name: string;
+        /** @minLength 1 */
+        country?: string;
+      };
     }
   | {
       dateOfBirth: string | null;

@@ -1,3 +1,4 @@
+import { teamContext } from "@goal-app/config";
 import { semanticColors } from "@goal-app/design-tokens";
 import {
   ApiRequestError,
@@ -32,6 +33,12 @@ type ComparableItem = FootballComparisonOptionsResponseDataItem;
 
 function itemName(item: ComparableItem): string {
   return item.entityType === "player" ? item.displayName : item.name;
+}
+
+function optionLabel(item: ComparableItem, en: boolean) {
+  return item.entityType === "team"
+    ? [item.name, teamContext(item, en)].filter(Boolean).join(" · ")
+    : item.displayName;
 }
 
 function EntitySearch({
@@ -169,7 +176,7 @@ function EntitySearch({
                   <Text className="font-label text-primary">{itemName(item).slice(0, 2)}</Text>
                 </View>
               )}
-              <Text className="flex-1 font-body-thai text-foreground">{itemName(item)}</Text>
+              <Text className="flex-1 font-body-thai text-foreground">{optionLabel(item, en)}</Text>
             </Pressable>
           ))}
         </View>
@@ -230,7 +237,7 @@ function EntitySearch({
             selected.entityType === "team" ? teamHref(selected.id, en) : playerHref(selected.id, en)
           }
         >
-          {en ? "Selected" : "เลือกแล้ว"} · {itemName(selected)} ·{" "}
+          {en ? "Selected" : "เลือกแล้ว"} · {optionLabel(selected, en)} ·{" "}
           {en ? "View profile" : "ดูโปรไฟล์"} →
         </Link>
       ) : null}

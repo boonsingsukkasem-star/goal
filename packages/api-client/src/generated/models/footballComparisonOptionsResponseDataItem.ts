@@ -8,6 +8,8 @@
 
 export type FootballComparisonOptionsResponseDataItem =
   | {
+      /** @minLength 1 */
+      country?: string;
       founded: number | null;
       /**
        * @maximum 9007199254740991
@@ -19,6 +21,15 @@ export type FootballComparisonOptionsResponseDataItem =
       /** @nullable */
       shortCode: string | null;
       entityType: "team";
+      recentLeague?: {
+        /**
+         * @minLength 1
+         * @maxLength 160
+         */
+        name: string;
+        /** @minLength 1 */
+        country?: string;
+      };
     }
   | {
       dateOfBirth: string | null;

@@ -54,7 +54,11 @@ export default async function TeamPage({ params }: { params: Promise<{ teamId: s
           </div>
         }
         description={
-          [profile.team.shortCode, profile.team.founded ? `ก่อตั้ง ${profile.team.founded}` : null]
+          [
+            profile.team.country,
+            profile.team.shortCode,
+            profile.team.founded ? `ก่อตั้ง ${profile.team.founded}` : null,
+          ]
             .filter(Boolean)
             .join(" · ") || "Football club"
         }

@@ -1,5 +1,5 @@
 import { semanticColors } from "@goal-app/design-tokens";
-import { shootoutLabel } from "@goal-app/config";
+import { shootoutLabel, leagueLabel } from "@goal-app/config";
 import { ApiRequestError, type FootballFixtureDetail } from "@goal-app/api-client";
 import { Link, useLocalSearchParams, useIsFocused } from "expo-router";
 import { useEffect, useState } from "react";
@@ -170,7 +170,7 @@ function MatchDetail({
                 className="text-center font-label text-xs tracking-[2px] text-muted"
                 href={leagueHref(fixture.league.id, en, fixture.seasonId)}
               >
-                {fixture.league.name.toUpperCase()}
+                {leagueLabel(fixture.league).toUpperCase()}
               </Link>
               <View className="mt-8 flex-row items-center justify-between gap-2">
                 {home ? (

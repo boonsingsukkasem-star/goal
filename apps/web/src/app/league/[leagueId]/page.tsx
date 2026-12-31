@@ -87,7 +87,12 @@ export default async function LeaguePage({
         action={
           <FavoriteButton entityId={profile.league.id} entityType="league" seasonId={seasonId} />
         }
-        description={[profile.league.shortCode, profile.season?.name, profile.league.type]
+        description={[
+          profile.league.country,
+          profile.league.shortCode,
+          profile.season?.name,
+          profile.league.type,
+        ]
           .filter(Boolean)
           .join(" · ")}
         eyebrow="League profile"

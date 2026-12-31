@@ -1,5 +1,6 @@
 "use client";
 
+import { teamContext } from "@goal-app/config";
 import {
   ApiRequestError,
   getAiComparison,
@@ -125,7 +126,12 @@ function itemMeta(item: ComparableItem) {
       ? `เกิด ${new Date(item.dateOfBirth).toLocaleDateString("th-TH")}`
       : "Player";
   }
-  return item.shortCode ?? (item.founded ? `ก่อตั้ง ${item.founded}` : "Team");
+  return [
+    teamContext(item, false),
+    item.shortCode ?? (item.founded ? `ก่อตั้ง ${item.founded}` : "Team"),
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 function configureClient() {

@@ -7,6 +7,8 @@
  */
 
 export type FootballFixtureDetailParticipantsItemTeam = {
+  /** @minLength 1 */
+  country?: string;
   founded: number | null;
   /**
    * @maximum 9007199254740991

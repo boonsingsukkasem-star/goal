@@ -71,6 +71,12 @@ one live check per hour and defer calendar fan-out until access recovers. When d
 blocked account, check the provider's `/status` response for `errors.access` even on HTTP 200.
 Final matches are reconciled from persisted rows after disappearing from the live endpoint.
 
+League and team country labels come from API-Football. A missing country in a later fixture
+does not erase an earlier value. The catalog and comparison picker show the latest recorded
+completed league competition for teams with no country label, when available. This uses one
+server-only query for up to 50 teams per page and consumes no provider requests. The competition's
+country is kept separate from the club's country. Both labels are optional for older records.
+
 `API_FOOTBALL_LEAGUE_IDS` optionally limits calendar/catalog/live ingestion using **upstream league IDs**.
 `AI_AUTO_LEAGUE_IDS` also uses upstream API-Football league IDs. Change old configured IDs before
 turning on automatic AI. Standings jobs are bounded (one free / twenty paid seasons per run), oldest

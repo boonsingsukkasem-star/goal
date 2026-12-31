@@ -3776,6 +3776,10 @@
           "league": {
             "type": "object",
             "properties": {
+              "country": {
+                "type": "string",
+                "minLength": 1
+              },
               "id": {
                 "type": "integer",
                 "exclusiveMinimum": 0,
@@ -3815,6 +3819,10 @@
                 "team": {
                   "type": "object",
                   "properties": {
+                    "country": {
+                      "type": "string",
+                      "minLength": 1
+                    },
                     "founded": {
                       "anyOf": [
                         {
@@ -4520,6 +4528,10 @@
                 "league": {
                   "type": "object",
                   "properties": {
+                    "country": {
+                      "type": "string",
+                      "minLength": 1
+                    },
                     "id": {
                       "type": "integer",
                       "exclusiveMinimum": 0,
@@ -4559,6 +4571,10 @@
                       "team": {
                         "type": "object",
                         "properties": {
+                          "country": {
+                            "type": "string",
+                            "minLength": 1
+                          },
                           "founded": {
                             "anyOf": [
                               {
@@ -4724,6 +4740,10 @@
                 {
                   "type": "object",
                   "properties": {
+                    "country": {
+                      "type": "string",
+                      "minLength": 1
+                    },
                     "id": {
                       "type": "integer",
                       "exclusiveMinimum": 0,
@@ -4770,6 +4790,10 @@
                 {
                   "type": "object",
                   "properties": {
+                    "country": {
+                      "type": "string",
+                      "minLength": 1
+                    },
                     "founded": {
                       "anyOf": [
                         {
@@ -4807,6 +4831,22 @@
                     "entityType": {
                       "type": "string",
                       "const": "team"
+                    },
+                    "recentLeague": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 160
+                        },
+                        "country": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "required": ["name"],
+                      "additionalProperties": false
                     }
                   },
                   "required": ["founded", "id", "imageUrl", "name", "shortCode", "entityType"],
@@ -4909,6 +4949,10 @@
                 {
                   "type": "object",
                   "properties": {
+                    "country": {
+                      "type": "string",
+                      "minLength": 1
+                    },
                     "founded": {
                       "anyOf": [
                         {
@@ -4946,6 +4990,22 @@
                     "entityType": {
                       "type": "string",
                       "const": "team"
+                    },
+                    "recentLeague": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 160
+                        },
+                        "country": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "required": ["name"],
+                      "additionalProperties": false
                     }
                   },
                   "required": ["founded", "id", "imageUrl", "name", "shortCode", "entityType"],
@@ -5219,6 +5279,10 @@
                 "league": {
                   "type": "object",
                   "properties": {
+                    "country": {
+                      "type": "string",
+                      "minLength": 1
+                    },
                     "id": {
                       "type": "integer",
                       "exclusiveMinimum": 0,
@@ -5258,6 +5322,10 @@
                       "team": {
                         "type": "object",
                         "properties": {
+                          "country": {
+                            "type": "string",
+                            "minLength": 1
+                          },
                           "founded": {
                             "anyOf": [
                               {
@@ -5402,6 +5470,10 @@
           "league": {
             "type": "object",
             "properties": {
+              "country": {
+                "type": "string",
+                "minLength": 1
+              },
               "id": {
                 "type": "integer",
                 "exclusiveMinimum": 0,
@@ -5528,6 +5600,10 @@
                 "team": {
                   "type": "object",
                   "properties": {
+                    "country": {
+                      "type": "string",
+                      "minLength": 1
+                    },
                     "founded": {
                       "anyOf": [
                         {
@@ -5784,6 +5860,10 @@
                 "team": {
                   "type": "object",
                   "properties": {
+                    "country": {
+                      "type": "string",
+                      "minLength": 1
+                    },
                     "founded": {
                       "anyOf": [
                         {
@@ -5887,6 +5967,10 @@
                 "league": {
                   "type": "object",
                   "properties": {
+                    "country": {
+                      "type": "string",
+                      "minLength": 1
+                    },
                     "id": {
                       "type": "integer",
                       "exclusiveMinimum": 0,
@@ -5926,6 +6010,10 @@
                       "team": {
                         "type": "object",
                         "properties": {
+                          "country": {
+                            "type": "string",
+                            "minLength": 1
+                          },
                           "founded": {
                             "anyOf": [
                               {
@@ -6070,6 +6158,10 @@
           "team": {
             "type": "object",
             "properties": {
+              "country": {
+                "type": "string",
+                "minLength": 1
+              },
               "founded": {
                 "anyOf": [
                   {
@@ -6257,6 +6349,10 @@
                     "league": {
                       "type": "object",
                       "properties": {
+                        "country": {
+                          "type": "string",
+                          "minLength": 1
+                        },
                         "id": {
                           "type": "integer",
                           "exclusiveMinimum": 0,
@@ -6296,6 +6392,10 @@
                           "team": {
                             "type": "object",
                             "properties": {
+                              "country": {
+                                "type": "string",
+                                "minLength": 1
+                              },
                               "founded": {
                                 "anyOf": [
                                   {
@@ -7232,6 +7332,10 @@
                     "league": {
                       "type": "object",
                       "properties": {
+                        "country": {
+                          "type": "string",
+                          "minLength": 1
+                        },
                         "id": {
                           "type": "integer",
                           "exclusiveMinimum": 0,
@@ -7271,6 +7375,10 @@
                           "team": {
                             "type": "object",
                             "properties": {
+                              "country": {
+                                "type": "string",
+                                "minLength": 1
+                              },
                               "founded": {
                                 "anyOf": [
                                   {
