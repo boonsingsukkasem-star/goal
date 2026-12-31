@@ -42,10 +42,13 @@ export default async function MatchPage({
   const pinned = initialTab === "ai" && query.analysisId !== undefined;
   const analysisId = pinned ? matchAnalysisId(query.analysisId) : undefined;
   const missing = { fixtureId: id, status: null, analysis: null, updatedAt: null } as const;
-  const ai =
+  const newsLanguage =
+    query.newsLanguage === undefined ? language : query.newsLanguage === "en" ? "en" : "th";
+  const api = goalApi();
+  const [ai, relatedNews] = await Promise.all([
     pinned && !analysisId
       ? missing
-      : await goalApi()
+      : api
           .getAiMatchAnalysis(
             id,
             { language, ...(analysisId ? { analysisId } : {}) },
@@ -53,12 +56,15 @@ export default async function MatchPage({
           )
           .catch((error: unknown) =>
             pinned && error instanceof ApiRequestError && error.status === 404 ? missing : null,
-          );
-  const newsLanguage =
-    query.newsLanguage === undefined ? language : query.newsLanguage === "en" ? "en" : "th";
-  const relatedNews = await goalApi()
-    .listMatchRelatedNews(id, { language: newsLanguage, limit: 4 })
-    .catch(() => null);
+          ),
+    api
+      .listMatchRelatedNews(
+        id,
+        { language: newsLanguage, limit: 4 },
+        { signal: AbortSignal.timeout(8_000) },
+      )
+      .catch(() => null),
+  ]);
 
   return (
     <>
