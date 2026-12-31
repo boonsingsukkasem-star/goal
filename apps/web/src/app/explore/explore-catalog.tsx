@@ -441,7 +441,7 @@ export function ExploreCatalog({
               Search The Pitch
             </h1>
             <p className="mt-3 max-w-2xl text-sm leading-6 text-muted-foreground sm:text-base">
-              ค้นหาลีก สโมสร และนักเตะจาก Football Catalog แล้วเปิดดูข้อมูลล่าสุดได้ทันที
+              ค้นหาลีก สโมสร หรือนักเตะ ถ้าลีกชื่อซ้ำให้เติมประเทศ เช่น Premier League England
             </p>
           </div>
 

@@ -56,6 +56,41 @@ describe("API-Football search pagination", () => {
     expect(data[2]).not.toHaveProperty("recentLeague");
     expect((await service.list("team", request)).data).toHaveLength(3);
   });
+  it("searches league and country together, retaining saved order for every cursor", async () => {
+    const rpc = vi
+      .fn()
+      .mockResolvedValueOnce({
+        data: [
+          { id: 11, name: "Premier League", country_name: "England" },
+          { id: 12, name: "Premier League 2", country_name: "England" },
+        ],
+        error: null,
+      })
+      .mockResolvedValueOnce({
+        data: [{ id: 12, name: "Premier League 2", country_name: "England" }],
+        error: null,
+      });
+    const request = vi.fn();
+    const service = new FootballProviderEntityService(
+      { getClient: () => ({ rpc }) } as never,
+      { request } as never,
+    );
+    const input = { query: "Premier League England", page: 1, perPage: 1 };
+    const first = await service.list("league", input);
+    expect(first).toMatchObject({
+      source: "saved",
+      hasMore: true,
+      data: [{ id: 11, country: "England" }],
+    });
+    const last = await service.list("league", { ...input, offset: 1, source: first.source });
+    expect(last).toMatchObject({ hasMore: false, data: [{ id: 12 }] });
+    expect(rpc).toHaveBeenLastCalledWith("search_football_leagues", {
+      p_query: input.query,
+      p_offset: 1,
+      p_limit: 2,
+    });
+    expect(request).not.toHaveBeenCalled();
+  });
   it("resends the identical saved query once through PostgREST after a transient JWT failure", async () => {
     const fetch = vi
       .fn<typeof globalThis.fetch>()

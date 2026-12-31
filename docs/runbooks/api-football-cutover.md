@@ -71,6 +71,8 @@ one live check per hour and defer calendar fan-out until access recovers. When d
 blocked account, check the provider's `/status` response for `errors.access` even on HTTP 200.
 Final matches are reconciled from persisted rows after disappearing from the live endpoint.
 
+League searches use the synced catalog first, rank exact names before partial matches and
+accept the country before or after the name (for example, `Premier League England`).
 League and team country labels come from API-Football. A missing country in a later fixture
 does not erase an earlier value. The catalog and comparison picker show the latest recorded
 completed league competition for teams with no country label, when available. This uses one

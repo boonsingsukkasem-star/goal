@@ -77,6 +77,29 @@ export class FootballProviderEntityService {
     kind: FootballCatalogEntityType,
     input: CatalogRequest,
   ): Promise<FootballProviderEntityPage> {
+    const client = this.supabase.getClient();
+    const start = input.offset ?? (input.page - 1) * input.perPage;
+    // The league catalog is synced in bulk. Searching it first supports country
+    // qualifiers and avoids spending live-score quota on known competitions.
+    if (kind === "league" && input.query && input.source !== "provider") {
+      const query = input.query;
+      const { data, error } = await readWithJwtRetry("football_catalog", () =>
+        client.rpc("search_football_leagues", {
+          p_query: query,
+          p_offset: start,
+          p_limit: input.perPage + 1,
+        }),
+      );
+      if (error) throw new ServiceUnavailableException("Football catalog is unavailable");
+      if (data?.length || input.source === "saved" || query.length < 3) {
+        return {
+          data: (data ?? []).slice(0, input.perPage).map((row: Row) => this.map(kind, row)),
+          hasMore: (data?.length ?? 0) > input.perPage,
+          source: "saved",
+          message: null,
+        };
+      }
+    }
     const useSearch = input.query && input.query.length >= 3;
     if (useSearch && input.source !== "saved") {
       try {
@@ -87,16 +110,15 @@ export class FootballProviderEntityService {
           throw error;
       }
     }
-    const client = this.supabase.getClient();
     const field = kind === "player" ? "display_name" : "name";
-    const start = input.offset ?? (input.page - 1) * input.perPage;
     const result = await readWithJwtRetry("football_catalog", () => {
       let query = client
         .from(tables[kind])
         .select("*")
         .not("api_football_id", "is", null)
-        .order(field)
-        .order("id");
+        .order(field);
+      if (kind === "league") query = query.order("country_name");
+      query = query.order("id");
       if (input.query) query = query.ilike(field, `%${input.query.replace(/[\\%_]/g, "\\$&")}%`);
       return query.range(start, start + input.perPage);
     });

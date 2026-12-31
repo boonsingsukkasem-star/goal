@@ -174,7 +174,7 @@ function Catalog({
         className="mt-6 rounded-md border border-border bg-surface px-5 py-4 font-body-thai text-base text-foreground"
         maxLength={80}
         onChangeText={setQuery}
-        placeholder={en ? "Premier League, Liverpool…" : "เช่น Premier League, Liverpool"}
+        placeholder={en ? "Try Premier League England" : "เช่น Premier League England"}
         placeholderTextColor={semanticColors.muted}
         returnKeyType="search"
         value={query}
