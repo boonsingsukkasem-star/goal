@@ -38,6 +38,10 @@ build to appear on an installed device.
 Run `pnpm test:theme` after changing the web shell, shared tokens, fonts or mobile
 styles. It checks CSS utility bindings and resolved NativeWind values, registered typefaces, logo paths,
 fill, viewBox and transform, tab order, icons, routes and Thai and English labels.
+It checks that the Expo root layout imports the stylesheet and compiles it for
+iOS and Android with the app's NativeWind preset and content paths. Missing or
+overridden navigation, score row, text and font styles fail CI even if the
+shared token values are correct.
 It compares both states of the account, search and LIVE buttons with the web
 header and its button variants. Bottom tab icons and labels are checked in both states.
 The web header and bottom bar must share the same base color. The native safe area,

@@ -1,5 +1,9 @@
+import { execFileSync } from "node:child_process";
+import console from "node:console";
 import { readFileSync, readdirSync } from "node:fs";
 import { createRequire } from "node:module";
+import process from "node:process";
+import { URL } from "node:url";
 import postcss from "postcss";
 import ts from "typescript";
 import { verifyMobileBrand } from "./mobile-brand.mjs";
@@ -290,6 +294,12 @@ for (const [index, state] of ["Active", "Inactive"].entries()) {
   expect(state + " LIVE text", nativeNav.get("live label")?.[index], colorClass(style, "text"));
 }
 const rootLayout = read("apps/mobile/app/_layout.tsx");
+const importsStyles = ts
+  .createSourceFile("_layout.tsx", rootLayout, ts.ScriptTarget.Latest)
+  .statements.some(
+    (node) => ts.isImportDeclaration(node) && node.moduleSpecifier.text === "../global.css",
+  );
+if (!importsStyles) problems.push("Expo root layout must import ../global.css");
 expect(
   "Expo screen background",
   rootLayout.match(/contentStyle:\s*\{\s*backgroundColor:\s*semanticColors\.(\w+)/)?.[1],
@@ -327,9 +337,52 @@ for (const [role, name, weight] of [
 }
 // Large headings need native metrics for Thai marks and English capitals on iOS.
 const defaultSizes = requireMobile("tailwindcss/defaultTheme").fontSize;
-for (const size of ["2xl", "3xl", "4xl", "5xl"]) {
+const headings = ["2xl", "3xl", "4xl", "5xl"];
+for (const size of headings) {
   if (resolved.fontSize[size] !== defaultSizes[size][0])
     problems.push("Let native fonts determine line height for text-" + size);
+}
+// Compile with each platform's preset and content globs. The resolved config
+// alone cannot tell us whether a class is emitted or overridden in global.css.
+const tailwindBin = requireMobile("tailwindcss/package.json").bin.tailwindcss;
+const tailwind = requireMobile.resolve("tailwindcss/" + tailwindBin);
+for (const platform of ["ios", "android"]) {
+  const output = execFileSync(process.execPath, [tailwind, "-i", "global.css"], {
+    cwd: new URL("../apps/mobile/", import.meta.url),
+    env: { ...process.env, NATIVEWIND_OS: platform },
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  const styles = new Map();
+  postcss.parse(output).walkRules((rule) => {
+    for (const selector of rule.selectors) {
+      const style = styles.get(selector) ?? new Map();
+      rule.walkDecls(({ prop, value }) => {
+        style.set(prop, value);
+      });
+      styles.set(selector, style);
+    }
+  });
+  function check(selector, property, value) {
+    expect(platform + " " + selector + " " + property, styles.get(selector)?.get(property), value);
+  }
+  for (const name of ["background", "navigation", "league", "surface", "primary"]) {
+    check(".bg-" + name, "background-color", semantic[name]);
+  }
+  check(".active\\:bg-surface-elevated:active", "background-color", semantic.surfaceElevated);
+  check(".border-border", "border-color", semantic.border);
+  for (const name of ["foreground", "muted", "primary", "accent", "primary-foreground"]) {
+    check(".text-" + name, "color", resolved.colors[name]);
+  }
+  for (const [name, [font]] of Object.entries(native.fontFamily)) {
+    check(".font-" + name, "font-family", font);
+  }
+  for (const size of headings) {
+    const selector = ".text-" + size;
+    check(selector, "font-size", defaultSizes[size][0]);
+    if (styles.get(selector)?.has("line-height"))
+      problems.push(platform + " " + selector + " must use native line height");
+  }
 }
 const base = parseFloat(vars.get("radius")) * 16;
 for (const size of ["sm", "md", "lg", "xl"]) {
@@ -393,5 +446,5 @@ if (problems.length) {
   process.exitCode = 1;
 } else
   console.log(
-    "Mobile theme matches the web score shell. Logo, app icons, splash, navigation, fixture rows, fonts, contrast, radii and Expo colors passed.",
+    "Mobile theme matches the web score shell. Compiled iOS and Android styles, logo, app icons, splash, navigation, fixture rows, fonts, contrast, radii and Expo colors passed.",
   );
