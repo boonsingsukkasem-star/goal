@@ -36,6 +36,7 @@ function setup() {
   );
   const notifications = { stageFixtureNotifications: vi.fn().mockResolvedValue(undefined) };
   const provider = {
+    getLeagues: vi.fn().mockResolvedValue([]),
     subscription: vi.fn().mockResolvedValue({ free: false }),
     getInplayLivescores: vi.fn().mockResolvedValue([]),
     getFixture: vi.fn().mockResolvedValue(fixture),
@@ -48,16 +49,17 @@ function setup() {
   };
   const football = { getFixture: vi.fn().mockResolvedValue({ id: 77, league: { id: 500 } }) };
   const aiOutbox = { dispatchPending: vi.fn() };
+  const queue = { publish: vi.fn().mockResolvedValue({ messageId: "queued" }) };
   const service = new FootballSyncService(
     provider as never,
     { getClient: () => client } as never,
-    {} as never,
+    queue as never,
     config as never,
     football as never,
     aiOutbox as never,
     notifications as never,
   );
-  return { service, provider, rpc, q, config, follows, notifications };
+  return { service, provider, rpc, q, config, follows, notifications, queue };
 }
 function match(id: number, code: string, minutesSinceKickoff: number) {
   const raw = apiFootballFixtureSchema.parse(fixture);
@@ -69,6 +71,31 @@ function match(id: number, code: string, minutesSinceKickoff: number) {
 }
 
 describe("followed fixture notifications", () => {
+  it("refreshes the core dates and only claimed extra dates on Free", async () => {
+    const { service, provider, rpc, queue } = setup();
+    provider.subscription.mockResolvedValue({ free: true });
+    const day = (offset: number) =>
+      new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
+    rpc
+      .mockResolvedValueOnce({ data: false, error: null })
+      .mockResolvedValueOnce({ data: [day(-2)], error: null });
+    await service.process(
+      {
+        type: "sync-fixture-window",
+        schemaVersion: 2,
+        startDate: day(-3),
+        endDate: day(3),
+        correlationId: "test",
+        requestedAt: new Date().toISOString(),
+      },
+      { deliveryCount: 1, messageId: "first" },
+    );
+    expect(rpc).toHaveBeenCalledWith("claim_football_calendar_days", {
+      p_candidates: [-2, 2, -3, 3].map(day),
+      p_limit: 4,
+    });
+    expect(queue.publish.mock.calls.map(([, job]) => job.date)).toEqual([0, -1, 1, -2].map(day));
+  });
   afterEach(() => {
     vi.unstubAllEnvs();
   });

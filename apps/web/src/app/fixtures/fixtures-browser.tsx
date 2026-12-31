@@ -173,6 +173,14 @@ export function FixturesBrowser({
           {feedIssue && (
             <p role="status" className="mb-4 text-sm text-muted-foreground">
               {feedIssue} · แสดงเฉพาะข้อมูลที่บันทึกไว้
+              <button
+                type="button"
+                className="ml-3 font-semibold text-foreground underline"
+                disabled={loading || finding}
+                onClick={() => void load(view)}
+              >
+                โหลดตารางอีกครั้ง
+              </button>
             </p>
           )}
           {error && (

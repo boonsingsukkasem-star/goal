@@ -1,6 +1,11 @@
 import type { FootballFixturePageDataItem } from "@goal-app/api-client";
 import { describe, expect, it } from "vitest";
-import { fixtureStatus, isFixtureFinished, isFixtureUpcoming } from "@/lib/fixture-status";
+import {
+  calendarWarning,
+  fixtureStatus,
+  isFixtureFinished,
+  isFixtureUpcoming,
+} from "@/lib/fixture-status";
 import {
   groupHomeFixtures,
   homeFixtureQuery,
@@ -22,6 +27,21 @@ const fixture = {
 } satisfies FootballFixturePageDataItem;
 
 describe("Home match calendar", () => {
+  it("does not describe a gap as a confirmed empty calendar", () => {
+    const feed = {
+      plan: "free" as const,
+      refreshSeconds: 3600,
+      calendarFrom: null,
+      calendarTo: null,
+      calendarUpdatedAt: new Date().toISOString(),
+      liveUpdatedAt: null,
+      issueCode: null,
+    };
+    expect(calendarWarning({ ...feed, missingCalendarDates: ["2026-12-26"] })).toContain(
+      "ยังตรวจโปรแกรมไม่ครบ",
+    );
+    expect(calendarWarning({ ...feed, missingCalendarDates: [] })).toBeNull();
+  });
   it("includes tomorrow at 02:00 Bangkok but excludes tomorrow at 06:00", () => {
     const query = homeFixtureQuery("2026-09-17", "all");
     expect(query.from).toBe("2026-09-16T17:00:00.000Z");
@@ -64,6 +84,7 @@ describe("Home match calendar", () => {
       { ...first, id: 3, round: { id: 21, name: "2" } },
     ]);
     expect(groups).toHaveLength(3);
+    expect(groups[0]?.seasonId).toBe(fixture.seasonId);
     expect(groups[0]?.fixtures.map((row) => row.id)).toEqual([1, 2]);
     expect(groups[2]?.date).toBe("2026-09-18");
   });

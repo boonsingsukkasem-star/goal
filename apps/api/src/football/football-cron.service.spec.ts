@@ -30,6 +30,39 @@ function setup(acquired = true) {
 }
 
 describe("FootballCronService", () => {
+  it("fills only claimed dates on first-page reads when global timestamps are fresh", async () => {
+    vi.stubEnv("VERCEL_ENV", "production");
+    const { service, queue, rpc } = setup();
+    rpc.mockReset().mockResolvedValue({ data: ["2026-12-25"], error: null });
+    const now = new Date().toISOString();
+    const feed = {
+      plan: "free" as const,
+      refreshSeconds: 3600,
+      calendarFrom: null,
+      calendarTo: null,
+      calendarUpdatedAt: now,
+      liveUpdatedAt: now,
+      issueCode: null,
+      missingCalendarDates: ["2026-12-24", "2026-12-25"],
+    };
+    await service.refreshFeedIfDue({ order: "desc" }, feed);
+    await service.refreshFeedIfDue({ cursor: "next" }, feed);
+    await service.refreshFeedIfDue({ liveOnly: true }, feed);
+    await service.refreshFeedIfDue({}, { ...feed, issueCode: "quota" });
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(rpc).toHaveBeenCalledWith("claim_football_calendar_days", {
+      p_candidates: ["2026-12-25", "2026-12-24"],
+      p_limit: 2,
+    });
+    expect(queue.publish).toHaveBeenCalledTimes(1);
+    expect(queue.publish).toHaveBeenCalledWith(
+      "football-sync",
+      expect.objectContaining({ type: "sync-fixture-page", date: "2026-12-25", page: 1 }),
+      expect.objectContaining({
+        idempotencyKey: expect.stringContaining("api-football:calendar:2026-12-25:"),
+      }),
+    );
+  });
   afterEach(() => {
     vi.unstubAllEnvs();
   });

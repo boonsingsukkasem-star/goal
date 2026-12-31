@@ -227,10 +227,14 @@ export class FootballReadService {
     const rows = (data ?? []) as unknown as DataRow[];
     const hasMore = rows.length > parsed.data.limit;
     const pageRows = rows.slice(0, parsed.data.limit);
-    const participants = await this.participantsFor(pageRows.map((row) => Number(row.id)));
+    const [participants, feed] = await Promise.all([
+      this.participantsFor(pageRows.map((row) => Number(row.id))),
+      this.feedStatus(
+        parsed.data.liveOnly || parsed.data.status === "played" ? undefined : { from, to },
+      ),
+    ]);
     const summaries = pageRows.map((row) => this.mapSummary(row, participants));
     const last = summaries.at(-1);
-    const feed = await this.feedStatus();
     return footballFixturePageSchema.parse({
       feed,
       data: summaries,
@@ -239,7 +243,7 @@ export class FootballReadService {
     });
   }
 
-  private async feedStatus() {
+  private async feedStatus(range?: { from: string; to: string }) {
     const { data, error } = await this.supabase
       .getClient()
       .from("football_feed_status")
@@ -257,7 +261,19 @@ export class FootballReadService {
       liveUpdatedAt: iso(data.live_updated_at),
       issueCode: data.issue_code,
     });
-    return parsed.success ? parsed.data : null;
+    if (!parsed.success) return null;
+    if (range) {
+      const p_from = new Date(range.from).toISOString().slice(0, 10);
+      const p_to = new Date(range.to).toISOString().slice(0, 10);
+      if (Date.parse(p_to) - Date.parse(p_from) <= 62 * 86_400_000) {
+        const missing = await this.supabase
+          .getClient()
+          .rpc("missing_football_calendar_days", { p_from, p_to });
+        if (missing.error || !Array.isArray(missing.data)) parsed.data.issueCode ??= "sync";
+        else parsed.data.missingCalendarDates = missing.data;
+      }
+    }
+    return parsed.data;
   }
 
   async getFixture(fixtureId: number) {

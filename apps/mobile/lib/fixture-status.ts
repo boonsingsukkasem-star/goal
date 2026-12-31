@@ -60,6 +60,10 @@ export function feedWarning(feed: Feed, live = false, en = false) {
       : "ยังไม่ทราบสถานะการอัปเดตผลฟุตบอล ข้อมูลอาจไม่ครบ";
   const updatedAt = live ? feed.liveUpdatedAt : feed.calendarUpdatedAt;
   if (!feed.issueCode) {
+    if (!live && feed.missingCalendarDates?.length)
+      return en
+        ? "Some dates have not been checked yet. Matches may be missing."
+        : "ยังตรวจโปรแกรมไม่ครบทุกวันในช่วงนี้ บางคู่อาจยังไม่แสดง";
     if (!updatedAt)
       return en
         ? "Waiting for data from the football provider."

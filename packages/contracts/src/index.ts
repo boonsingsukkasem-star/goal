@@ -176,6 +176,7 @@ export const footballFeedStatusSchema = z.object({
   calendarFrom: z.iso.date().nullable(),
   calendarTo: z.iso.date().nullable(),
   calendarUpdatedAt: z.iso.datetime().nullable(),
+  missingCalendarDates: z.array(z.iso.date()).max(63).optional(),
   liveUpdatedAt: z.iso.datetime().nullable(),
   issueCode: z.string().nullable(),
 });

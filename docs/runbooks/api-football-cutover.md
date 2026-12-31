@@ -24,7 +24,12 @@ standings and reports plan restrictions. Opening a match hydrates stale
 or missing details under a per-match lease. The read response remains available on provider failure.
 
 Run `pnpm providers:check` to check the local subscription. When `/status` reports Free, the app
-requests yesterday, today and tomorrow. Each hourly scan makes up to three football data
+refreshes yesterday, today and tomorrow. The daily worker also claims up to four missing
+UTC dates nearest today. First-page calendar reads can claim two gaps at a time. Both share
+a database cap of eight extra dates per UTC day within 31 days of today. Each successful
+whole-day write records coverage even for an empty result. A past day last checked before
+its close needs a new check. The clients use `feed.missingCalendarDates` for ranges up to
+63 UTC days to flag partial data. Each hourly scan makes up to three football data
 requests, in addition to the cached subscription check. It fetches live games first, then
 checks today's unresolved fixtures against the UTC calendar. During the first six hours of a
 UTC day or after a missed rollover, unresolved fixtures from yesterday can take the third

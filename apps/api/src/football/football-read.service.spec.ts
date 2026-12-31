@@ -37,6 +37,33 @@ function service(
 }
 
 describe("FootballReadService", () => {
+  it("checks the full UTC span of a Bangkok date even when the calendar was refreshed", async () => {
+    const rpc = vi.fn().mockResolvedValue({ data: ["2026-12-26"], error: null });
+    const from = vi.fn((table: string) =>
+      queryResult(
+        table === "football_feed_status"
+          ? {
+              plan: "free",
+              refresh_seconds: 3600,
+              calendar_from: null,
+              calendar_to: null,
+              calendar_updated_at: new Date().toISOString(),
+              issue_code: null,
+            }
+          : [],
+      ),
+    );
+    const api = service({ from, rpc } as never);
+    const range = { from: "2026-12-27T00:00:00+07:00", to: "2026-12-28T05:59:59+07:00" };
+    expect((await api.listFixtures(range)).feed?.missingCalendarDates).toEqual(["2026-12-26"]);
+    expect(rpc).toHaveBeenCalledWith("missing_football_calendar_days", {
+      p_from: "2026-12-26",
+      p_to: "2026-12-27",
+    });
+    await api.listFixtures({ ...range, liveOnly: true });
+    await api.listFixtures({ ...range, status: "played" });
+    expect(rpc).toHaveBeenCalledTimes(1);
+  });
   it.each(["HT", "INPLAY_1ST_HALF", "NS", "TBD"])(
     "does not present archived %s snapshots as current games",
     async (code) => {

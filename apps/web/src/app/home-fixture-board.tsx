@@ -295,7 +295,6 @@ export function HomeFixtureBoard({
           ) : (
             liveScanLabel(page.feed)
           )}
-          {!liveOnly && page.feed.plan === "free" && " · โปรแกรมใหม่ครอบคลุมเมื่อวานถึงพรุ่งนี้"}
         </p>
       )}
       {failure && (
@@ -355,9 +354,7 @@ export function HomeFixtureBoard({
                 ? "ขณะนี้ไม่มีข้อมูลที่บันทึกไว้สำหรับช่วงนี้"
                 : waitingForLive
                   ? "เลือกทั้งหมดเพื่อดูโปรแกรมวันนี้ หรือเปิดผลการแข่งขันล่าสุดที่บันทึกไว้"
-                  : page.feed?.plan === "free"
-                    ? "แพ็กเกจปัจจุบันดึงข้อมูลใหม่ได้เฉพาะเมื่อวาน วันนี้ และพรุ่งนี้ วันที่อื่นอาจยังไม่เคยถูกบันทึก"
-                    : "อาจไม่มีคู่แข่งในช่วงที่เลือก หรือข้อมูลยังไม่ถูกซิงก์ ลองเลือกวันอื่นหรือเปลี่ยนตัวกรอง"
+                  : "ลองเลือกวันอื่นหรือเปลี่ยนตัวกรองการแข่งขัน"
             }
           />
         ) : null}
@@ -370,7 +367,10 @@ export function HomeFixtureBoard({
                   : homeDateLabel(group.date, today)}
               </h3>
             )}
-            <Link className="mb-3 flex items-center gap-3" href={`/league/${group.league.id}`}>
+            <Link
+              className="mb-3 flex items-center gap-3"
+              href={`/league/${group.league.id}${group.seasonId ? `?seasonId=${group.seasonId}` : ""}`}
+            >
               <FootballEntityAvatar
                 className="size-9 shrink-0 border-0 bg-transparent"
                 imageUrl={group.league.imageUrl}

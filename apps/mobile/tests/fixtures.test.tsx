@@ -44,6 +44,13 @@ describe("FixturesScreen", () => {
     expect(feedWarning(missed)).toContain("24 ชั่วโมง");
     expect(feedWarning(missed, false, true)).toContain("24 hours");
     expect(feedWarning({ ...feed, calendarUpdatedAt: new Date().toISOString() })).toBeNull();
+    const gap = {
+      ...feed,
+      calendarUpdatedAt: new Date().toISOString(),
+      missingCalendarDates: ["2026-12-03"],
+    };
+    expect(feedWarning(gap)).toContain("ยังตรวจโปรแกรมไม่ครบ");
+    expect(feedWarning(gap, false, true)).toContain("Some dates");
   });
 
   it("distinguishes provider outages from empty days and filters by match state", async () => {

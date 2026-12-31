@@ -17,6 +17,7 @@ import { ApiFootballService } from "./provider/api-football.service";
 import type { Environment } from "../config/environment";
 import { SupabaseAdminService } from "../auth/supabase-admin.service";
 import { VercelQueuePublisher } from "../platform/queue/vercel-queue.publisher";
+import { claimCalendarDays, publishCalendarDay } from "./football-calendar";
 
 function secureStringEqual(actual: string, expected: string): boolean {
   return timingSafeEqual(
@@ -70,6 +71,14 @@ export class FootballCronService {
     // Probe subscription recovery with one live job before fanning out calendar jobs.
     if (!blocked && age(feed?.calendarUpdatedAt) >= day) {
       jobs.push(this.enqueueDue("calendar", 3600, () => this.publishDailyWindow(now)));
+    } else if (!blocked && !query.liveOnly && feed?.missingCalendarDates?.length) {
+      const dates = [...feed.missingCalendarDates];
+      if (query.order === "desc") dates.reverse();
+      jobs.push(
+        claimCalendarDays(this.supabase, dates, 2).then((claimed) =>
+          Promise.all(claimed.map((date) => publishCalendarDay(this.queue, date, now))),
+        ),
+      );
     }
     const results = await Promise.allSettled(jobs);
     for (const result of results) {

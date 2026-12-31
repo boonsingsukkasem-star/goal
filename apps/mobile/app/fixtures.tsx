@@ -175,7 +175,21 @@ function Calendar({ historyDate, en }: { historyDate?: string; en: boolean }) {
             </Pressable>
           </View>
         )}
-        {warning && <Text className="mt-4 font-body-thai text-primary">{warning}</Text>}
+        {warning && (
+          <View className="mt-4">
+            <Text className="font-body-thai text-primary">{warning}</Text>
+            <Pressable
+              accessibilityRole="button"
+              disabled={loading}
+              onPress={() => void load(mode, dateKey)}
+              className="self-start py-3"
+            >
+              <Text className="font-body-thai text-foreground underline">
+                {en ? "Refresh fixtures" : "โหลดตารางอีกครั้ง"}
+              </Text>
+            </Pressable>
+          </View>
+        )}
         {loading && fixtures.length === 0 ? (
           <ActivityIndicator className="mt-16" color="#FFD700" />
         ) : error && fixtures.length === 0 ? (

@@ -62,6 +62,8 @@ export function isLiveScanStale(feed: Feed, now = Date.now()) {
 export function calendarWarning(feed: Feed, now = Date.now()) {
   const issue = feedIssueMessage(feed?.issueCode);
   if (!feed || issue) return issue;
+  if (feed.missingCalendarDates?.length)
+    return "ยังตรวจโปรแกรมไม่ครบทุกวันในช่วงนี้ บางคู่อาจยังไม่แสดง";
   const checked = Date.parse(feed.calendarUpdatedAt ?? "");
   if (!Number.isFinite(checked) || now - checked > 24 * 60 * 60_000)
     return "โปรแกรมการแข่งขันยังไม่ได้รับการอัปเดตในรอบ 24 ชั่วโมง";

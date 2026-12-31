@@ -54,6 +54,7 @@ export function groupHomeFixtures(
       key: string;
       date: string;
       league: FootballFixturePageDataItem["league"];
+      seasonId: FootballFixturePageDataItem["seasonId"];
       stage: FootballFixturePageDataItem["stage"];
       round: FootballFixturePageDataItem["round"];
       fixtures: FootballFixturePageDataItem[];
@@ -71,6 +72,7 @@ export function groupHomeFixtures(
         key,
         date,
         league: fixture.league,
+        seasonId: fixture.seasonId,
         stage: fixture.stage,
         round: fixture.round,
         fixtures: [fixture],

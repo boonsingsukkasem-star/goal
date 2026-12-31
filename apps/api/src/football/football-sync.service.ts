@@ -10,6 +10,7 @@ import { AiOutboxService } from "../platform/queue/ai-outbox.service";
 import { NotificationsService } from "../notifications/notifications.service";
 import { VercelQueuePublisher } from "../platform/queue/vercel-queue.publisher";
 import { FootballReadService } from "./football-read.service";
+import { claimCalendarDays, publishCalendarDay } from "./football-calendar";
 import { ApiFootballRequestError, ApiFootballService } from "./provider/api-football.service";
 import { liveStatusCodes, type ApiFootballFixture } from "./provider/api-football.schemas";
 import { calculateMomentum, momentumModelVersion, type StatSnapshot } from "./football-momentum";
@@ -134,29 +135,23 @@ export class FootballSyncService {
       await this.syncCatalog();
       const plan = await this.provider.subscription();
       const today = new Date();
-      const dates = plan.free
-        ? [-1, 0, 1].map((offset) =>
-            new Date(today.getTime() + offset * 86400000).toISOString().slice(0, 10),
-          )
-        : this.datesBetween(job.startDate, job.endDate);
       const midnight = Date.parse(today.toISOString().slice(0, 10));
+      const dates = this.datesBetween(job.startDate, job.endDate);
       dates.sort((a, b) => Math.abs(Date.parse(a) - midnight) - Math.abs(Date.parse(b) - midnight));
-      for (const date of dates) {
-        await this.queue.publish(
-          "football-sync",
-          {
-            correlationId: randomUUID(),
-            date,
-            page: 1,
-            requestedAt: new Date().toISOString(),
-            schemaVersion: 2,
-            type: "sync-fixture-page",
-          },
-          {
-            idempotencyKey: `api-football:calendar:${date}:${job.requestedAt.slice(0, 10)}`,
-            retentionSeconds: 86400,
-          },
+      if (plan.free) {
+        // Keep the three daily refreshes independent of any catch-up failure.
+        const core = [0, -1, 1].map((offset) =>
+          new Date(midnight + offset * 86400000).toISOString().slice(0, 10),
         );
+        for (const date of core) await publishCalendarDay(this.queue, date, today);
+        const extra = await claimCalendarDays(
+          this.supabase,
+          dates.filter((date) => !core.includes(date)),
+          4,
+        );
+        for (const date of extra) await publishCalendarDay(this.queue, date, today);
+      } else {
+        for (const date of dates) await publishCalendarDay(this.queue, date, today);
       }
       return { type: job.type };
     }
