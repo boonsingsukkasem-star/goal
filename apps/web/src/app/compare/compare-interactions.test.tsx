@@ -167,6 +167,75 @@ describe("comparison interactions", () => {
     });
     expect(document.body.textContent).toContain("Private verdict");
   });
+  it("does not report an empty history when only upcoming games loaded, and retries one side", async () => {
+    const fixture = {
+      id: 71,
+      startsAt: "2026-05-08T18:00:00Z",
+      name: "A vs B",
+      state: { code: "NS" },
+      homeScore: null,
+      awayScore: null,
+    };
+    api.profile
+      .mockResolvedValueOnce({ ...teamProfile(19), fixtures: [fixture], fixturesIncomplete: true })
+      .mockResolvedValueOnce({
+        ...teamProfile(22),
+        fixtures: [{ ...fixture, id: 72, state: { code: "FT" }, homeScore: 0, awayScore: 2 }],
+      })
+      .mockResolvedValueOnce(teamProfile(19));
+    await openLink({ entityType: "team", leftId: "19", rightId: "22" });
+    expect(document.body.textContent).toContain("โหลดข้อมูลการแข่งขันได้ไม่ครบ");
+    expect(document.body.textContent).not.toContain("ยังไม่มีการแข่งขันล่าสุด");
+    expect(document.querySelector('a[href="/match/71"]')).toBeNull();
+    expect(document.querySelector('a[href="/match/72"]')?.textContent).toContain("0–2");
+    await act(async () =>
+      document
+        .querySelector<HTMLButtonElement>('[aria-label="ลองโหลดโปรไฟล์ A อีกครั้ง"]')!
+        .click(),
+    );
+    expect(api.profile.mock.calls.map(([id]) => id)).toEqual([19, 22, 19]);
+    expect(document.body.textContent).not.toContain("โหลดข้อมูลการแข่งขันได้ไม่ครบ");
+    expect(document.body.textContent).toContain("ยังไม่มีการแข่งขันล่าสุด");
+    expect(api.request).not.toHaveBeenCalled();
+  });
+  it("keeps verified player history on failed retries and displays only reported stats in Bangkok time", async () => {
+    const profile = {
+      player: players[0],
+      recentFixtures: [
+        {
+          fixtureId: 75,
+          fixtureName: "A vs B",
+          startsAt: "2026-05-08T18:00:00Z",
+          participation: "substitute",
+          minutes: 18,
+          goals: 0,
+          assists: null,
+          jerseyNumber: null,
+        },
+      ],
+    };
+    api.profile
+      .mockResolvedValueOnce({ ...profile, fixturesIncomplete: true })
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce(profile);
+    await openLink({ entityType: "player", leftId: "1" });
+    for (let i = 0; i < 2; i++) {
+      const match = document.querySelector('a[href="/match/75"]');
+      expect(match?.querySelector("time")?.textContent).toContain("9 พ.ค.");
+      expect(match?.textContent).toContain("ลงสำรอง · 18 นาที · 0 ประตู");
+      expect(match?.textContent).not.toContain("แอสซิสต์");
+      expect(match?.textContent).not.toContain("#");
+      expect(document.body.textContent).toContain("โหลดข้อมูลการแข่งขันได้ไม่ครบ");
+      await act(async () =>
+        document
+          .querySelector<HTMLButtonElement>('[aria-label="ลองโหลดโปรไฟล์ A อีกครั้ง"]')!
+          .click(),
+      );
+    }
+    expect(document.body.textContent).not.toContain("โหลดข้อมูลการแข่งขันได้ไม่ครบ");
+    expect(document.querySelector('a[href="/match/75"]')).not.toBeNull();
+    expect(api.request).not.toHaveBeenCalled();
+  });
   it("rejects mismatched IDs and retries only the failed side without using AI", async () => {
     api.profile
       .mockResolvedValueOnce(teamProfile(99))

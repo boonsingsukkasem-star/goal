@@ -13,6 +13,7 @@ import {
 } from "@/components/football/profile-shell";
 import { StatePanel } from "@/components/shared/state-panel";
 import { goalApi } from "@/lib/api";
+import { playerMatchStats } from "@/lib/player-match";
 
 export default async function PlayerPage({ params }: { params: Promise<{ playerId: string }> }) {
   await connection();
@@ -60,19 +61,7 @@ export default async function PlayerPage({ params }: { params: Promise<{ playerI
             />
           ) : (
             profile.recentFixtures.map((fixture) => {
-              const participation = {
-                starter: "ตัวจริง",
-                substitute: "ลงสำรอง",
-                unused: "สำรองไม่ได้ลงสนาม",
-                unknown: null,
-              }[fixture.participation ?? "unknown"];
-              const stats = [
-                participation,
-                fixture.minutes != null ? `${fixture.minutes} นาที` : null,
-                fixture.goals != null ? `${fixture.goals} ประตู` : null,
-                fixture.assists != null ? `${fixture.assists} แอสซิสต์` : null,
-                fixture.rating != null ? `เรตติ้ง ${fixture.rating}` : null,
-              ].filter(Boolean);
+              const stats = playerMatchStats(fixture);
               return (
                 <article
                   className="border border-border bg-background p-4 [overflow-wrap:anywhere] hover:border-primary/60"
@@ -103,7 +92,7 @@ export default async function PlayerPage({ params }: { params: Promise<{ playerI
                     {fixture.teamName || "ดูข้อมูลทีม"}
                   </Link>
                   {stats.length > 0 && (
-                    <p className="mt-1 text-sm leading-6 tabular-nums">{stats.join(" · ")}</p>
+                    <p className="mt-1 text-sm leading-6 tabular-nums">{stats}</p>
                   )}
                 </article>
               );

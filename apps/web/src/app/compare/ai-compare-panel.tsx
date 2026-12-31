@@ -1,6 +1,6 @@
 "use client";
 
-import { teamContext } from "@goal-app/config";
+import { defaultTimeZone, teamContext } from "@goal-app/config";
 import {
   ApiRequestError,
   getAiComparison,
@@ -38,6 +38,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { configureGoalBrowserApi } from "@/lib/api-browser";
+import { playerMatchStats } from "@/lib/player-match";
 import { isFixtureFinished } from "@/lib/fixture-status";
 import { footballCatalogName as itemName } from "@/lib/football-catalog";
 
@@ -49,7 +50,7 @@ type ComparableItem = Extract<
   { entityType: EntityType }
 >;
 type EntityProfile = FootballPlayerProfile | FootballTeamProfile;
-type ProfileState = EntityProfile | "error" | null;
+type ProfileState = (EntityProfile & { refreshing?: boolean }) | "error" | null;
 function profileOption(profile: ProfileState): ComparableItem | null {
   if (!profile || profile === "error") return null;
   return "player" in profile
@@ -124,7 +125,7 @@ export function pendingComparison(raw: string | null, now: number) {
 
 export function recentTeamFixtures(fixtures: FootballTeamProfile["fixtures"]) {
   return fixtures
-    .filter(isFixtureFinished)
+    .filter((fixture) => !fixture.isLive && isFixtureFinished(fixture))
     .sort((a, b) => Date.parse(b.startsAt) - Date.parse(a.startsAt))
     .slice(0, 5);
 }
@@ -239,13 +240,14 @@ export function AiComparePanel({
       side: "left" | "right",
       item: Pick<ComparableItem, "entityType" | "id">,
       restore = false,
+      previous?: EntityProfile,
     ) => {
       profiles.current[side]?.abort();
       const controller = new AbortController();
       profiles.current[side] = controller;
       const { signal } = controller;
       const update = side === "left" ? setLeftProfile : setRightProfile;
-      update(null);
+      update(previous ? { ...previous, refreshing: true } : null);
       try {
         configureClient();
         const profile =
@@ -255,7 +257,7 @@ export function AiComparePanel({
         if (signal.aborted) return;
         const option = profileOption(profile);
         if (!option || option.id !== item.id || option.entityType !== item.entityType) {
-          update("error");
+          update(previous ?? "error");
           return;
         }
         if (restore) {
@@ -265,7 +267,7 @@ export function AiComparePanel({
         }
         update(profile);
       } catch {
-        if (!signal.aborted) update("error");
+        if (!signal.aborted) update(previous ?? "error");
       }
     },
     [],
@@ -503,7 +505,9 @@ export function AiComparePanel({
       : "/login?next=/compare";
   const retryProfile = (side: "left" | "right", item: ComparableItem | null) => {
     const id = waiting[side];
-    if (item) void loadProfile(side, item);
+    const profile = side === "left" ? leftProfile : rightProfile;
+    if (item)
+      void loadProfile(side, item, false, profile && profile !== "error" ? profile : undefined);
     else if (id) void loadProfile(side, { entityType, id }, true);
   };
 
@@ -1146,10 +1150,27 @@ function RecentContext({
   profile: ProfileState;
   side: "A" | "B";
 }) {
-  const recent =
-    profile && profile !== "error" && !isPlayerProfile(profile)
-      ? recentTeamFixtures(profile.fixtures)
-      : [];
+  const valid = profile && profile !== "error" ? profile : null;
+  const recent = !valid
+    ? []
+    : isPlayerProfile(valid)
+      ? valid.recentFixtures.slice(0, 5).map((fixture) => ({
+          id: fixture.fixtureId,
+          name: fixture.fixtureName,
+          startsAt: fixture.startsAt,
+          score: fixture.jerseyNumber == null ? null : "#" + fixture.jerseyNumber,
+          stats: playerMatchStats(fixture),
+        }))
+      : recentTeamFixtures(valid.fixtures).map((fixture) => ({
+          id: fixture.id,
+          name: fixture.name,
+          startsAt: fixture.startsAt,
+          score:
+            fixture.homeScore == null || fixture.awayScore == null
+              ? fixture.state.code
+              : fixture.homeScore + "–" + fixture.awayScore,
+          stats: null,
+        }));
   return (
     <Card className="bg-surface-elevated">
       <CardHeader className="flex flex-row items-center justify-between gap-3">
@@ -1168,71 +1189,56 @@ function RecentContext({
           <p className="py-8 text-center text-sm text-muted-foreground">
             เลือกข้อมูลเพื่อดูประวัติล่าสุด
           </p>
-        ) : profile === "error" ? (
-          <div role="alert" className="flex items-center justify-between gap-3 text-sm">
-            โหลดโปรไฟล์ไม่สำเร็จ
+        ) : !profile ? (
+          <p className="py-8 text-center text-sm text-muted-foreground" role="status">
+            กำลังโหลดโปรไฟล์…
+          </p>
+        ) : profile === "error" || valid?.fixturesIncomplete ? (
+          <div
+            role={profile === "error" ? "alert" : "status"}
+            className="flex items-center justify-between gap-3 text-sm"
+          >
+            {profile === "error" ? "โหลดโปรไฟล์ไม่สำเร็จ" : "โหลดข้อมูลการแข่งขันได้ไม่ครบ"}
             <Button
               aria-label={`ลองโหลดโปรไฟล์ ${side} อีกครั้ง`}
+              disabled={valid?.refreshing}
               type="button"
               variant="outline"
               size="sm"
               onClick={onRetry}
             >
-              ลองใหม่
+              {valid?.refreshing ? "กำลังโหลด…" : "ลองใหม่"}
             </Button>
           </div>
-        ) : !profile ? (
-          <p className="py-8 text-center text-sm text-muted-foreground" role="status">
-            กำลังโหลดโปรไฟล์…
-          </p>
-        ) : isPlayerProfile(profile) ? (
-          profile.recentFixtures.length > 0 ? (
-            <div className="divide-y divide-border font-label text-xs">
-              {profile.recentFixtures.slice(0, 5).map((fixture) => (
-                <Link
-                  className="grid grid-cols-[4.5rem_1fr_auto] gap-3 py-3 hover:text-primary"
-                  href={`/match/${fixture.fixtureId}`}
-                  key={fixture.fixtureId}
-                >
-                  <time dateTime={fixture.startsAt}>
-                    {new Intl.DateTimeFormat("th-TH", { day: "2-digit", month: "short" }).format(
-                      new Date(fixture.startsAt),
-                    )}
-                  </time>
-                  <span className="truncate">{fixture.fixtureName}</span>
-                  <span className="text-muted-foreground">#{fixture.jerseyNumber ?? "–"}</span>
-                </Link>
-              ))}
-            </div>
-          ) : (
-            <p className="py-8 text-center text-sm text-muted-foreground">
-              ยังไม่มีการแข่งขันล่าสุด
-            </p>
-          )
-        ) : recent.length > 0 ? (
+        ) : !recent.length ? (
+          <p className="py-8 text-center text-sm text-muted-foreground">ยังไม่มีการแข่งขันล่าสุด</p>
+        ) : null}
+        {recent.length > 0 && (
           <div className="divide-y divide-border font-label text-xs">
             {recent.map((fixture) => (
               <Link
-                className="grid grid-cols-[4.5rem_1fr_auto] gap-3 py-3 hover:text-primary"
+                className="grid grid-cols-[4.5rem_minmax(0,1fr)_auto] gap-x-3 gap-y-1 py-3 hover:text-primary"
                 href={`/match/${fixture.id}`}
+                prefetch={false}
                 key={fixture.id}
               >
                 <time dateTime={fixture.startsAt}>
-                  {new Intl.DateTimeFormat("th-TH", { day: "2-digit", month: "short" }).format(
-                    new Date(fixture.startsAt),
-                  )}
+                  {new Intl.DateTimeFormat("th-TH", {
+                    day: "2-digit",
+                    month: "short",
+                    timeZone: defaultTimeZone,
+                  }).format(new Date(fixture.startsAt))}
                 </time>
                 <span className="truncate">{fixture.name}</span>
-                <span className="text-muted-foreground">
-                  {fixture.homeScore === null || fixture.awayScore === null
-                    ? fixture.state.code
-                    : `${fixture.homeScore}–${fixture.awayScore}`}
-                </span>
+                <span className="text-muted-foreground">{fixture.score}</span>
+                {fixture.stats && (
+                  <span className="col-span-2 col-start-2 font-body text-muted-foreground">
+                    {fixture.stats}
+                  </span>
+                )}
               </Link>
             ))}
           </div>
-        ) : (
-          <p className="py-8 text-center text-sm text-muted-foreground">ยังไม่มีการแข่งขันล่าสุด</p>
         )}
       </CardContent>
     </Card>
