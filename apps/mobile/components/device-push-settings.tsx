@@ -84,7 +84,16 @@ export function DevicePushSettings({ userId, en }: { userId: string; en: boolean
     }
   }
 
-  if (status === "signing-out" || status === "inbox-only") return null;
+  if (status === "signing-out") return null;
+  if (status === "inbox-only") {
+    return (
+      <Text className="mt-4 font-body-thai text-sm text-muted">
+        {en
+          ? "Alerts appear in your inbox in Community. This version does not send push notifications to your device."
+          : "ดูการแจ้งเตือนได้ในกล่องแจ้งเตือนที่หน้า Community แอปเวอร์ชันนี้ยังไม่ส่ง Push ไปที่อุปกรณ์"}
+      </Text>
+    );
+  }
   if (status === "unsupported") {
     return (
       <Text className="mt-4 font-body-thai text-sm text-muted">

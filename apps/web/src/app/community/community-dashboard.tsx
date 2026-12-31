@@ -2,6 +2,10 @@
 
 import {
   communityMatchName,
+  communitySections,
+  loadMemberSection,
+  memberRead,
+  type CommunitySection,
   confirmNotificationRead,
   feedAfterRemoval,
   feedReasonLabels,
@@ -16,7 +20,7 @@ import {
   notificationStatusLabels,
   watchNotificationHistory,
   watchCommunityScores,
-  type ScoreFailure,
+  type ScoreSection,
   preferenceChanges,
   removeMyFavorite,
   unfollowMatch,
@@ -30,7 +34,7 @@ import {
 } from "@goal-app/api-client";
 import { communityMatchInfo, leagueLabel, favoriteLabel } from "@goal-app/config";
 import Link from "next/link";
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { matchAiHref, matchAlertHref } from "@/app/match/match-ai-link";
 import { newsHref, storyHref } from "@/components/news/news-links";
@@ -106,6 +110,13 @@ function GuestDashboard() {
   );
 }
 
+const sectionLabels: Record<CommunitySection, string> = {
+  favorites: "รายการโปรด",
+  follows: "แมตช์ที่ติดตาม",
+  feed: "Feed",
+  preferences: "การตั้งค่าแจ้งเตือน",
+  history: "ประวัติการแจ้งเตือน",
+};
 function PersonalDashboard() {
   const [favorites, setFavorites] = useState<FavoritesResponse["data"]>([]);
   const [follows, setFollows] = useState<MatchFollowsResponse["data"]>([]);
@@ -119,32 +130,44 @@ function PersonalDashboard() {
   const preferences = savedPreferences && { ...savedPreferences, ...edits };
   const changes = savedPreferences ? preferenceChanges(savedPreferences, edits) : {};
   const hasChanges = Object.keys(changes).length > 0;
-  const [loaded, setLoaded] = useState(false);
+  const [pending, setPending] = useState<readonly CommunitySection[]>(communitySections);
+  const loaded = pending.length < communitySections.length;
+  const [attempt, reload] = useState(0);
+  const [inboxAttempt, reloadInbox] = useState(0);
+  const saveVersion = useRef(0);
+  const followVersion = useRef(0);
+  const pageRequest = useRef<AbortController | null>(null);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string[]>([]);
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
 
-  const [scoreFailed, setScoreFailed] = useState<ScoreFailure>(null);
+  const [scoreFailures, setScoreFailures] = useState<Record<ScoreSection, boolean>>({
+    feed: false,
+    follows: false,
+  });
+  const scoreFailed = scoreFailures.feed || scoreFailures.follows;
+  const settle = useCallback((key: CommunitySection, error: boolean) => {
+    if (!error && (key === "feed" || key === "follows"))
+      setScoreFailures((current) => (current[key] ? { ...current, [key]: false } : current));
+    setPending((current) => (current.includes(key) ? current.filter((x) => x !== key) : current));
+    const label = sectionLabels[key];
+    setFailed((current) =>
+      error ? [...current.filter((x) => x !== label), label] : current.filter((x) => x !== label),
+    );
+  }, []);
+  const scoresReady = !pending.includes("follows") && !pending.includes("feed");
   const showScores = Boolean(favorites.length || follows.length || feed.length);
   useEffect(() => {
-    if (!loaded || busy || !showScores) return;
+    if (!scoresReady || busy || !showScores) return;
     const visible = () => document.visibilityState !== "hidden";
     const scores = watchCommunityScores(
       visible(),
       { listMyMatchFollows, getPersonalizedFootballFeed },
       setFollows,
       setFeed,
-      (failure) => {
-        setScoreFailed(failure);
-        setFailed((items) =>
-          items.filter((item) =>
-            item === "Feed"
-              ? failure === "feed" || failure === "both"
-              : item === "แมตช์ที่ติดตาม"
-                ? failure === "follows" || failure === "both"
-                : true,
-          ),
-        );
+      (section, error) => {
+        if (error) setScoreFailures((current) => ({ ...current, [section]: true }));
+        else settle(section, false);
       },
     );
     const change = () => scores.setActive(visible());
@@ -153,72 +176,86 @@ function PersonalDashboard() {
       document.removeEventListener("visibilitychange", change);
       scores.stop();
     };
-  }, [loaded, busy, showScores]);
-
-  const load = useCallback(async (signal?: AbortSignal) => {
-    const results = await Promise.allSettled([
-      listMyFavorites({ signal }),
-      listMyMatchFollows({ signal }),
-      getPersonalizedFootballFeed({ limit: 20 }, { signal }),
-      getNotificationPreferences({ signal }),
-      listMyNotifications({ limit: 10 }, { signal }),
-    ]);
-    if (signal?.aborted) return;
-    const [favoriteResult, followResult, feedResult, preferenceResult, historyResult] = results;
-    if (favoriteResult.status === "fulfilled") setFavorites(favoriteResult.value.data);
-    if (followResult.status === "fulfilled") setFollows(followResult.value.data);
-    if (feedResult.status === "fulfilled") setFeed(feedResult.value.data);
-    if (preferenceResult.status === "fulfilled") {
-      setSavedPreferences(preferenceResult.value);
-      setEdits((current) => preferenceChanges(preferenceResult.value, current));
-    }
-    if (historyResult.status === "fulfilled") {
-      setHistory((current) => mergeNotificationHistory(current, historyResult.value));
-    }
-    const names = [
-      "รายการโปรด",
-      "แมตช์ที่ติดตาม",
-      "Feed",
-      "การตั้งค่าแจ้งเตือน",
-      "ประวัติการแจ้งเตือน",
-    ];
-    setFailed(names.filter((_, i) => results[i]?.status === "rejected"));
-    setScoreFailed(null);
-    setLoaded(true);
-  }, []);
+  }, [scoresReady, busy, showScores, attempt, settle]);
 
   useEffect(() => {
     const controller = new AbortController();
-    void Promise.resolve().then(() => {
-      if (!controller.signal.aborted) return load(controller.signal);
-    });
+    const { signal } = controller;
+    const version = saveVersion.current;
+    const followsAtStart = followVersion.current;
+    void loadMemberSection(
+      signal,
+      "favorites",
+      (signal) => listMyFavorites({ signal }),
+      (page) => setFavorites(page.data),
+      settle,
+    );
+    void loadMemberSection(
+      signal,
+      "follows",
+      (signal) => listMyMatchFollows({ signal }),
+      (page) => setFollows(page.data),
+      settle,
+      () => followVersion.current === followsAtStart,
+    );
+    void loadMemberSection(
+      signal,
+      "feed",
+      (signal) => getPersonalizedFootballFeed({ limit: 20 }, { signal }),
+      (page) => setFeed(page.data),
+      settle,
+    );
+    void loadMemberSection(
+      signal,
+      "preferences",
+      (signal) => getNotificationPreferences({ signal }),
+      (value) => {
+        setSavedPreferences(value);
+        setEdits((current) => preferenceChanges(value, current));
+      },
+      settle,
+      () => saveVersion.current === version,
+    );
     return () => controller.abort();
-  }, [load]);
+  }, [attempt, settle]);
 
   useEffect(() => {
     if (!loaded) return;
     const section = communitySection();
     if (section) document.getElementById(section)?.focus();
-    const label = "ประวัติการแจ้งเตือน";
+  }, [loaded]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let refreshed = false;
+    void loadMemberSection(
+      controller.signal,
+      "history",
+      (signal) => listMyNotifications({ limit: 10 }, { signal }),
+      (page) => setHistory((current) => mergeNotificationHistory(current, page)),
+      settle,
+      () => !refreshed,
+    );
     const visible = () => document.visibilityState !== "hidden";
     const inbox = watchNotificationHistory(
       visible(),
       (signal) => listMyNotifications({ limit: 10 }, { signal }),
       (page) => {
+        refreshed = true;
         setHistory((current) => mergeNotificationHistory(current, page));
-        setFailed((items) =>
-          items.includes(label) ? items.filter((name) => name !== label) : items,
-        );
+        settle("history", false);
       },
-      () => setFailed((items) => (items.includes(label) ? items : [...items, label])),
+      () => settle("history", true),
     );
     const change = () => inbox.setActive(visible());
     document.addEventListener("visibilitychange", change);
     return () => {
       document.removeEventListener("visibilitychange", change);
+      controller.abort();
+      pageRequest.current?.abort();
       inbox.stop();
     };
-  }, [loaded]);
+  }, [attempt, inboxAttempt, settle]);
 
   async function run(action: () => Promise<void>, failure: string) {
     if (busy) return;
@@ -240,6 +277,8 @@ function PersonalDashboard() {
     return run(async () => {
       const { follow: saved } = await followMatch(follow.fixtureId, options);
       if (!saved) throw new Error("Missing follow");
+      followVersion.current++;
+      settle("follows", false);
       setFollows((rows) =>
         rows.map((row) => (row.fixtureId === saved.fixtureId ? { ...row, ...saved } : row)),
       );
@@ -270,6 +309,8 @@ function PersonalDashboard() {
     }
     await run(async () => {
       setSavedPreferences(await updateNotificationPreferences(changes));
+      saveVersion.current++;
+      settle("preferences", false);
       setEdits({});
       setMessage({ text: "บันทึกการแจ้งเตือนแล้ว" });
     }, "บันทึกการแจ้งเตือนไม่สำเร็จ");
@@ -290,8 +331,19 @@ function PersonalDashboard() {
     const cursor = history.nextCursor;
     if (!cursor) return;
     return run(async () => {
-      const page = await listMyNotifications({ limit: 10, cursor });
-      setHistory((current) => mergeNotificationHistory(current, page, cursor));
+      const controller = new AbortController();
+      pageRequest.current = controller;
+      try {
+        const page = await memberRead(controller.signal, (signal) =>
+          listMyNotifications({ limit: 10, cursor }, { signal }),
+        );
+        if (!controller.signal.aborted)
+          setHistory((current) => mergeNotificationHistory(current, page, cursor));
+      } catch (error) {
+        if (!controller.signal.aborted) throw error;
+      } finally {
+        if (pageRequest.current === controller) pageRequest.current = null;
+      }
     }, "โหลดประวัติการแจ้งเตือนเพิ่มเติมไม่สำเร็จ");
   }
 
@@ -323,7 +375,7 @@ function PersonalDashboard() {
             <Button
               size="sm"
               disabled={busy}
-              onClick={() => void run(() => load(), "โหลดข้อมูลไม่สำเร็จ")}
+              onClick={() => reload((n) => n + 1)}
               variant="outline"
             >
               ลองใหม่
@@ -353,7 +405,9 @@ function PersonalDashboard() {
             <Link href="/explore">ไปที่ Explore</Link>
           </Button>
           <div className="mt-5 flex flex-wrap gap-2">
-            {favorites.length === 0 ? (
+            {pending.includes("favorites") ? (
+              <Loading />
+            ) : favorites.length === 0 ? (
               <p className="text-sm text-muted-foreground">
                 {failed.includes("รายการโปรด")
                   ? "โหลดข้อมูลไม่สำเร็จ"
@@ -381,7 +435,7 @@ function PersonalDashboard() {
                         ),
                       );
                       setFeed((rows) => feedAfterRemoval(rows, favorite, favorites));
-                      await load();
+                      reload((n) => n + 1);
                     }, "ลบรายการโปรดไม่ได้")
                   }
                   variant="pill"
@@ -397,7 +451,9 @@ function PersonalDashboard() {
           <CardTitle>แมตช์ที่ Follow</CardTitle>
         </CardHeader>
         <CardContent className="space-y-3">
-          {follows.length === 0 ? (
+          {pending.includes("follows") ? (
+            <Loading />
+          ) : follows.length === 0 ? (
             <p className="text-sm text-muted-foreground">
               {failed.includes("แมตช์ที่ติดตาม")
                 ? "โหลดข้อมูลไม่สำเร็จ"
@@ -418,7 +474,7 @@ function PersonalDashboard() {
                             rows.filter((row) => row.fixtureId !== follow.fixtureId),
                           );
                           setFeed((rows) => feedAfterRemoval(rows, follow));
-                          await load();
+                          reload((n) => n + 1);
                         }, "ยกเลิก Follow ไม่ได้")
                       }
                       size="sm"
@@ -428,11 +484,7 @@ function PersonalDashboard() {
                       Unfollow
                     </Button>
                   }
-                  offline={
-                    failed.includes("แมตช์ที่ติดตาม") ||
-                    scoreFailed === "both" ||
-                    scoreFailed === "follows"
-                  }
+                  offline={failed.includes("แมตช์ที่ติดตาม") || scoreFailures.follows}
                   fixture={follow.fixture}
                 />
                 <div className="flex flex-wrap gap-4 px-2 text-sm">
@@ -468,7 +520,9 @@ function PersonalDashboard() {
           <CardTitle>Feed สำหรับคุณ</CardTitle>
         </CardHeader>
         <CardContent className="grid gap-3 md:grid-cols-2">
-          {feed.length === 0 ? (
+          {pending.includes("feed") ? (
+            <Loading />
+          ) : feed.length === 0 ? (
             <p className="text-sm text-muted-foreground">
               {failed.includes("Feed")
                 ? "โหลดข้อมูลไม่สำเร็จ"
@@ -481,7 +535,7 @@ function PersonalDashboard() {
               const { status, score } = communityMatchInfo(
                 fixture,
                 false,
-                failed.includes("Feed") || scoreFailed === "both" || scoreFailed === "feed",
+                failed.includes("Feed") || scoreFailures.feed,
               );
               return (
                 <Link
@@ -507,6 +561,7 @@ function PersonalDashboard() {
         </CardContent>
       </Card>
 
+      {pending.includes("preferences") && <Loading />}
       {preferences && (
         <Card>
           <CardHeader>
@@ -609,12 +664,17 @@ function PersonalDashboard() {
           <CardTitle>ประวัติการแจ้งเตือน</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
-          {history.data.length === 0 ? (
-            <p className="text-sm text-muted-foreground">
-              {failed.includes("ประวัติการแจ้งเตือน")
-                ? "โหลดข้อมูลไม่สำเร็จ"
-                : "ยังไม่มีการแจ้งเตือน"}
-            </p>
+          {failed.includes(sectionLabels.history) && (
+            <Button variant="outline" onClick={() => reloadInbox((n) => n + 1)}>
+              โหลดกล่องแจ้งเตือนไม่ได้ ลองอีกครั้ง
+            </Button>
+          )}
+          {pending.includes("history") ? (
+            <Loading />
+          ) : history.data.length === 0 ? (
+            !failed.includes(sectionLabels.history) && (
+              <p className="text-sm text-muted-foreground">ยังไม่มีการแจ้งเตือน</p>
+            )
           ) : (
             history.data.map((item) => (
               <article className="border-b border-border pb-3" key={item.id}>

@@ -2,6 +2,9 @@ import { communityMatchInfo, favoriteLabel, leagueLabel } from "@goal-app/config
 import { semanticColors } from "@goal-app/design-tokens";
 import {
   communityMatchName,
+  communitySections,
+  loadMemberSection,
+  memberRead,
   confirmNotificationRead,
   feedAfterRemoval,
   feedReasonLabels,
@@ -10,7 +13,7 @@ import {
   preferenceChanges,
   watchNotificationHistory,
   watchCommunityScores,
-  type ScoreFailure,
+  type ScoreSection,
 } from "@goal-app/api-client";
 import * as Notifications from "expo-notifications";
 import type {
@@ -22,7 +25,7 @@ import type {
   UpdateNotificationPreferencesDto,
 } from "@goal-app/api-client";
 import { Link, router, useIsFocused, useLocalSearchParams } from "expo-router";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -189,28 +192,44 @@ function CommunityDashboard({
   const [busy, setBusy] = useState(false);
 
   const [retry, setRetry] = useState(0);
-  const [loading, setLoading] = useState(true);
+  const [pending, setPending] = useState<readonly Section[]>(communitySections);
+  const loading = pending.length === communitySections.length;
+  const scoresReady = !pending.includes("feed") && !pending.includes("follows");
+  const [inboxAttempt, reloadInbox] = useState(0);
   const [failures, setFailures] = useState<Section[]>([]);
+  const [scoreFailures, setScoreFailures] = useState<Record<ScoreSection, boolean>>({
+    feed: false,
+    follows: false,
+  });
+  const scoreFailed = scoreFailures.feed || scoreFailures.follows;
+  const settle = useCallback((key: Section, error: boolean) => {
+    if (!error && (key === "feed" || key === "follows"))
+      setScoreFailures((current) => (current[key] ? { ...current, [key]: false } : current));
+    setPending((current) => (current.includes(key) ? current.filter((x) => x !== key) : current));
+    setFailures((current) =>
+      error ? [...current.filter((x) => x !== key), key] : current.filter((x) => x !== key),
+    );
+  }, []);
   const preferences = saved && { ...saved, ...draft };
   const patch = saved ? preferenceChanges(saved, draft) : {};
   const hasChanges = Object.keys(patch).length > 0;
 
-  const [scoreFailed, setScoreFailed] = useState<ScoreFailure>(null);
   const refreshScores = useRef<(() => Promise<void>) | null>(null);
   const showScores = Boolean(favorites.length || follows.length || feed.length);
   useEffect(() => {
-    if (!focused || loading || busy || !showScores) return;
+    if (!focused || !scoresReady || busy || !showScores) return;
     const visible = () =>
       AppState.currentState !== "background" && AppState.currentState !== "inactive";
-    const scores = watchCommunityScores(visible(), goalApi, setFollows, setFeed, (failure) => {
-      setScoreFailed(failure);
-      setFailures((items) =>
-        items.filter(
-          (item) =>
-            (item !== "follows" && item !== "feed") || failure === item || failure === "both",
-        ),
-      );
-    });
+    const scores = watchCommunityScores(
+      visible(),
+      goalApi,
+      setFollows,
+      setFeed,
+      (section, error) => {
+        if (error) setScoreFailures((current) => ({ ...current, [section]: true }));
+        else settle(section, false);
+      },
+    );
     refreshScores.current = scores.refresh;
     const listener = AppState.addEventListener("change", (state) =>
       scores.setActive(state === "active"),
@@ -220,7 +239,7 @@ function CommunityDashboard({
       listener.remove();
       scores.stop();
     };
-  }, [focused, loading, busy, showScores, retry]);
+  }, [focused, scoresReady, busy, showScores, retry, settle]);
 
   function editPreference<K extends keyof NotificationPreferences>(
     key: K,
@@ -232,60 +251,71 @@ function CommunityDashboard({
 
   useEffect(() => {
     if (!focused) return;
-    let active = true;
+    const controller = new AbortController();
+    const { signal } = controller;
     const version = saveVersion.current;
     const removalsAtStart = removalVersion.current;
     const followsAtStart = followVersion.current;
-    void Promise.allSettled([
-      goalApi.listMyFavorites(),
-      goalApi.listMyMatchFollows(),
-      goalApi.getPersonalizedFootballFeed({ limit: 20 }),
-      goalApi.getNotificationPreferences(),
-      goalApi.listMyNotifications({ limit: 10 }),
-    ]).then(([favoriteResult, followResult, feedResult, preferenceResult, historyResult]) => {
-      if (!active || removalsAtStart !== removalVersion.current) return;
-      const errors: Section[] = [];
-      if (favoriteResult.status === "fulfilled") setFavorites(favoriteResult.value.data);
-      else errors.push("favorites");
-      if (followsAtStart === followVersion.current) {
-        if (followResult.status === "fulfilled") setFollows(followResult.value.data);
-        else errors.push("follows");
-      }
-      if (feedResult.status === "fulfilled") setFeed(feedResult.value.data);
-      else errors.push("feed");
-      // A dashboard refresh can finish after a newer save has already succeeded.
-      if (version === saveVersion.current) {
-        if (preferenceResult.status === "fulfilled") {
-          setSaved(preferenceResult.value);
-          setDraft((current) => preferenceChanges(preferenceResult.value, current));
-        } else errors.push("preferences");
-      }
-      if (historyResult.status === "fulfilled") {
-        setHistory((current) => mergeNotificationHistory(current, historyResult.value));
-      } else errors.push("history");
-      setFailures(errors);
-      setScoreFailed(null);
-      setLoading(false);
-    });
-    return () => {
-      active = false;
-      pageRequest.current?.abort();
-      pageRequest.current = null;
-    };
-  }, [focused, retry]);
+    const current = () => removalsAtStart === removalVersion.current;
+    void loadMemberSection(
+      signal,
+      "favorites",
+      (signal) => goalApi.listMyFavorites({ signal }),
+      (page) => setFavorites(page.data),
+      settle,
+      current,
+    );
+    void loadMemberSection(
+      signal,
+      "follows",
+      (signal) => goalApi.listMyMatchFollows({ signal }),
+      (page) => setFollows(page.data),
+      settle,
+      () => current() && followsAtStart === followVersion.current,
+    );
+    void loadMemberSection(
+      signal,
+      "feed",
+      (signal) => goalApi.getPersonalizedFootballFeed({ limit: 20 }, { signal }),
+      (page) => setFeed(page.data),
+      settle,
+      current,
+    );
+    void loadMemberSection(
+      signal,
+      "preferences",
+      (signal) => goalApi.getNotificationPreferences({ signal }),
+      (value) => {
+        setSaved(value);
+        setDraft((edits) => preferenceChanges(value, edits));
+      },
+      settle,
+      () => version === saveVersion.current,
+    );
+    return () => controller.abort();
+  }, [focused, retry, settle]);
 
   useEffect(() => {
-    if (!focused || loading) return;
+    if (!focused) return;
+    const controller = new AbortController();
+    let refreshed = false;
+    void loadMemberSection(
+      controller.signal,
+      "history",
+      (signal) => goalApi.listMyNotifications({ limit: 10 }, { signal }),
+      (page) => setHistory((current) => mergeNotificationHistory(current, page)),
+      settle,
+      () => !refreshed,
+    );
     const inbox = watchNotificationHistory(
       AppState.currentState !== "background" && AppState.currentState !== "inactive",
       (signal) => goalApi.listMyNotifications({ limit: 10 }, { signal }),
       (page) => {
+        refreshed = true;
         setHistory((current) => mergeNotificationHistory(current, page));
-        setFailures((items) =>
-          items.includes("history") ? items.filter((name) => name !== "history") : items,
-        );
+        settle("history", false);
       },
-      () => setFailures((items) => (items.includes("history") ? items : [...items, "history"])),
+      () => settle("history", true),
     );
     const state = AppState.addEventListener("change", (value) =>
       inbox.setActive(value === "active"),
@@ -298,11 +328,14 @@ function CommunityDashboard({
             void refreshScores.current?.();
           });
     return () => {
+      controller.abort();
+      pageRequest.current?.abort();
+      pageRequest.current = null;
       received?.remove();
       state.remove();
       inbox.stop();
     };
-  }, [focused, loading]);
+  }, [focused, retry, inboxAttempt, settle]);
 
   async function perform(action: () => Promise<unknown>, reload = true) {
     setBusy(true);
@@ -330,6 +363,7 @@ function CommunityDashboard({
       const { follow: savedFollow } = await goalApi.followMatch(follow.fixtureId, changes);
       if (!savedFollow) throw new Error("Missing follow");
       followVersion.current += 1;
+      settle("follows", false);
       setFollows((current) =>
         current.map((row) =>
           row.fixtureId === savedFollow.fixtureId ? { ...row, ...savedFollow } : row,
@@ -356,9 +390,8 @@ function CommunityDashboard({
     const controller = new AbortController();
     pageRequest.current = controller;
     try {
-      const next = await goalApi.listMyNotifications(
-        { cursor, limit: 10 },
-        { signal: controller.signal },
+      const next = await memberRead(controller.signal, (signal) =>
+        goalApi.listMyNotifications({ cursor, limit: 10 }, { signal }),
       );
       if (controller.signal.aborted) return;
       setHistory((current) => mergeNotificationHistory(current, next, cursor));
@@ -397,7 +430,7 @@ function CommunityDashboard({
       saveVersion.current += 1;
       setSaved(updated);
       setDraft({});
-      setFailures((current) => current.filter((section) => section !== "preferences"));
+      settle("preferences", false);
       Alert.alert(
         en ? "Saved" : "บันทึกแล้ว",
         en
@@ -414,6 +447,12 @@ function CommunityDashboard({
     }
   }
 
+  const spinner = (
+    <ActivityIndicator
+      accessibilityLabel={en ? "Loading…" : "กำลังโหลด…"}
+      color={semanticColors.primary}
+    />
+  );
   return (
     <ScoreShell active="/community" en={en}>
       <ScrollView ref={scroll} contentContainerClassName="px-4 pb-10 pt-5">
@@ -483,7 +522,9 @@ function CommunityDashboard({
                 </Pressable>
               </Link>
               <View className="mt-4 flex-row flex-wrap gap-2">
-                {favorites.length === 0 && !failures.includes("favorites") ? (
+                {pending.includes("favorites") ? (
+                  spinner
+                ) : favorites.length === 0 && !failures.includes("favorites") ? (
                   <Text className="font-body-thai text-sm text-muted">
                     {en ? "No favorites yet" : "ยังไม่มีรายการโปรด"}
                   </Text>
@@ -554,7 +595,9 @@ function CommunityDashboard({
                 {en ? "Followed matches" : "แมตช์ที่ Follow"}
               </Text>
               <View className="mt-4 gap-3">
-                {follows.length === 0 && !failures.includes("follows") ? (
+                {pending.includes("follows") ? (
+                  spinner
+                ) : follows.length === 0 && !failures.includes("follows") ? (
                   <Text className="font-body-thai text-sm text-muted">
                     {en
                       ? "Open a match and tap Follow to see it here."
@@ -567,11 +610,7 @@ function CommunityDashboard({
                         <Link asChild href={matchHref(follow.fixtureId, en)}>
                           <Pressable className="min-w-0 flex-1 pr-3">
                             <MatchInfo
-                              offline={
-                                failures.includes("follows") ||
-                                scoreFailed === "both" ||
-                                scoreFailed === "follows"
-                              }
+                              offline={failures.includes("follows") || scoreFailures.follows}
                               fixture={follow.fixture}
                               en={en}
                             />
@@ -636,7 +675,9 @@ function CommunityDashboard({
                 {en ? "Your feed" : "Feed สำหรับคุณ"}
               </Text>
               <View className="mt-4 gap-3">
-                {feed.length === 0 && !failures.includes("feed") ? (
+                {pending.includes("feed") ? (
+                  spinner
+                ) : feed.length === 0 && !failures.includes("feed") ? (
                   <Text className="font-body-thai text-sm text-muted">
                     {favorites.length || follows.length
                       ? en
@@ -651,11 +692,7 @@ function CommunityDashboard({
                     <Link asChild href={matchHref(fixture.id, en)} key={fixture.id}>
                       <Pressable className="rounded-md border border-border bg-background p-4">
                         <MatchInfo
-                          offline={
-                            failures.includes("feed") ||
-                            scoreFailed === "both" ||
-                            scoreFailed === "feed"
-                          }
+                          offline={failures.includes("feed") || scoreFailures.feed}
                           fixture={fixture}
                           en={en}
                         />
@@ -678,6 +715,7 @@ function CommunityDashboard({
             </View>
 
             {Platform.OS !== "web" && <DevicePushSettings en={en} userId={userId} />}
+            {pending.includes("preferences") && spinner}
             {preferences && (
               <View className="mt-4 rounded-lg border border-border bg-surface p-6">
                 <Text className="font-headline-thai text-3xl text-foreground">
@@ -769,11 +807,11 @@ function CommunityDashboard({
                 {en ? "Notification history" : "ประวัติการแจ้งเตือน"}
               </Text>
               <View className="mt-4 gap-4">
-                {history.length === 0 && failures.includes("history") ? (
+                {failures.includes("history") && (
                   <Pressable
                     accessibilityRole="button"
                     className="min-h-12 justify-center"
-                    onPress={() => setRetry((value) => value + 1)}
+                    onPress={() => reloadInbox((value) => value + 1)}
                   >
                     <Text className="font-body-thai text-primary">
                       {en
@@ -781,7 +819,10 @@ function CommunityDashboard({
                         : "โหลดกล่องแจ้งเตือนไม่ได้ ลองอีกครั้ง"}
                     </Text>
                   </Pressable>
-                ) : history.length === 0 ? (
+                )}
+                {pending.includes("history") ? (
+                  spinner
+                ) : history.length === 0 && !failures.includes("history") ? (
                   <Text className="font-body-thai text-sm text-muted">
                     {en ? "No notifications yet" : "ยังไม่มีการแจ้งเตือน"}
                   </Text>

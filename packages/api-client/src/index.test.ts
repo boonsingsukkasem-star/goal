@@ -71,6 +71,23 @@ describe("Orval Goal API client", () => {
     await expect(goalFetch("/v1/football/private")).rejects.toThrow("Keychain unavailable");
   });
 
+  it("does not send a member request cancelled during authentication", async () => {
+    const controller = new AbortController();
+    const fetcher = vi.fn();
+    configureGoalApi({
+      baseUrl: "https://api.example.test",
+      fetcher,
+      getAccessToken: async () => {
+        controller.abort();
+        return "stale";
+      },
+    });
+    await expect(
+      goalFetch("/v1/community/me/favorites", { signal: controller.signal }),
+    ).rejects.toThrow("cancelled");
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
   it("keeps an explicit owner's credential when the active session changes", async () => {
     const fetcher = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
     const getAccessToken = vi.fn().mockResolvedValue("other-account");

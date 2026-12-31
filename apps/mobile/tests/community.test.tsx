@@ -399,6 +399,27 @@ describe("CommunityScreen", () => {
     expect(read).toHaveBeenCalledTimes(initial);
     await screen.unmount();
   });
+  it("keeps the newer inbox if the initial response arrives after a refresh", async () => {
+    let finish!: (x: { data: (typeof older)[]; nextCursor: null }) => void;
+    jest
+      .mocked(goalApi.listMyNotifications)
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+      )
+      .mockResolvedValueOnce({ data: [historyItem], nextCursor: null });
+    const screen = await renderRouter(routes);
+    expect(screen.queryByText("ยังไม่มีการแจ้งเตือน")).toBeNull();
+    await act(async () => {
+      mockReceive?.();
+    });
+    expect(screen.getByText(historyItem.title)).toBeTruthy();
+    await act(async () => finish({ data: [older], nextCursor: null }));
+    expect(screen.getByText(historyItem.title)).toBeTruthy();
+    expect(screen.queryByText(older.title)).toBeNull();
+    await screen.unmount();
+  });
   it("updates the visible inbox on a push without reloading preferences", async () => {
     const list = jest.mocked(goalApi.listMyNotifications);
     list
@@ -565,9 +586,25 @@ describe("CommunityScreen", () => {
     expect(scroll).toHaveBeenCalledWith({ y: 680, animated: true });
     expect(screen.getByText("Unread")).toBeTruthy();
     expect(screen.getByText(/In-app only/)).toBeTruthy();
+    expect(screen.getByText(/Alerts appear in your inbox/)).toBeTruthy();
     expect(screen.queryByText(/Turn on notifications on this device/)).toBeNull();
     expect(screen.getByLabelText("Goals")).toBeTruthy();
     expect(mockEnable).not.toHaveBeenCalled();
+  });
+  it("shows the inbox and settings independently and aborts an unresolved feed on departure", async () => {
+    feed.mockReturnValueOnce(new Promise(() => {}));
+    jest
+      .mocked(goalApi.listMyNotifications)
+      .mockResolvedValueOnce({ data: [historyItem], nextCursor: null });
+    const screen = await renderRouter(routes, { initialUrl: "/?language=en" });
+    expect(screen.getByText(historyItem.title)).toBeTruthy();
+    expect(screen.queryByText(/Add favorites or follow/)).toBeNull();
+    await fireEvent(screen.getByLabelText("Goals"), "valueChange", false);
+    await fireEvent.press(screen.getByText("SAVE PREFERENCES"));
+    expect(save).toHaveBeenCalledWith({ goal: false });
+    const signal = feed.mock.lastCall?.[1]?.signal;
+    await screen.unmount();
+    expect(signal?.aborted).toBe(true);
   });
   it("retries a failed inbox from the notification history section", async () => {
     jest
@@ -575,7 +612,9 @@ describe("CommunityScreen", () => {
       .mockRejectedValueOnce(new Error("offline"))
       .mockResolvedValueOnce({ data: [historyItem], nextCursor: null });
     const screen = await renderRouter(routes, { initialUrl: "/?language=en" });
+    const before = read.mock.calls.length;
     await fireEvent.press(await screen.findByText("Could not load inbox. Try again"));
+    expect(read).toHaveBeenCalledTimes(before);
     expect(await screen.findByText(historyItem.title)).toBeTruthy();
   });
   it("persists an inbox read and replaces the action with a read label", async () => {

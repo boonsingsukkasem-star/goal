@@ -395,6 +395,20 @@ describe("Account alerts", () => {
     expect(switchFor("Red Cards").getAttribute("aria-checked")).toBe("false");
     expect(button("Save alerts").disabled).toBe(true);
   });
+  it("enables loaded preferences immediately while a stalled category times out", async () => {
+    vi.useFakeTimers();
+    api.favorites.mockReturnValueOnce(new Promise(() => {}));
+    await renderAccount();
+    const signal = api.favorites.mock.lastCall?.[0].signal;
+    expect(switchFor("Goals").hasAttribute("disabled")).toBe(false);
+    await act(async () => vi.advanceTimersByTimeAsync(20_001));
+    expect(signal.aborted).toBe(true);
+    expect(container.textContent).toContain("โหลดข้อมูลไม่สำเร็จ");
+    await click(switchFor("Goals"));
+    expect(button("Save alerts").disabled).toBe(false);
+    await click(button("ลองใหม่"));
+    expect(switchFor("Goals").getAttribute("aria-checked")).toBe("false");
+  });
   it("applies new values to untouched fields after retrying a failed section", async () => {
     api.favorites.mockRejectedValueOnce(new Error("offline"));
     await renderAccount();

@@ -7,7 +7,7 @@ import type {
 
 type Feed = PersonalizedFeedResponse["data"];
 
-export type ScoreFailure = "feed" | "follows" | "both" | null;
+export type ScoreSection = "feed" | "follows";
 
 // Independently retain the last good section if just one endpoint fails.
 export function watchCommunityScores(
@@ -21,31 +21,41 @@ export function watchCommunityScores(
   },
   setFollows: (rows: MatchFollowsResponse["data"]) => void,
   setFeed: (rows: Feed) => void,
-  setFailed: (failed: ScoreFailure) => void,
+  settled: (section: ScoreSection, failed: boolean) => void,
 ) {
-  return watchVisibleData(
+  const follows = watchVisibleData(
     active,
-    (signal) =>
-      Promise.allSettled([
-        api.listMyMatchFollows({ signal }),
-        api.getPersonalizedFootballFeed({ limit: 20 }, { signal }),
-      ]),
-    ([matches, personal]) => {
-      if (matches.status === "fulfilled") setFollows(matches.value.data);
-      if (personal.status === "fulfilled") setFeed(personal.value.data);
-      setFailed(
-        matches.status === "rejected"
-          ? personal.status === "rejected"
-            ? "both"
-            : "follows"
-          : personal.status === "rejected"
-            ? "feed"
-            : null,
-      );
+    (signal) => api.listMyMatchFollows({ signal }),
+    (page) => {
+      setFollows(page.data);
+      settled("follows", false);
     },
-    () => setFailed("both"),
+    () => settled("follows", true),
     60_000,
   );
+  const feed = watchVisibleData(
+    active,
+    (signal) => api.getPersonalizedFootballFeed({ limit: 20 }, { signal }),
+    (page) => {
+      setFeed(page.data);
+      settled("feed", false);
+    },
+    () => settled("feed", true),
+    60_000,
+  );
+  return {
+    async refresh() {
+      await Promise.all([follows.refresh(), feed.refresh()]);
+    },
+    setActive(visible: boolean) {
+      follows.setActive(visible);
+      feed.setActive(visible);
+    },
+    stop() {
+      follows.stop();
+      feed.stop();
+    },
+  };
 }
 
 export const feedReasonLabels = {

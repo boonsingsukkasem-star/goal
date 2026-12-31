@@ -373,6 +373,8 @@ export async function goalFetch<T>(path: string, options: RequestInit = {}): Pro
     if (token) headers.set("authorization", `Bearer ${token}`);
   }
 
+  // Do not issue a request after a cancelled session lookup finally resolves.
+  if (options.signal?.aborted) throw new Error("API request cancelled");
   const response = await (runtime.fetcher ?? fetch)(`${runtime.baseUrl}${path}`, {
     ...options,
     headers,

@@ -580,3 +580,130 @@ it("keeps the two Arsenal destinations distinct and lets users remove a missing 
   expect(api.remove).toHaveBeenCalledExactlyOnceWith("team", 3);
   expect(document.querySelector('a[href="/team/2"]')).not.toBeNull();
 });
+
+it("keeps the inbox and settings usable when one request stalls, and ignores the late response", async () => {
+  vi.useFakeTimers();
+  let late!: (v: unknown) => void;
+  api.favorites.mockReturnValueOnce(
+    new Promise((resolve) => {
+      late = resolve;
+    }),
+  );
+  api.history.mockResolvedValue({
+    data: [
+      {
+        id: "one",
+        title: "ประตูแรก",
+        status: "suppressed",
+        createdAt: "2027-01-01T00:00:00Z",
+        readAt: null,
+      },
+    ],
+    nextCursor: null,
+  });
+  await act(async () => root.render(<CommunityDashboard />));
+  expect(document.body.textContent).toContain("ประตูแรก");
+  expect(document.body.textContent).not.toContain("ยังไม่มีทีม นักเตะ");
+  await act(async () => field("pref-goal").click());
+  await act(async () => button("บันทึก").click());
+  expect(api.save).toHaveBeenCalledWith({ goal: false });
+  const signal = api.favorites.mock.lastCall?.[0].signal;
+  await act(async () => vi.advanceTimersByTimeAsync(20_001));
+  expect(signal.aborted).toBe(true);
+  expect(document.body.textContent).toContain("โหลดข้อมูลต่อไปนี้ไม่สำเร็จ รายการโปรด");
+  api.favorites.mockResolvedValueOnce({
+    data: [{ entityType: "team", entityId: 7, name: "New club" }],
+  });
+  await act(async () => button("ลองใหม่").click());
+  await act(async () => late({ data: [{ entityType: "team", entityId: 8, name: "Old club" }] }));
+  expect(document.body.textContent).toContain("New club");
+  expect(document.body.textContent).not.toContain("Old club");
+});
+it("recovers only the unavailable inbox from its own retry button", async () => {
+  api.history
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce({ data: [], nextCursor: null });
+  await act(async () => root.render(<CommunityDashboard />));
+  const retry = document.querySelector<HTMLButtonElement>("#notification-history button")!;
+  expect(retry?.textContent).toContain("ลอง");
+  await act(async () => retry.click());
+  expect(api.history).toHaveBeenCalledTimes(2);
+  expect(api.read).toHaveBeenCalledOnce();
+  expect(document.body.textContent).toContain("ยังไม่มีการแจ้งเตือน");
+});
+it("does not let a late preferences refresh replace a confirmed edit", async () => {
+  api.feed.mockRejectedValueOnce(new Error("offline"));
+  await act(async () => root.render(<CommunityDashboard />));
+  let late!: (v: unknown) => void;
+  api.read.mockReturnValueOnce(
+    new Promise((resolve) => {
+      late = resolve;
+    }),
+  );
+  await act(async () => button("ลองใหม่").click());
+  await act(async () => field("pref-goal").click());
+  await act(async () => button("บันทึก").click());
+  await act(async () => late(saved));
+  expect(api.save).toHaveBeenCalledOnce();
+  expect(field("pref-goal").getAttribute("aria-checked")).toBe("false");
+});
+
+it("updates followed scores even when the personal feed hangs during background refresh", async () => {
+  vi.useFakeTimers();
+  const fixture = {
+    id: 42,
+    name: "Town vs United",
+    league: { name: "League" },
+    participants: [],
+    state: { code: "FT" },
+    isLive: false,
+    homeScore: 2,
+    awayScore: 0,
+    startsAt: "2026-12-31T11:00:00Z",
+  };
+  api.listFollows
+    .mockResolvedValueOnce({ data: [{ fixtureId: 42, fixture }] })
+    .mockResolvedValue({ data: [{ fixtureId: 42, fixture: { ...fixture, homeScore: 3 } }] });
+  api.feed.mockResolvedValueOnce({ data: [] }).mockReturnValueOnce(new Promise(() => {}));
+  await act(async () => root.render(<CommunityDashboard />));
+  await act(async () => vi.advanceTimersByTimeAsync(60000));
+  expect(document.body.textContent).toContain("3 : 0");
+  await act(async () => vi.advanceTimersByTimeAsync(20000));
+  expect(document.body.textContent).toContain("อัปเดตสกอร์ไม่ได้");
+  expect(document.body.textContent).toContain("3 : 0");
+  await act(async () => vi.advanceTimersByTimeAsync(40000));
+  expect(document.body.textContent).not.toContain("อัปเดตสกอร์ไม่ได้");
+});
+
+it("does not restore the previous account's inbox after switching users", async () => {
+  let late!: (page: unknown) => void;
+  api.history
+    .mockReturnValueOnce(
+      new Promise((resolve) => {
+        late = resolve;
+      }),
+    )
+    .mockResolvedValueOnce({ data: [], nextCursor: null });
+  await act(async () => root.render(<CommunityDashboard />));
+  const signal = api.history.mock.lastCall?.[1].signal;
+  expect(document.body.textContent).not.toContain("ยังไม่มีการแจ้งเตือน");
+  api.user.mockReturnValue("another");
+  await act(async () => root.render(<CommunityDashboard />));
+  expect(signal.aborted).toBe(true);
+  await act(async () =>
+    late({
+      data: [
+        {
+          id: "old",
+          title: "Private alert",
+          createdAt: "2027-01-01T00:00:00Z",
+          readAt: null,
+          status: "suppressed",
+        },
+      ],
+      nextCursor: null,
+    }),
+  );
+  expect(document.body.textContent).not.toContain("Private alert");
+  expect(document.body.textContent).toContain("ยังไม่มีการแจ้งเตือน");
+});

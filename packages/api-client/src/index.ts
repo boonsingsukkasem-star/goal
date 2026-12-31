@@ -1,3 +1,4 @@
+export * from "./member-read";
 export * from "./community-feed";
 export * from "./fetcher";
 export * from "./notification-history";

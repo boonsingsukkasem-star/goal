@@ -11,6 +11,8 @@ import {
   updateMyProfile,
   type UpdateProfileDto,
   listMyFavorites,
+  memberRead,
+  loadMemberSection,
   listMyMatchFollows,
   watchVisibleData,
   preferenceChanges,
@@ -220,16 +222,17 @@ export function AccountDashboard({
     .join(" · ");
   const [searching, setSearching] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [pending, setPending] = useState({ favorites: true, follows: true, preferences: true });
+  const loading = pending.favorites || pending.follows || pending.preferences;
   const [scoreFailed, setScoreFailed] = useState(false);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [draft, setDraft] = useState<UpdateNotificationPreferencesDto>({});
   const preferences = { ...savedPreferences, ...draft };
   const changes = preferenceChanges(savedPreferences, draft);
   const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null);
-  const preferencesDisabled = loading || failed.preferences || busyKey !== null;
-  const favoritesDisabled = loading || failed.favorites || busyKey !== null;
-  const followsDisabled = loading || failed.follows || busyKey !== null;
+  const preferencesDisabled = pending.preferences || failed.preferences || busyKey !== null;
+  const favoritesDisabled = pending.favorites || failed.favorites || busyKey !== null;
+  const followsDisabled = pending.follows || failed.follows || busyKey !== null;
   const loadFailed = failed.favorites || failed.follows || failed.preferences;
   const canSave =
     !preferencesDisabled &&
@@ -284,33 +287,43 @@ export function AccountDashboard({
     const { signal } = controller;
     async function loadPrivateData() {
       try {
-        const options = { ...(await accountRequest()), signal };
+        const options = await memberRead(signal, accountRequest);
         if (signal.aborted) return;
-        const [favoriteResult, followResult, preferenceResult] = await Promise.allSettled([
-          listMyFavorites(options),
-          listMyMatchFollows(options),
-          getNotificationPreferences(options),
-        ]);
-        if (signal.aborted) return;
-        if (favoriteResult.status === "fulfilled") setFavorites(favoriteResult.value.data);
-        if (followResult.status === "fulfilled") {
-          setFollows(followResult.value.data);
-          setScoreFailed(false);
-        }
-        if (preferenceResult.status === "fulfilled") {
-          // Retrying a different section must preserve unsaved edits.
-          setDraft((edits) => preferenceChanges(preferenceResult.value, edits));
-          setSavedPreferences(preferenceResult.value);
-        }
-        setFailed({
-          favorites: favoriteResult.status === "rejected",
-          follows: followResult.status === "rejected",
-          preferences: preferenceResult.status === "rejected",
-        });
+        const settle = (key: keyof typeof pending, error: boolean) => {
+          setFailed((current) => ({ ...current, [key]: error }));
+          setPending((current) => ({ ...current, [key]: false }));
+        };
+        void loadMemberSection(
+          signal,
+          "favorites",
+          (signal) => listMyFavorites({ ...options, signal }),
+          (page) => setFavorites(page.data),
+          settle,
+        );
+        void loadMemberSection(
+          signal,
+          "follows",
+          (signal) => listMyMatchFollows({ ...options, signal }),
+          (page) => {
+            setFollows(page.data);
+            setScoreFailed(false);
+          },
+          settle,
+        );
+        void loadMemberSection(
+          signal,
+          "preferences",
+          (signal) => getNotificationPreferences({ ...options, signal }),
+          (value) => {
+            setDraft((edits) => preferenceChanges(value, edits));
+            setSavedPreferences(value);
+          },
+          settle,
+        );
       } catch {
-        if (!signal.aborted) setFailed({ favorites: true, follows: true, preferences: true });
-      } finally {
-        if (!signal.aborted) setLoading(false);
+        if (signal.aborted) return;
+        setFailed({ favorites: true, follows: true, preferences: true });
+        setPending({ favorites: false, follows: false, preferences: false });
       }
     }
     void loadPrivateData();
@@ -319,7 +332,7 @@ export function AccountDashboard({
 
   const hasFollows = follows.length > 0;
   useEffect(() => {
-    if (sessionChanged || loading || busyKey || !hasFollows) return;
+    if (sessionChanged || pending.follows || busyKey || !hasFollows) return;
     const visible = () => document.visibilityState !== "hidden";
     const scores = watchVisibleData(
       visible(),
@@ -341,7 +354,7 @@ export function AccountDashboard({
       document.removeEventListener("visibilitychange", change);
       scores.stop();
     };
-  }, [sessionChanged, loading, busyKey, hasFollows, accountRequest]);
+  }, [sessionChanged, pending.follows, busyKey, hasFollows, accountRequest]);
 
   useEffect(() => {
     const normalized = query.trim();
@@ -669,7 +682,7 @@ export function AccountDashboard({
               <Button
                 disabled={busyKey !== null}
                 onClick={() => {
-                  setLoading(true);
+                  setPending({ favorites: true, follows: true, preferences: true });
                   setAttempt((value) => value + 1);
                 }}
                 size="sm"
@@ -870,7 +883,7 @@ export function AccountDashboard({
                 />
               </div>
 
-              <div className="mt-6 space-y-5" aria-busy={loading}>
+              <div className="mt-6 space-y-5" aria-busy={pending.favorites}>
                 {(
                   [
                     ["team", "Teams"],
@@ -896,11 +909,13 @@ export function AccountDashboard({
                           onRemove={() => void removeFavorite(favorite)}
                         />
                       ))}
-                      {!loading && !failed.favorites && groupedFavorites[type].length === 0 && (
-                        <p className="py-2 text-sm text-muted-foreground">
-                          ยังไม่มีรายการที่ติดตาม
-                        </p>
-                      )}
+                      {!pending.favorites &&
+                        !failed.favorites &&
+                        groupedFavorites[type].length === 0 && (
+                          <p className="py-2 text-sm text-muted-foreground">
+                            ยังไม่มีรายการที่ติดตาม
+                          </p>
+                        )}
                     </div>
                   </section>
                 ))}
@@ -924,7 +939,7 @@ export function AccountDashboard({
                   อัปเดตสกอร์ไม่ได้ กำลังแสดงข้อมูลที่บันทึกไว้และจะลองใหม่อัตโนมัติ
                 </p>
               )}
-              {!loading && !failed.follows && follows.length === 0 ? (
+              {!pending.follows && !failed.follows && follows.length === 0 ? (
                 <p className="text-sm text-muted-foreground">ยังไม่มีแมตช์ที่ติดตาม</p>
               ) : (
                 follows.map((follow) => (
