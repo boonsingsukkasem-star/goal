@@ -18,6 +18,25 @@ import { writeStructuredLog } from "../common/http/structured-log";
 
 type DataRow = Record<string, unknown>;
 
+const refused = new Set([
+  "OPENAI_QUOTA_EXHAUSTED",
+  "OPENAI_KEY_EXPIRED",
+  "OPENAI_KEY_INVALID",
+  "OPENAI_ACCESS_DENIED",
+]);
+
+// Keep the worker's processed-event key stable across queue deduplication windows
+// and restarts of the local worker. A refusal gets its own deterministic UUIDv8.
+function retryCorrelationId(key: string) {
+  const bytes = createHash("sha256").update(key).digest();
+  bytes[6] = (bytes[6]! & 0x0f) | 0x80;
+  bytes[8] = (bytes[8]! & 0x3f) | 0x80;
+  const id = bytes.toString("hex", 0, 16);
+  return [id.slice(0, 8), id.slice(8, 12), id.slice(12, 16), id.slice(16, 20), id.slice(20)].join(
+    "-",
+  );
+}
+
 function secureEqual(actual: string, expected: string): boolean {
   return timingSafeEqual(
     createHash("sha256").update(actual).digest(),
@@ -36,10 +55,10 @@ export class NewsCronService {
     @Inject(NotificationsService) private readonly notifications: NotificationsService,
   ) {}
 
-  async enqueue(authorization?: string) {
+  async enqueue(authorization?: string, mode: "daily" | "retry-refused" = "daily") {
     this.authorize(authorization);
     const startedAt = performance.now();
-    writeStructuredLog("info", "NewsCron", { event: "run_started" });
+    writeStructuredLog("info", "NewsCron", { event: "run_started", mode });
     const ownerToken = randomUUID();
     const client = this.supabase.getClient();
     const { data: acquired, error: lockError } = await client.rpc("try_acquire_cron_lock", {
@@ -101,11 +120,23 @@ export class NewsCronService {
       const languages = this.config.get("NEWS_INGESTION_LANGUAGES", { infer: true });
       const now = new Date();
       const dayBucket = now.toISOString().slice(0, 10);
+      const retries =
+        mode === "retry-refused"
+          ? await this.refusedTopics(
+              topics.map((topic) => topic.topicKey),
+              dayBucket,
+            )
+          : null;
       let enqueued = 0;
       for (const topic of topics) {
+        const parentId = retries?.get(topic.topicKey);
+        if (retries && !parentId) continue;
+        const idempotencyKey = parentId
+          ? `news-retry:${parentId}`
+          : `news-ingestion:${topic.topicKey}:${dayBucket}`;
         // One research job produces every configured language from the same sources.
         for (const language of languages.slice(0, 1)) {
-          const correlationId = randomUUID();
+          const correlationId = parentId ? retryCorrelationId(idempotencyKey) : randomUUID();
           await this.queue.publish(
             queueNames.newsIngestion,
             {
@@ -117,15 +148,17 @@ export class NewsCronService {
               type: "ingest-topic",
             },
             {
-              idempotencyKey: `news-ingestion:${topic.topicKey}:${dayBucket}`,
+              idempotencyKey,
               retentionSeconds: 48 * 60 * 60,
             },
           );
           enqueued += 1;
         }
       }
-      const fanoutsReconciled = await this.reconcileNewsFanouts();
-      const { data: purged, error: purgeError } = await client.rpc("purge_expired_news");
+      const fanoutsReconciled = retries ? 0 : await this.reconcileNewsFanouts();
+      const { data: purged, error: purgeError } = retries
+        ? { data: 0, error: null }
+        : await client.rpc("purge_expired_news");
       if (purgeError) writeStructuredLog("warn", "NewsCron", { error: purgeError.message });
       const result = {
         enqueued,
@@ -135,6 +168,7 @@ export class NewsCronService {
       };
       writeStructuredLog("info", "NewsCron", {
         ...result,
+        mode,
         durationMs: Math.round((performance.now() - startedAt) * 100) / 100,
         event: "run_completed",
         topicsSelected: topics.length,
@@ -159,6 +193,35 @@ export class NewsCronService {
         });
       }
     }
+  }
+
+  private async refusedTopics(topicKeys: string[], day: string) {
+    const eligible = new Map<string, string>();
+    if (!topicKeys.length) return eligible;
+    const start = day + "T00:00:00.000Z";
+    const end = new Date(Date.parse(start) + 86_400_000).toISOString();
+    const { data, error, count } = await this.supabase
+      .getClient()
+      .from("news_ingestion_runs")
+      .select("correlation_id,topic_key,status,error_code", { count: "exact" })
+      .in("topic_key", topicKeys)
+      .gte("created_at", start)
+      .lt("created_at", end)
+      .order("created_at", { ascending: false })
+      .order("correlation_id", { ascending: false })
+      .limit(1000);
+    // A truncated history may hide a successful run. Never guess about paid work.
+    if (error || !data || count !== data.length) this.unavailable();
+    const blocked = new Set<string>();
+    for (const row of data) {
+      if (row.status !== "failed" || !refused.has(row.error_code)) {
+        blocked.add(row.topic_key);
+        eligible.delete(row.topic_key);
+      } else if (!blocked.has(row.topic_key) && !eligible.has(row.topic_key)) {
+        eligible.set(row.topic_key, row.correlation_id);
+      }
+    }
+    return eligible;
   }
 
   private async reconcileNewsFanouts(): Promise<number> {

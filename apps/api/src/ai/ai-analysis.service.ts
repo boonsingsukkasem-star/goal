@@ -158,17 +158,11 @@ export class AiAnalysisService {
     const reservation = (data as DataRow[] | null)?.[0];
     if (!reservation) throw new ServiceUnavailableException("Unable to reserve AI analysis");
 
-    const status = String(reservation.analysis_status);
-    const quotaRemaining = Number(reservation.quota_remaining);
-    if (reservation.reservation_outcome === "quota_exhausted") {
-      throw new HttpException("Daily AI analysis quota reached", HttpStatus.TOO_MANY_REQUESTS);
-    }
-    await this.dispatchOutboxSafely();
-
+    await this.handleReservation(reservation);
     return aiAnalysisRequestResponseSchema.parse({
       fixtureId,
-      quotaRemaining,
-      status,
+      quotaRemaining: Number(reservation.quota_remaining),
+      status: reservation.analysis_status,
     });
   }
 
@@ -287,16 +281,11 @@ export class AiAnalysisService {
     if (error) throw new ServiceUnavailableException("Unable to reserve AI comparison");
     const reservation = (data as DataRow[] | null)?.[0];
     if (!reservation) throw new ServiceUnavailableException("Unable to reserve AI comparison");
-    const status = String(reservation.comparison_status);
-    const quotaRemaining = Number(reservation.quota_remaining);
-    if (reservation.reservation_outcome === "quota_exhausted") {
-      throw new HttpException("Daily AI analysis quota reached", HttpStatus.TOO_MANY_REQUESTS);
-    }
-    await this.dispatchOutboxSafely();
+    await this.handleReservation(reservation);
     return aiComparisonRequestResponseSchema.parse({
       comparisonId: reservation.comparison_id,
-      quotaRemaining,
-      status,
+      quotaRemaining: Number(reservation.quota_remaining),
+      status: reservation.comparison_status,
     });
   }
 
@@ -477,11 +466,18 @@ export class AiAnalysisService {
     throw new ServiceUnavailableException("Fixture changed while reserving AI analysis");
   }
 
-  private async dispatchOutboxSafely(): Promise<void> {
+  private async handleReservation(reservation: DataRow): Promise<void> {
+    if (reservation.reservation_outcome === "quota_exhausted") {
+      throw new HttpException("Daily AI analysis quota reached", HttpStatus.TOO_MANY_REQUESTS);
+    }
+    // Even a busy reservation can repair an expired queue handoff.
     try {
       await this.outbox.dispatchPending();
     } catch {
       this.logger.warn({ status: "outbox_pending" });
+    }
+    if (reservation.reservation_outcome === "source_busy") {
+      throw new ServiceUnavailableException("Previous analysis still in progress. Retry later.");
     }
   }
 }

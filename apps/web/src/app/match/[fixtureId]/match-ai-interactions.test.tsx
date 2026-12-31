@@ -146,10 +146,23 @@ it("hides provisional quota if automatic refresh confirms an outage before polli
     ),
   );
   expect(document.body.textContent).toContain("บริการ AI ไม่พร้อมใช้งานชั่วคราว");
-  expect(document.body.textContent).not.toContain("สิทธิ์ AI วันนี้คงเหลือ");
+  expect(document.body.textContent).not.toContain("สิทธิ์ AI คงเหลือ");
   expect(api.read.mock.calls[0]![2].signal.aborted).toBe(true);
   expect(api.read).toHaveBeenCalledOnce();
+  await act(async () =>
+    root.render(
+      <MatchWorkspace
+        fixture={fixture}
+        initialAi={{
+          ...done,
+          updatedAt: "2026-10-02T03:15:00Z",
+        }}
+      />,
+    ),
+  );
+  expect(document.body.textContent).not.toContain("สิทธิ์ AI คงเหลือ");
 });
+
 async function submit() {
   const button = document.querySelector<HTMLButtonElement>(
     '[role="tabpanel"][data-state="active"] button',
@@ -203,11 +216,13 @@ it("can inspect an unresponsive request again without a second POST", async () =
   await mount();
   api.read.mockImplementationOnce(() => new Promise(() => {}));
   await submit();
-  expect(document.body.textContent).toContain("สิทธิ์ AI วันนี้คงเหลือ 0 ครั้ง");
+  expect(document.body.textContent).toContain("สิทธิ์ AI คงเหลือ 0 ครั้ง ณ เวลาส่งคำขอ");
   await act(async () => vi.advanceTimersByTimeAsync(180_000));
   expect(api.read.mock.calls[0]![2].signal.aborted).toBe(true);
   expect(document.body.textContent).toContain("ตรวจสอบผลอีกครั้ง");
+  expect(document.body.textContent).not.toContain("สิทธิ์ AI คงเหลือ");
   await submit();
+  expect(document.body.textContent).not.toContain("สิทธิ์ AI คงเหลือ");
   expect(api.request).toHaveBeenCalledOnce();
   expect(document.body.textContent).toContain("Match insight");
 });
@@ -225,7 +240,7 @@ it("dates the previous analysis during refresh and reports a temporary outage wi
   expect(document.body.textContent).toContain("10:10");
   await act(async () => vi.advanceTimersByTimeAsync(5_000));
   expect(document.body.textContent).toContain("บริการ AI ไม่พร้อมใช้งานชั่วคราว");
-  expect(document.body.textContent).not.toContain("สิทธิ์ AI วันนี้คงเหลือ");
+  expect(document.body.textContent).not.toContain("สิทธิ์ AI คงเหลือ");
 });
 
 it("offers sign-in after the POST session expires", async () => {
@@ -250,4 +265,33 @@ it("stops on a missing fixture rather than polling for three minutes", async () 
   await act(async () => vi.advanceTimersByTimeAsync(10_000));
   expect(api.read).toHaveBeenCalledOnce();
   expect(document.body.textContent).toContain("ไม่พบแมตช์นี้");
+  expect(document.body.textContent).not.toContain("สิทธิ์ AI คงเหลือ");
+});
+
+it("clears the successful submission balance on account change", async () => {
+  await mount();
+  await submit();
+  expect(document.body.textContent).toContain("สิทธิ์ AI คงเหลือ 0 ครั้ง ณ เวลาส่งคำขอ");
+  await act(async () => api.auth.mock.calls[0]![0]("SIGNED_IN", { user: { id: "fan-b" } }));
+  expect(document.body.textContent).not.toContain("สิทธิ์ AI คงเหลือ");
+});
+
+it.each([429, 503])("clears the previous submission balance after POST %i", async (status) => {
+  await mount();
+  await submit();
+  api.request.mockRejectedValueOnce(new ApiRequestError("failed", status));
+  await submit();
+  expect(document.body.textContent).not.toContain("สิทธิ์ AI คงเหลือ");
+});
+
+it("clears the provisional balance on failed generation", async () => {
+  await mount();
+  api.read.mockResolvedValueOnce({
+    ...empty,
+    status: "failed",
+    failureReason: "generation_failed",
+    updatedAt: done.updatedAt,
+  });
+  await submit();
+  expect(document.body.textContent).not.toContain("สิทธิ์ AI คงเหลือ");
 });

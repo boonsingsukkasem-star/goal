@@ -225,6 +225,26 @@ describe("AI comparisons", () => {
 });
 
 describe("AiAnalysisService reservations", () => {
+  it.each(["match", "comparison"])(
+    "defers a newer %s snapshot without claiming the old result or charging again",
+    async (kind) => {
+      const { dispatchPending, rpc, service } = setup({
+        reservation_outcome: "source_busy",
+        should_enqueue: false,
+      });
+      const request =
+        kind === "match"
+          ? service.requestMatchAnalysis(42, "th", principal)
+          : service.requestComparison(
+              { entityType: "team", language: "th", leftId: 12, rightId: 34 },
+              principal,
+            );
+      await expect(request).rejects.toMatchObject({ status: 503 });
+      expect(rpc).toHaveBeenCalledOnce();
+      expect(dispatchPending).toHaveBeenCalledOnce();
+    },
+  );
+
   it("returns a queued reservation and immediately attempts durable outbox dispatch", async () => {
     const { dispatchPending, rpc, service } = setup({
       analysis_id: "0198b135-d9d0-7000-8000-000000000002",
@@ -313,26 +333,22 @@ function worker(attempt = 1) {
     scores: [],
     resultInfo: null,
   };
-  const rpc = vi
-    .fn()
-    .mockResolvedValueOnce({
-      data: {
-        outcome: "claimed",
-        attempt,
-        input_snapshot,
-        left_snapshot: team(1),
-        right_snapshot: team(2),
-      },
-      error: null,
-    });
-  const generate = vi
-    .fn()
-    .mockResolvedValue({
-      content: { summary: { short: "Home won" }, confidence: 0.9 },
-      responseId: "resp-test",
-      inputTokens: 20,
-      outputTokens: 10,
-    });
+  const rpc = vi.fn().mockResolvedValueOnce({
+    data: {
+      outcome: "claimed",
+      attempt,
+      input_snapshot,
+      left_snapshot: team(1),
+      right_snapshot: team(2),
+    },
+    error: null,
+  });
+  const generate = vi.fn().mockResolvedValue({
+    content: { summary: { short: "Home won" }, confidence: 0.9 },
+    responseId: "resp-test",
+    inputTokens: 20,
+    outputTokens: 10,
+  });
   const stage = vi.fn().mockResolvedValue(undefined);
   const service = new AiAnalysisService(
     {} as never,

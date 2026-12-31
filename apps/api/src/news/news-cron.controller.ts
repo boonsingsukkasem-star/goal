@@ -1,4 +1,4 @@
-import { Controller, Get, Headers, Inject } from "@nestjs/common";
+import { Controller, Get, Headers, HttpCode, Inject, Post } from "@nestjs/common";
 import { ApiExcludeController } from "@nestjs/swagger";
 
 import { NewsCronService } from "./news-cron.service";
@@ -11,5 +11,11 @@ export class NewsCronController {
   @Get()
   run(@Headers("authorization") authorization?: string) {
     return this.cron.enqueue(authorization);
+  }
+
+  @Post("retry-refused")
+  @HttpCode(202)
+  retryRefused(@Headers("authorization") authorization?: string) {
+    return this.cron.enqueue(authorization, "retry-refused");
   }
 }

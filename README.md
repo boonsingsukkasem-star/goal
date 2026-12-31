@@ -162,6 +162,16 @@ failure in that window, and the latest published Thai and English story timestam
 time. One worker can publish both languages. Counts cover all runs in that window, including
 manual retries. Zero runs means no recent worker activity was recorded.
 
+After restoring OpenAI access or billing, verify a small generation with
+`pnpm providers:check --generate`. For a same-day recovery, run `pnpm news:retry`
+against the API that has the working key (`NEWS_CRON_URL` defaults to localhost).
+This authenticated command only retries currently selected topics whose runs today
+(UTC) all failed because OpenAI rejected the key, access or billing. It skips
+completed, running, transient and budget-limited topics. Each retry counts against
+the system's daily budget. A repeated submission for the same failed run shares
+one queue key and worker ID. The daily schedule stays unchanged. Check
+`pnpm news:status` for publication after the worker finishes.
+
 Terminal 2 — Web:
 
 ```bash

@@ -223,6 +223,8 @@ select is(
   'unchanged comparison is deduplicated'
 );
 select is((select request_count from test_ai_usage), 3, 'deduplicated comparison costs no extra quota');
+update public.ai_comparisons set status = 'completed'
+  where id = (select comparison_id from first_comparison);
 select is((select reservation_outcome from public.reserve_ai_comparison(
   '44444444-4444-4444-8444-444444444444', 'team', 4101, 4102, 'th',
   'entity-compare-v1', 4, '{"team":{"id":4101},"fixtures":[{"id":1}]}'::jsonb,

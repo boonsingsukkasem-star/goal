@@ -219,7 +219,7 @@ export function MatchWorkspace({
   const ai = initialAi ? freshestAnalysis(initialAi, localAi) : localAi;
   const updatedAt = ai?.updatedAt ?? null;
   const [signedIn, setSignedIn] = useState(false);
-  const [quota, setQuota] = useState<number | null>(null);
+  const [quota, setQuota] = useState<{ remaining: number; revision: string | null } | null>(null);
   const owner = useRef<string | null>(null);
   const { requesting, reserve, cancel } = useAiReservation();
   const [error, setError] = useState<string | null>(null);
@@ -255,27 +255,28 @@ export function MatchWorkspace({
     return pollAiResult(
       (signal) => getAiMatchAnalysis(fixture.id, { language: "th" }, { signal }),
       (result) => {
-        if (result.status === "failed" && result.failureReason === "service_unavailable") {
-          setQuota(null);
-        }
+        setQuota((current) =>
+          current && current.revision === updatedAt && result.status === "completed"
+            ? { ...current, revision: result.updatedAt }
+            : null,
+        );
         setLocalAi(result);
         setRequestedAt(undefined);
         setTimedOutAt(undefined);
         setError(null);
       },
       () => {
+        setQuota(null);
         setRequestedAt(undefined);
         setTimedOutAt(updatedAt);
       },
       (cause) => {
         if (!(cause instanceof ApiRequestError) || ![401, 403, 404].includes(cause.status))
           return false;
+        setQuota(null);
         setRequestedAt(undefined);
         setTimedOutAt(updatedAt);
-        if (cause.status === 401 || cause.status === 403) {
-          setSignedIn(false);
-          setQuota(null);
-        }
+        if (cause.status === 401 || cause.status === 403) setSignedIn(false);
         setError(cause.status === 404 ? "ไม่พบแมตช์นี้" : "กรุณาเข้าสู่ระบบใหม่ก่อนใช้ AI Tactics");
         return true;
       },
@@ -285,6 +286,7 @@ export function MatchWorkspace({
   const requestAnalysis = async () => {
     if (requesting || polling) return;
     setError(null);
+    setQuota(null);
     if (timedOut || !ai) {
       setTimedOutAt(undefined);
       setRequestedAt(updatedAt);
@@ -297,25 +299,21 @@ export function MatchWorkspace({
         return requestAiMatchAnalysis(fixture.id, { language: "th" }, { signal });
       },
       (reservation) => {
-        setQuota(reservation.quotaRemaining);
+        setQuota({ remaining: reservation.quotaRemaining, revision: updatedAt });
         setTimedOutAt(undefined);
         setRequestedAt(updatedAt);
       },
       (requestError) => {
         if (requestError === reservationTimeout) {
-          setQuota(null);
           setTimedOutAt(updatedAt);
           setError(reservationTimeout);
           return;
         }
-        if (requestError instanceof ApiRequestError && requestError.status === 401) {
+        if (requestError instanceof ApiRequestError && requestError.status === 401)
           setSignedIn(false);
-          setQuota(null);
-        }
-        if (requestError instanceof ApiRequestError && requestError.status === 429) setQuota(0);
         setError(
           requestError instanceof ApiRequestError && requestError.status === 429
-            ? "ใช้สิทธิ์วิเคราะห์ครบสำหรับวันนี้แล้ว"
+            ? "ใช้สิทธิ์ AI ครบสำหรับวันนี้แล้ว"
             : requestError instanceof ApiRequestError && requestError.status === 401
               ? "กรุณาเข้าสู่ระบบใหม่ก่อนใช้ AI Tactics"
               : requestError instanceof ApiRequestError && requestError.status === 404
@@ -373,7 +371,11 @@ export function MatchWorkspace({
           fixture={fixture}
           isWorking={requesting || polling}
           onRequest={() => void requestAnalysis()}
-          quota={serviceUnavailable && !polling ? null : quota}
+          quota={
+            quota?.revision === updatedAt && (polling || ai?.status === "completed")
+              ? quota.remaining
+              : null
+          }
           recheck={(timedOut || !ai) && (signedIn || !error)}
           signedIn={signedIn}
         />
@@ -1101,7 +1103,7 @@ function AiLiveFeed({
         )}
         {signedIn && quota != null ? (
           <p role="status" className="mt-3 text-center text-xs text-muted-foreground">
-            สิทธิ์ AI วันนี้คงเหลือ {quota} ครั้ง
+            สิทธิ์ AI คงเหลือ {quota} ครั้ง ณ เวลาส่งคำขอ
           </p>
         ) : null}
         <p className="mt-3 text-center text-[0.65rem] leading-5 text-muted-foreground">

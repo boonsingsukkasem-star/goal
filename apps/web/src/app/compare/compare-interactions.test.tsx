@@ -158,14 +158,45 @@ describe("comparison interactions", () => {
     await mount();
     api.read.mockImplementationOnce(() => new Promise(() => {}));
     await submit();
-    expect(document.body.textContent).toContain("สิทธิ์ AI วันนี้คงเหลือ 2 ครั้ง");
+    expect(document.body.textContent).toContain("สิทธิ์ AI คงเหลือ 2 ครั้ง ณ เวลาส่งคำขอ");
     await act(async () => vi.advanceTimersByTimeAsync(180_000));
     expect(api.read.mock.calls[0]![1].signal.aborted).toBe(true);
+    expect(document.body.textContent).not.toContain("สิทธิ์ AI คงเหลือ");
     expect(document.body.textContent).toContain("ตรวจสอบผลอีกครั้ง");
     await submit();
     expect(api.request).toHaveBeenCalledOnce();
     expect(api.read.mock.lastCall?.[0]).toBe(comparisonId);
     expect(document.body.textContent).toContain("Private verdict");
+    expect(document.body.textContent).not.toContain("สิทธิ์ AI คงเหลือ");
+  });
+
+  it("drops the submission balance when editing either side of a completed pair", async () => {
+    await mount();
+    await submit();
+    expect(document.body.textContent).toContain("สิทธิ์ AI คงเหลือ 2 ครั้ง ณ เวลาส่งคำขอ");
+    const input = document.querySelector<HTMLInputElement>('input[role="combobox"]')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "New");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(document.body.textContent).not.toContain("สิทธิ์ AI คงเหลือ");
+  });
+
+  it("discards a prior submission balance if the next POST or generation fails", async () => {
+    await mount();
+    await submit();
+    expect(document.body.textContent).toContain("สิทธิ์ AI คงเหลือ 2 ครั้ง ณ เวลาส่งคำขอ");
+    api.request.mockRejectedValueOnce(new ApiRequestError("offline", 503));
+    await submit();
+    expect(document.body.textContent).not.toContain("สิทธิ์ AI คงเหลือ");
+    api.read.mockResolvedValueOnce({
+      ...done,
+      status: "failed",
+      failureReason: "generation_failed",
+      result: null,
+    });
+    await submit();
+    expect(document.body.textContent).not.toContain("สิทธิ์ AI คงเหลือ");
   });
 
   it("distinguishes an unavailable service from personal quota and lets a later request succeed", async () => {
@@ -178,7 +209,7 @@ describe("comparison interactions", () => {
     });
     await submit();
     expect(document.body.textContent).toContain("บริการ AI ไม่พร้อมใช้งานชั่วคราว");
-    expect(document.body.textContent).not.toContain("สิทธิ์ AI วันนี้คงเหลือ");
+    expect(document.body.textContent).not.toContain("สิทธิ์ AI คงเหลือ");
     await submit();
     expect(api.request).toHaveBeenCalledTimes(2);
     expect(document.body.textContent).toContain("Private verdict");
@@ -186,7 +217,7 @@ describe("comparison interactions", () => {
     api.request.mockRejectedValueOnce(new ApiRequestError("private error", 429));
     await submit();
     expect(document.body.textContent).toContain("ใช้สิทธิ์ AI ครบสำหรับวันนี้แล้ว");
-    expect(document.body.textContent).not.toContain("สิทธิ์ AI วันนี้คงเหลือ 2 ครั้ง");
+    expect(document.body.textContent).not.toContain("สิทธิ์ AI คงเหลือ");
   });
 
   it("restores the owner's last job on reload without storing content and clears it on account change", async () => {
@@ -249,8 +280,10 @@ describe("comparison interactions", () => {
     expect(document.body.textContent).toContain("AI กำลังเปรียบเทียบ");
     await act(async () => vi.advanceTimersByTimeAsync(5_000));
     expect(document.body.textContent).toContain("Private verdict");
+    expect(document.body.textContent).toContain("สิทธิ์ AI คงเหลือ 2 ครั้ง ณ เวลาส่งคำขอ");
     await act(async () => session("SIGNED_IN", { user: { id: "fan-b" } }));
     expect(document.body.textContent).not.toContain("Private verdict");
+    expect(document.body.textContent).not.toContain("สิทธิ์ AI คงเหลือ");
   });
 
   it.each([401, 403, 404])("stops polling on a permanent %i error", async (status) => {
@@ -262,6 +295,7 @@ describe("comparison interactions", () => {
     expect(document.body.textContent).not.toContain("AI กำลังเปรียบเทียบ");
     expect(document.querySelector('[role="alert"]')).not.toBeNull();
     expect(document.body.textContent).not.toContain("private details");
+    expect(document.body.textContent).not.toContain("สิทธิ์ AI คงเหลือ");
     if (status === 401)
       expect(document.querySelector('a[href="/login?next=/compare"]')).not.toBeNull();
   });
@@ -328,6 +362,7 @@ describe("comparison interactions", () => {
     await mount();
     api.read.mockResolvedValueOnce({ status: "running" });
     await submit();
+    expect(document.body.textContent).toContain("สิทธิ์ AI คงเหลือ 2 ครั้ง ณ เวลาส่งคำขอ");
     const team = [...document.querySelectorAll("button")].find(
       (button) => button.textContent === "Team vs Team",
     );
@@ -335,6 +370,7 @@ describe("comparison interactions", () => {
     await act(async () => vi.advanceTimersByTimeAsync(5_000));
     expect(api.read).toHaveBeenCalledTimes(1);
     expect(document.body.textContent).not.toContain("Private verdict");
+    expect(document.body.textContent).not.toContain("สิทธิ์ AI คงเหลือ");
   });
 
   it("starts a fresh search when a selection is restored after login", async () => {

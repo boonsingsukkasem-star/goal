@@ -1,5 +1,6 @@
 import type { ConfigService } from "@nestjs/config";
 import { describe, expect, it, vi } from "vitest";
+import { newsIngestionJobSchema } from "@goal-app/jobs";
 
 import type { SupabaseAdminService } from "../auth/supabase-admin.service";
 import type { Environment } from "../config/environment";
@@ -9,7 +10,7 @@ import type { VercelQueuePublisher } from "../platform/queue/vercel-queue.publis
 import { NewsCronService } from "./news-cron.service";
 
 describe("NewsCronService", () => {
-  it("resolves favorite topic names from Sportmonks before publishing jobs", async () => {
+  function setup(runs: Record<string, unknown>[] = [], readError = false) {
     const values = {
       CRON_SECRET: "cron-secret",
       NEWS_GLOBAL_TOPICS: [],
@@ -37,8 +38,19 @@ describe("NewsCronService", () => {
       order: vi.fn(() => newsQuery),
       select: vi.fn(() => newsQuery),
     };
+    const history = {
+      select: vi.fn().mockReturnThis(),
+      in: vi.fn().mockReturnThis(),
+      gte: vi.fn().mockReturnThis(),
+      lt: vi.fn().mockReturnThis(),
+      order: vi.fn().mockReturnThis(),
+      limit: vi
+        .fn()
+        .mockResolvedValue({ data: runs, count: runs.length, error: readError ? {} : null }),
+    };
+    const from = vi.fn((table: string) => (table === "news_ingestion_runs" ? history : newsQuery));
     const supabase = {
-      getClient: () => ({ from: vi.fn(() => newsQuery), rpc }),
+      getClient: () => ({ from, rpc }),
     } as unknown as SupabaseAdminService;
     const footballEntities = {
       getMany: vi.fn().mockResolvedValue(
@@ -57,20 +69,26 @@ describe("NewsCronService", () => {
         ]),
       ),
     } as unknown as FootballProviderEntityService;
-    const queue = {
-      publish: vi.fn().mockResolvedValue(undefined),
-    } as unknown as VercelQueuePublisher;
+    const publish = vi.fn().mockResolvedValue(undefined);
+    const queue = { publish } as unknown as VercelQueuePublisher;
     const notifications = {
       stageNewsNotifications: vi.fn(),
     } as unknown as NotificationsService;
 
-    const result = await new NewsCronService(
-      config,
-      supabase,
-      footballEntities,
-      queue,
-      notifications,
-    ).enqueue("Bearer cron-secret");
+    const service = new NewsCronService(config, supabase, footballEntities, queue, notifications);
+    return { service, footballEntities, queue, publish, history, rpc, from };
+  }
+
+  const failed = {
+    topic_key: "team:8",
+    status: "failed",
+    correlation_id: "0198b135-d9d0-7000-8000-000000000002",
+    error_code: "OPENAI_QUOTA_EXHAUSTED",
+  };
+
+  it("resolves favorite topics and keeps the scheduled daily key unchanged", async () => {
+    const { service, footballEntities, queue, from } = setup([failed]);
+    const result = await service.enqueue("Bearer cron-secret");
 
     expect(footballEntities.getMany).toHaveBeenCalledWith([{ entityId: 8, entityType: "team" }]);
     expect(queue.publish).toHaveBeenCalledWith(
@@ -80,8 +98,91 @@ describe("NewsCronService", () => {
         entityName: "Liverpool",
         query: "Liverpool football latest news injury transfer lineup interview",
       }),
-      expect.any(Object),
+      expect.objectContaining({
+        idempotencyKey: expect.stringMatching(/^news-ingestion:team:8:\d{4}-\d{2}-\d{2}$/),
+      }),
     );
+    expect(from).not.toHaveBeenCalledWith("news_ingestion_runs");
     expect(result).toMatchObject({ enqueued: 1, skipped: false });
+  });
+
+  it.each([
+    "OPENAI_QUOTA_EXHAUSTED",
+    "OPENAI_KEY_INVALID",
+    "OPENAI_KEY_EXPIRED",
+    "OPENAI_ACCESS_DENIED",
+  ])("can manually retry %s with a stable, distinct job after recovery", async (error_code) => {
+    const { service, publish, history } = setup([{ ...failed, error_code }]);
+    for (let i = 0; i < 2; i++) {
+      await expect(service.enqueue("Bearer cron-secret", "retry-refused")).resolves.toMatchObject({
+        enqueued: 1,
+      });
+    }
+    const [, job, options] = publish.mock.calls[0]!;
+    expect(newsIngestionJobSchema.parse(job).correlationId).not.toBe(failed.correlation_id);
+    expect(options.idempotencyKey).toBe("news-retry:" + failed.correlation_id);
+    expect(publish.mock.calls[1]![1].correlationId).toBe(job.correlationId);
+    expect(publish.mock.calls[1]![2]).toEqual(options);
+    expect(history.in).toHaveBeenCalledWith("topic_key", ["team:8"]);
+    const day = job.requestedAt.slice(0, 10) + "T00:00:00.000Z";
+    expect(history.gte).toHaveBeenCalledWith("created_at", day);
+    expect(history.lt).toHaveBeenCalledWith(
+      "created_at",
+      new Date(Date.parse(day) + 86400000).toISOString(),
+    );
+  });
+
+  it.each([
+    { runs: [] },
+    { runs: [{ ...failed, topic_key: "team:9" }] },
+    { runs: [{ ...failed, error_code: "OPENAI_RATE_LIMITED" }] },
+    { runs: [{ ...failed, status: "completed" }, failed] },
+    { runs: [{ ...failed, status: "running" }, failed] },
+    { runs: [{ ...failed, status: "budget_exhausted" }, failed] },
+    { runs: [failed, { ...failed, status: "completed" }] },
+  ])(
+    "skips absent, already covered and non-terminal topics during manual recovery %#",
+    async ({ runs }) => {
+      const { service, publish } = setup(runs);
+      await expect(service.enqueue("Bearer cron-secret", "retry-refused")).resolves.toMatchObject({
+        enqueued: 0,
+      });
+      expect(publish).not.toHaveBeenCalled();
+    },
+  );
+
+  it("fails closed when manual retry history is unavailable and releases the lock", async () => {
+    const { service, publish, rpc } = setup([], true);
+    await expect(service.enqueue("Bearer cron-secret", "retry-refused")).rejects.toMatchObject({
+      status: 503,
+    });
+    expect(publish).not.toHaveBeenCalled();
+    expect(rpc).toHaveBeenLastCalledWith("release_cron_lock", expect.anything());
+  });
+
+  it("requires cron authorization before looking up failed jobs", async () => {
+    const { service, rpc, publish } = setup([failed]);
+    await expect(service.enqueue("Bearer wrong", "retry-refused")).rejects.toMatchObject({
+      status: 401,
+    });
+    expect(rpc).not.toHaveBeenCalled();
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it("does not retry when the database truncated today's history", async () => {
+    const { service, history, publish } = setup([failed]);
+    history.limit.mockResolvedValueOnce({ data: [failed], count: 2, error: null });
+    await expect(service.enqueue("Bearer cron-secret", "retry-refused")).rejects.toMatchObject({
+      status: 503,
+    });
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it("uses the newest refusal as the parent after another unsuccessful retry", async () => {
+    const latest = { ...failed, correlation_id: "0198b135-d9d0-7000-8000-000000000009" };
+    const { service, publish } = setup([latest, failed]);
+    await service.enqueue("Bearer cron-secret", "retry-refused");
+    expect(publish).toHaveBeenCalledOnce();
+    expect(publish.mock.calls[0]![2].idempotencyKey).toBe("news-retry:" + latest.correlation_id);
   });
 });

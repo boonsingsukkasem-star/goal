@@ -249,6 +249,7 @@ export function AiComparePanel({
         ) {
           saveComparison();
           setComparison(null);
+          setQuota(null);
           setError("ผลเปรียบเทียบไม่ตรงกับรายการที่เลือก กรุณาเลือกใหม่");
           return;
         }
@@ -257,21 +258,22 @@ export function AiComparePanel({
           void loadProfile("left", { entityType: value.entityType, id: value.leftId }, true);
           void loadProfile("right", { entityType: value.entityType, id: value.rightId }, true);
         }
-        if (value.status === "completed") setComparison(value);
-        if (value.status === "failed" && value.failureReason === "service_unavailable") {
-          setQuota(null);
-          setError(aiUnavailable);
+        if (value.status === "completed") {
+          setComparison(value);
+          setError(null);
         } else {
+          setQuota(null);
           setError(
-            value.status === "failed"
-              ? "AI ไม่สามารถสร้างผลเปรียบเทียบจากข้อมูลชุดนี้ได้ กรุณาลองอีกครั้ง"
-              : null,
+            value.failureReason === "service_unavailable"
+              ? aiUnavailable
+              : "AI ไม่สามารถสร้างผลเปรียบเทียบจากข้อมูลชุดนี้ได้ กรุณาลองอีกครั้ง",
           );
         }
       },
       () => {
         if (version !== selectionVersion.current) return;
         setTimedOut(true);
+        setQuota(null);
         setError("ยังไม่ได้รับผลเปรียบเทียบ ตรวจสอบงานเดิมได้โดยไม่ใช้สิทธิ์เพิ่ม");
       },
       (cause) => {
@@ -280,11 +282,9 @@ export function AiComparePanel({
           return false;
         setComparisonId(null);
         setComparison(null);
+        setQuota(null);
         saveComparison();
-        if (cause.status === 401) {
-          setUserId(null);
-          setQuota(null);
-        }
+        if (cause.status === 401) setUserId(null);
         setError(
           cause.status === 401
             ? "กรุณาเข้าสู่ระบบใหม่ก่อนใช้ AI Comparison"
@@ -338,6 +338,7 @@ export function AiComparePanel({
 
   const selectEntity = (side: "left" | "right", item: ComparableItem | null) => {
     saveComparison();
+    setQuota(null);
     setComparison(null);
     setComparisonId(null);
     setTimedOut(false);
@@ -364,6 +365,7 @@ export function AiComparePanel({
     setLeftProfile(null);
     setRightProfile(null);
     saveComparison();
+    setQuota(null);
     setComparison(null);
     setComparisonId(null);
     setTimedOut(false);
@@ -393,6 +395,7 @@ export function AiComparePanel({
       return;
     }
 
+    setQuota(null);
     await reserve(
       (signal) => {
         configureClient();
@@ -413,7 +416,6 @@ export function AiComparePanel({
       },
       (requestError) => {
         if (requestError === reservationTimeout) {
-          setQuota(null);
           setError(reservationTimeout);
           return;
         }
@@ -424,11 +426,7 @@ export function AiComparePanel({
           setComparison(null);
           saveComparison();
         }
-        if (requestError instanceof ApiRequestError && requestError.status === 401) {
-          setUserId(null);
-          setQuota(null);
-        }
-        if (requestError instanceof ApiRequestError && requestError.status === 429) setQuota(0);
+        if (requestError instanceof ApiRequestError && requestError.status === 401) setUserId(null);
         setError(
           requestError instanceof ApiRequestError && requestError.status === 429
             ? "ใช้สิทธิ์ AI ครบสำหรับวันนี้แล้ว"
@@ -545,7 +543,7 @@ export function AiComparePanel({
           )}
           {signedIn && quota != null ? (
             <span role="status" className="text-center text-xs text-muted-foreground">
-              สิทธิ์ AI วันนี้คงเหลือ {quota} ครั้ง
+              สิทธิ์ AI คงเหลือ {quota} ครั้ง ณ เวลาส่งคำขอ
             </span>
           ) : null}
           {left && right ? (
