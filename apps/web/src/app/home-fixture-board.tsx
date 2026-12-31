@@ -203,6 +203,7 @@ export function HomeFixtureBoard({
 
   const liveOnly = selection.filter === "live";
   const feedIssue = liveOnly ? feedIssueMessage(page.feed?.issueCode) : calendarWarning(page.feed);
+  const recorded = liveOnly && page.data.some((fixture) => fixture.scoreObservedAt);
   const waitingForLive = liveOnly && !feedIssue && isLiveScanStale(page.feed);
   const groups = groupHomeFixtures(page.data, selection.saved ? "desc" : "asc");
   const tomorrow = shiftHomeDate(selection.date, 1);
@@ -297,6 +298,17 @@ export function HomeFixtureBoard({
           )}
         </p>
       )}
+      {recorded && (
+        <div className="flex flex-wrap items-center justify-between gap-3 border-l-4 border-primary bg-surface p-4">
+          <div>
+            <h3 className="font-bold">สกอร์ที่บันทึกไว้</h3>
+            <p className="text-sm text-muted-foreground">
+              เวลาไทยตามที่บันทึกแต่ละคู่ ผลอาจเปลี่ยนแล้ว
+            </p>
+          </div>
+          <LatestResultsButton onClick={showLatest} />
+        </div>
+      )}
       {failure && (
         <div
           className="flex items-center justify-between gap-3 border border-destructive/50 p-3 text-sm"
@@ -389,18 +401,22 @@ export function HomeFixtureBoard({
             <div className="space-y-2">
               {group.fixtures.map((fixture) => {
                 const { home, away } = getFixtureTeams(fixture);
+                const status =
+                  liveOnly && fixture.isLive && (failure || waitingForLive || feedIssue)
+                    ? "สกอร์ที่บันทึกไว้"
+                    : fixtureStatus(fixture);
                 const showScore = !isFixtureUpcoming(fixture);
                 return (
                   <Link
-                    aria-label={`${home.name} พบ ${away.name} · ${fixtureStatus(fixture)}`}
+                    aria-label={`${home.name} พบ ${away.name} · ${status}`}
                     className="grid grid-cols-[4.5rem_minmax(0,1fr)] items-center gap-3 rounded-lg border border-border bg-surface px-3 py-4 transition-colors hover:bg-surface-elevated focus-visible:outline-2 focus-visible:outline-primary sm:grid-cols-[5.5rem_minmax(0,1fr)] sm:px-4"
                     href={`/match/${fixture.id}`}
                     key={fixture.id}
                   >
                     <span
-                      className={`border-r border-border pr-3 text-center text-xs font-bold ${fixture.isLive ? "text-primary" : "text-muted-foreground"}`}
+                      className={`border-r border-border pr-3 text-center text-xs font-bold ${fixture.isLive && !failure && !waitingForLive && !feedIssue ? "text-primary" : "text-muted-foreground"}`}
                     >
-                      {fixtureStatus(fixture)}
+                      {status}
                     </span>
                     <div className="space-y-2">
                       {[

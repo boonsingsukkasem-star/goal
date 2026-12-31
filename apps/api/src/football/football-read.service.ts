@@ -25,6 +25,8 @@ import { liveStatusCodes } from "./provider/api-football.schemas";
 // If provider access stops, the persisted is_live flag can outlive the match.
 // Stale rows remain available as last-known scores, without a fabricated final result.
 const liveObservationTtlMs = 10 * 60_000;
+// Cover an hourly scan and a small allowance for queue latency.
+const lastKnownTtlMs = 75 * 60_000;
 const liveKickoffTtlMs = 6 * 3600_000;
 
 const listQuerySchema = z.object({
@@ -32,6 +34,7 @@ const listQuerySchema = z.object({
   from: z.iso.datetime({ offset: true }).optional(),
   leagueId: z.coerce.number().int().positive().optional(),
   limit: z.coerce.number().int().min(1).max(50).default(20),
+  includeLastKnown: z.boolean().optional(),
   liveOnly: z
     .union([z.boolean(), z.enum(["true", "false"]).transform((value) => value === "true")])
     .optional(),
@@ -42,6 +45,7 @@ const listQuerySchema = z.object({
 });
 
 const cursorSchema = z.object({
+  saved: z.literal(true).optional(),
   id: z.number().int().positive(),
   order: z.enum(["asc", "desc"]),
   startsAt: z.iso.datetime(),
@@ -184,45 +188,69 @@ export class FootballReadService {
     const selection: string = parsed.data.teamId
       ? "*, league:football_leagues!inner(*), team_filter:football_fixture_participants!inner(team_id)"
       : "*, league:football_leagues!inner(*)";
-    let query = this.supabase
-      .getClient()
-      .from("football_fixtures")
-      .select(selection)
-      .not("api_football_id", "is", null)
-      .gte("starts_at", from)
-      .lte("starts_at", to)
-      .order("starts_at", { ascending: parsed.data.order === "asc" })
-      .order("id", { ascending: parsed.data.order === "asc" })
-      .limit(parsed.data.limit + 1);
-    if (parsed.data.leagueId) query = query.eq("league_id", parsed.data.leagueId);
-    if (parsed.data.liveOnly) {
-      query = query
-        .eq("is_live", true)
-        .gte("provider_last_processed_at", new Date(now - liveObservationTtlMs).toISOString())
-        .gte("starts_at", new Date(now - liveKickoffTtlMs).toISOString());
-    }
-    if (parsed.data.status === "upcoming") {
-      query = query.in("state_code", ["NS", "TBD"]).gte("starts_at", new Date(now).toISOString());
-    }
-    if (parsed.data.status === "finished")
-      query = query.in("state_code", ["FT", "AET", "PEN", "AWD", "WO"]);
-    if (parsed.data.status === "played") {
-      query = query.in("state_code", ["FT", "AET", "PEN"]);
-      query = query.gte("home_score", 0).gte("away_score", 0);
-    }
-    if (parsed.data.teamId) query = query.eq("team_filter.team_id", parsed.data.teamId);
-    if (parsed.data.cursor) {
-      const cursor = this.decodeCursor(parsed.data.cursor);
-      if (cursor.order !== parsed.data.order) {
-        throw new BadRequestException("Fixture cursor does not match requested order");
+    const cursor = parsed.data.cursor ? this.decodeCursor(parsed.data.cursor) : null;
+    if (cursor && cursor.order !== parsed.data.order)
+      throw new BadRequestException("Fixture cursor does not match requested order");
+    if (
+      (parsed.data.includeLastKnown && (!parsed.data.liveOnly || parsed.data.status)) ||
+      (cursor?.saved && !parsed.data.includeLastKnown)
+    )
+      throw new BadRequestException("Invalid saved score filters");
+    const fixtures = (saved: boolean) => {
+      let query = this.supabase
+        .getClient()
+        .from("football_fixtures")
+        .select(selection)
+        .not("api_football_id", "is", null)
+        .gte("starts_at", from)
+        .lte("starts_at", to)
+        .order("starts_at", { ascending: parsed.data.order === "asc" })
+        .order("id", { ascending: parsed.data.order === "asc" })
+        .limit(parsed.data.limit + 1);
+      if (parsed.data.leagueId) query = query.eq("league_id", parsed.data.leagueId);
+      if (parsed.data.liveOnly) {
+        query = query
+          .eq("is_live", true)
+          .gte("starts_at", new Date(now - liveKickoffTtlMs).toISOString())
+          .lte("starts_at", new Date(now).toISOString());
+        const cutoff = new Date(now - liveObservationTtlMs).toISOString();
+        query = saved
+          ? query
+              .lt("provider_last_processed_at", cutoff)
+              .gte("provider_last_processed_at", new Date(now - lastKnownTtlMs).toISOString())
+              .in("state_code", [...liveStatusCodes])
+              .gte("home_score", 0)
+              .gte("away_score", 0)
+          : query.gte("provider_last_processed_at", cutoff);
       }
-      const comparison = parsed.data.order === "asc" ? "gt" : "lt";
-      query = query.or(
-        `starts_at.${comparison}.${cursor.startsAt},and(starts_at.eq.${cursor.startsAt},id.${comparison}.${cursor.id})`,
-      );
-    }
+      if (parsed.data.status === "upcoming") {
+        query = query.in("state_code", ["NS", "TBD"]).gte("starts_at", new Date(now).toISOString());
+      }
+      if (parsed.data.status === "finished")
+        query = query.in("state_code", ["FT", "AET", "PEN", "AWD", "WO"]);
+      if (parsed.data.status === "played") {
+        query = query.in("state_code", ["FT", "AET", "PEN"]);
+        query = query.gte("home_score", 0).gte("away_score", 0);
+      }
+      if (parsed.data.teamId) query = query.eq("team_filter.team_id", parsed.data.teamId);
+      if (cursor) {
+        const comparison = parsed.data.order === "asc" ? "gt" : "lt";
+        query = query.or(
+          `starts_at.${comparison}.${cursor.startsAt},and(starts_at.eq.${cursor.startsAt},id.${comparison}.${cursor.id})`,
+        );
+      }
 
-    const { data, error } = await query;
+      return query;
+    };
+    // Never replace a fresh page or the end of a live cursor with stale rows.
+    // Keep saved pagination separate and subject to the same scope and age bounds.
+    let saved = cursor?.saved === true;
+    let result = await fixtures(saved);
+    if (!result.error && !result.data?.length && !cursor && parsed.data.includeLastKnown) {
+      saved = true;
+      result = await fixtures(true);
+    }
+    const { data, error } = result;
     if (error) this.unavailable(error);
     const rows = (data ?? []) as unknown as DataRow[];
     const hasMore = rows.length > parsed.data.limit;
@@ -233,13 +261,20 @@ export class FootballReadService {
         parsed.data.liveOnly || parsed.data.status === "played" ? undefined : { from, to },
       ),
     ]);
-    const summaries = pageRows.map((row) => this.mapSummary(row, participants));
+    const summaries = pageRows.map((row) => ({
+      ...this.mapSummary(row, participants, now),
+      ...(saved
+        ? { scoreObservedAt: new Date(String(row.provider_last_processed_at)).toISOString() }
+        : {}),
+    }));
     const last = summaries.at(-1);
     return footballFixturePageSchema.parse({
       feed,
       data: summaries,
       nextCursor:
-        hasMore && last ? this.encodeCursor(last.startsAt, last.id, parsed.data.order) : null,
+        hasMore && last
+          ? this.encodeCursor(last.startsAt, last.id, parsed.data.order, saved)
+          : null,
     });
   }
 
@@ -689,10 +724,13 @@ export class FootballReadService {
     return result;
   }
 
-  private mapSummary(row: DataRow, participants: Map<number, DataRow[]>): FootballFixtureSummary {
+  private mapSummary(
+    row: DataRow,
+    participants: Map<number, DataRow[]>,
+    now = Date.now(),
+  ): FootballFixtureSummary {
     const id = Number(row.id);
     const league = row.league as DataRow;
-    const now = Date.now();
     const live =
       Boolean(row.is_live) &&
       Date.parse(String(row.provider_last_processed_at)) >= now - liveObservationTtlMs &&
@@ -773,8 +811,15 @@ export class FootballReadService {
     );
   }
 
-  private encodeCursor(startsAt: string, id: number, order: "asc" | "desc"): string {
-    return Buffer.from(JSON.stringify({ id, order, startsAt })).toString("base64url");
+  private encodeCursor(
+    startsAt: string,
+    id: number,
+    order: "asc" | "desc",
+    saved: boolean,
+  ): string {
+    return Buffer.from(
+      JSON.stringify({ id, order, startsAt, ...(saved ? { saved } : {}) }),
+    ).toString("base64url");
   }
 
   private decodeCursor(value: string): z.infer<typeof cursorSchema> {

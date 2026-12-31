@@ -83,6 +83,62 @@ async function click(label: string) {
 }
 
 describe("match calendar interactions", () => {
+  it("shows each recorded Bangkok time without claiming a live or final result, then replaces snapshots on refresh", async () => {
+    vi.setSystemTime(new Date("2026-12-31T16:45:00Z"));
+    const snapshot = {
+      ...live,
+      isLive: false,
+      scoreObservedAt: "2026-12-31T16:24:00Z",
+      state: { id: 3, name: "รออัปเดตผล", code: null },
+      homeScore: 0,
+    };
+    await render(
+      <HomeScoreboard
+        initialLiveFixtures={[snapshot]}
+        initialFixtures={[]}
+        initialLiveFeed={hourly}
+        news={[]}
+        todayKey="2026-12-31"
+      />,
+    );
+    const carousel = document.querySelector('section[aria-labelledby="live-now-title"]')!;
+    expect(carousel.textContent).toContain("สกอร์ที่บันทึกไว้");
+    expect(carousel.querySelector('a[href="/match/42"]')?.textContent).toContain("23:24");
+    expect(carousel.textContent).not.toMatch(/Live Now|ครึ่งแรก|FT|ยังไม่มีการแข่งขันสด/);
+    list.mockResolvedValue({
+      ...empty,
+      data: [live],
+      feed: { ...hourly, liveUpdatedAt: "2026-12-31T16:45:00Z" },
+    });
+    await act(async () => vi.advanceTimersByTimeAsync(60_000));
+    expect(list.mock.calls.some(([params]) => params.liveOnly && params.includeLastKnown)).toBe(
+      true,
+    );
+    expect(carousel.textContent).toContain("ครึ่งแรก");
+    expect(carousel.textContent).not.toContain("23:24");
+  });
+  it("shows dated scores on the live board, keeps access to finals, and clears them on filter changes", async () => {
+    const saved = {
+      ...live,
+      isLive: false,
+      state: { id: 3, name: "รออัปเดตผล", code: null },
+      scoreObservedAt: "2026-12-31T16:28:00Z",
+    };
+    await render(
+      <HomeFixtureBoard
+        initial={{ ...empty, data: [saved], feed: hourly }}
+        initialFilter="live"
+        todayKey="2026-12-31"
+      />,
+    );
+    expect(document.body.textContent).toContain("สกอร์ที่บันทึกไว้");
+    expect(document.querySelector('a[href="/match/42"]')?.textContent).toContain("23:28");
+    expect(document.body.textContent).toContain("ดูผลการแข่งขันล่าสุดที่บันทึกไว้");
+    await click("ทั้งหมด");
+    expect(document.body.textContent).not.toContain("23:28");
+    await click("Live");
+    expect(list.mock.lastCall?.[0]).toMatchObject({ liveOnly: true, includeLastKnown: true });
+  });
   it("shows the time of the last hourly scan and a way to results until the next fresh poll", async () => {
     vi.setSystemTime(new Date("2026-12-31T16:45:00Z"));
     await render(

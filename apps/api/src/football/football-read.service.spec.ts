@@ -395,6 +395,102 @@ describe("FootballReadService", () => {
     expect(fixtureQuery.eq).toHaveBeenCalledWith("team_filter.team_id", 9);
   });
 
+  it("returns dated saved scores only when requested and no fresh live games exist", async () => {
+    const now = Date.parse("2026-12-31T16:41:00Z");
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+    try {
+      const observed = "2026-12-31T15:56:45.545Z";
+      const row = {
+        id: 1,
+        league: { id: 8, name: "League", image_url: null },
+        name: "Home vs Away",
+        home_score: 0,
+        away_score: 1,
+        is_live: true,
+        season_id: 9,
+        starts_at: "2026-12-31T15:30:00Z",
+        provider_last_processed_at: observed,
+        state_id: 3,
+        state_code: "HT",
+        state_name: "Half Time",
+      };
+      const fresh = queryResult([]);
+      const saved = queryResult([row, { ...row, id: 2 }]);
+      const next = queryResult([{ ...row, id: 2 }]);
+      const fixtures = [fresh, saved, next];
+      const from = vi.fn((table: string) =>
+        table === "football_fixtures" ? fixtures.shift() : queryResult([]),
+      );
+      const reader = service({ from } as never);
+      const query = { limit: 1, liveOnly: true, includeLastKnown: true };
+      const first = await reader.listFixtures(query);
+      expect(first.data).toMatchObject([
+        {
+          id: 1,
+          isLive: false,
+          homeScore: 0,
+          awayScore: 1,
+          scoreObservedAt: observed,
+          state: { code: null },
+        },
+      ]);
+      expect(first.nextCursor).toBeTruthy();
+      expect(saved.eq).toHaveBeenCalledWith("is_live", true);
+      expect(saved.lt).toHaveBeenCalledWith(
+        "provider_last_processed_at",
+        "2026-12-31T16:31:00.000Z",
+      );
+      expect(saved.gte).toHaveBeenCalledWith(
+        "provider_last_processed_at",
+        "2026-12-31T15:26:00.000Z",
+      );
+      expect(saved.gte).toHaveBeenCalledWith("home_score", 0);
+      expect(saved.gte).toHaveBeenCalledWith("away_score", 0);
+      expect(saved.lte).toHaveBeenCalledWith("starts_at", new Date(now).toISOString());
+      const second = await reader.listFixtures({ ...query, cursor: first.nextCursor });
+      expect(second.data[0]?.id).toBe(2);
+      expect(next.lt).toHaveBeenCalledWith("provider_last_processed_at", expect.any(String));
+      expect(next.or).toHaveBeenCalledWith(expect.stringContaining("id.gt.1"));
+      await expect(
+        reader.listFixtures({ liveOnly: true, cursor: first.nextCursor }),
+      ).rejects.toMatchObject({ status: 400 });
+    } finally {
+      clock.mockRestore();
+    }
+  });
+  it("never substitutes saved matches for an ordinary live-only request or a fresh page", async () => {
+    const row = {
+      id: 1,
+      league: { id: 8, name: "League", image_url: null },
+      name: "Home vs Away",
+      home_score: 1,
+      away_score: 1,
+      is_live: true,
+      season_id: 9,
+      starts_at: new Date(Date.now() - 3600000).toISOString(),
+      provider_last_processed_at: new Date().toISOString(),
+      state_id: 3,
+      state_code: "HT",
+      state_name: "Half Time",
+    };
+    const rows = [queryResult([]), queryResult([row])];
+    const from = vi.fn((table: string) =>
+      table === "football_fixtures" ? rows.shift() : queryResult([]),
+    );
+    const reader = service({ from } as never);
+    expect((await reader.listFixtures({ liveOnly: true })).data).toEqual([]);
+    expect(
+      (await reader.listFixtures({ liveOnly: true, includeLastKnown: true })).data[0],
+    ).toMatchObject({ isLive: true, state: { code: "HT" } });
+    expect(from.mock.calls.filter(([t]) => t === "football_fixtures")).toHaveLength(2);
+    await expect(reader.listFixtures({ includeLastKnown: true })).rejects.toMatchObject({
+      status: 400,
+    });
+    await expect(
+      reader.listFixtures({ liveOnly: true, includeLastKnown: true, status: "played" }),
+    ).rejects.toMatchObject({ status: 400 });
+  });
+
   it("applies the live-only filter at the database query", async () => {
     const fixtureQuery = queryResult([]);
     const from = vi.fn(() => fixtureQuery);

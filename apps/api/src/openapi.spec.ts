@@ -27,6 +27,7 @@ describe("generated OpenAPI contract", () => {
     const operation = document.paths["/v1/football/fixtures"]?.get;
     expect(operation?.parameters).toEqual(
       expect.arrayContaining([
+        expect.objectContaining({ in: "query", name: "includeLastKnown" }),
         expect.objectContaining({ in: "query", name: "from" }),
         expect.objectContaining({ in: "query", name: "to" }),
         expect.objectContaining({ in: "query", name: "leagueId" }),

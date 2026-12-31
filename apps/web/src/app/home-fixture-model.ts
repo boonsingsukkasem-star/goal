@@ -39,6 +39,7 @@ export function liveHomeQuery(now = new Date()): FixtureListQueryDto {
     from: new Date(now.getTime() - 86_400_000).toISOString(),
     to: new Date(now.getTime() + 86_400_000).toISOString(),
     liveOnly: true,
+    includeLastKnown: true,
     limit: 6,
     order: "asc",
   };

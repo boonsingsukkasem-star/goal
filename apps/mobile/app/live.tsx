@@ -23,6 +23,7 @@ export default function LiveScreen() {
   const [more, setMore] = useState(false);
   const [feed, setFeed] = useState<FootballFixturePage["feed"]>();
   const warning = feedWarning(feed, true, en);
+  const recorded = fixtures.some((fixture) => fixture.scoreObservedAt);
   const timing = liveCheckInfo(feed, en);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -40,6 +41,7 @@ export default function LiveScreen() {
             cursor,
             limit: 50,
             liveOnly: true,
+            includeLastKnown: true,
             order: "asc",
           });
           if (!active) return;
@@ -130,10 +132,22 @@ export default function LiveScreen() {
           </View>
         ) : (
           <View className="mt-7 gap-3">
+            {recorded && (
+              <View className="gap-1">
+                <Text className="font-headline-thai text-xl text-foreground">
+                  {en ? "Saved scores" : "สกอร์ที่บันทึกไว้"}
+                </Text>
+                <Text className="font-body-thai text-sm text-muted">
+                  {en
+                    ? "Recorded in Bangkok time. Scores may have changed."
+                    : "เวลาไทยตามที่บันทึกแต่ละคู่ ผลอาจเปลี่ยนแล้ว"}
+                </Text>
+              </View>
+            )}
             <FixtureList fixtures={fixtures} en={en} saved={Boolean(warning || error)} />
           </View>
         )}
-        {!loading && fixtures.length === 0 && (
+        {!loading && (fixtures.length === 0 || recorded) && (
           <>
             <Link
               href={en ? "/fixtures?language=en" : "/fixtures"}

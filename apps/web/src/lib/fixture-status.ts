@@ -1,5 +1,8 @@
 import type { FootballFixturePage, FootballFixturePageDataItem } from "@goal-app/api-client";
-type Fixture = Pick<FootballFixturePageDataItem, "state" | "startsAt" | "isLive">;
+type Fixture = Pick<
+  FootballFixturePageDataItem,
+  "state" | "startsAt" | "isLive" | "scoreObservedAt"
+>;
 export function isFixtureFinished(fixture: Fixture) {
   return ["FT", "AET", "PEN", "AWD", "WO"].includes(fixture.state.code ?? "");
 }
@@ -27,6 +30,18 @@ const labels: Record<string, string> = {
   LIVE: "LIVE",
 };
 export function fixtureStatus(fixture: Fixture) {
+  if (fixture.scoreObservedAt)
+    return (
+      "บันทึก " +
+      new Intl.DateTimeFormat("th-TH", {
+        day: "numeric",
+        month: "short",
+        hour: "2-digit",
+        minute: "2-digit",
+        hourCycle: "h23",
+        timeZone: "Asia/Bangkok",
+      }).format(new Date(fixture.scoreObservedAt))
+    );
   if (fixture.state.code !== "NS")
     return labels[fixture.state.code ?? ""] ?? fixture.state.name ?? "รออัปเดต";
   return new Intl.DateTimeFormat("th-TH", {

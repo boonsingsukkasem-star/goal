@@ -23,6 +23,14 @@ Supabase lease limits scheduling across concurrent requests. Opening a league hy
 standings and reports plan restrictions. Opening a match hydrates stale
 or missing details under a per-match lease. The read response remains available on provider failure.
 
+The Home and Live screens use `liveOnly=true&includeLastKnown=true`. The default live filter
+accepts observations up to ten minutes old. When no fresh matches exist, the opt-in query
+can return an earlier in-play score with both scores present, a kickoff in the last six hours
+and a provider observation no more than 75 minutes old. Each saved row carries
+`scoreObservedAt`, `isLive: false` and a null status code. Display its timestamp in Bangkok time.
+Saved cursors continue only the saved list. Refresh from the first page to switch back to live.
+This fallback reads existing rows and does not consume an extra API-Football request.
+
 Run `pnpm providers:check` to check the local subscription. When `/status` reports Free, the app
 refreshes yesterday, today and tomorrow. The daily worker also claims up to four missing
 UTC dates nearest today. First-page calendar reads can claim two gaps at a time. Both share

@@ -48,6 +48,7 @@ export default function HomeScreen() {
           const live = await goalApi.listFootballFixtures({
             limit: 5,
             liveOnly: true,
+            includeLastKnown: true,
             order: "asc",
           });
           const page = live.data.length
@@ -140,6 +141,7 @@ export default function HomeScreen() {
   const liveWarning = feedWarning(liveFeed, true, en);
   const warning = liveWarning ?? feedWarning(calendarFeed, false, en);
   const timing = liveCheckInfo(liveFeed, en);
+  const recorded = fixtures.some((fixture) => fixture.scoreObservedAt);
   const live = fixtures.some((fixture) => fixture.isLive);
   return (
     <ScoreShell active="/" en={en}>
@@ -176,12 +178,29 @@ export default function HomeScreen() {
         ) : (
           <>
             <View className="mt-6 flex-row items-center justify-between border-b border-border pb-3">
-              <Text className="font-headline text-2xl text-foreground">
-                {live ? (liveWarning || fixtureError ? "LAST CHECK" : "LIVE NOW") : "TODAY"}
+              <Text
+                className={
+                  recorded
+                    ? "flex-1 font-headline-thai text-2xl text-foreground"
+                    : "font-headline text-2xl text-foreground"
+                }
+              >
+                {recorded
+                  ? en
+                    ? "Saved scores"
+                    : "สกอร์ที่บันทึกไว้"
+                  : live
+                    ? liveWarning || fixtureError
+                      ? "LAST CHECK"
+                      : "LIVE NOW"
+                    : "TODAY"}
               </Text>
               <Link
                 className="py-3 font-label text-xs text-primary"
-                href={{ pathname: live ? "/live" : "/fixtures", params: en ? { language } : {} }}
+                href={{
+                  pathname: live || recorded ? "/live" : "/fixtures",
+                  params: en ? { language } : {},
+                }}
               >
                 VIEW ALL
               </Link>
@@ -206,6 +225,14 @@ export default function HomeScreen() {
                   en={en}
                   saved={Boolean(liveWarning || fixtureError)}
                 />
+              )}
+              {recorded && (
+                <Link
+                  className="py-3 text-center font-body-thai text-primary"
+                  href={en ? "/fixtures?language=en" : "/fixtures"}
+                >
+                  {en ? "View today’s fixtures" : "ดูโปรแกรมวันนี้"}
+                </Link>
               )}
               {fixtures.length === 0 && <LatestResultsButton en={en} />}
             </View>

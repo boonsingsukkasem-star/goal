@@ -15,6 +15,8 @@ export interface FixtureListQueryDto {
   from?: string;
   /** Return only fixtures currently marked live */
   liveOnly?: boolean;
+  /** With liveOnly, return recent saved scores marked isLive=false if no fresh live games exist. */
+  includeLastKnown?: boolean;
   /**
    * GOAL league identifier
    * @minimum 1

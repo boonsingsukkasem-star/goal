@@ -111,6 +111,56 @@ describe("Historical scores", () => {
   beforeEach(() => {
     list.mockReset().mockResolvedValue(empty);
   });
+  it.each(["/", "/live", "/?language=en", "/live?language=en"])(
+    "shows recorded scores with individual times and keeps the match route at %s",
+    async (initialUrl) => {
+      const en = initialUrl.includes("language=en");
+      const snapshot = {
+        ...match,
+        isLive: false,
+        homeScore: 0,
+        state: { id: 3, name: "รออัปเดตผล", code: null },
+        scoreObservedAt: "2026-12-31T16:24:00Z",
+      };
+      list.mockResolvedValue({ ...hourly("2026-12-31T16:30:00Z"), data: [snapshot] });
+      const screen = await renderRouter(
+        {
+          ...routes,
+          "match/[fixtureId]": function Target() {
+            return <Text>Match {useLocalSearchParams().fixtureId}</Text>;
+          },
+        },
+        { initialUrl },
+      );
+      expect(list.mock.calls[0]?.[0]).toMatchObject({ liveOnly: true, includeLastKnown: true });
+      expect(screen.getByText(en ? "Saved scores" : "สกอร์ที่บันทึกไว้")).toBeTruthy();
+      expect(screen.getByText(/23:24/)).toBeTruthy();
+      expect(screen.getByText("0")).toBeTruthy();
+      expect(screen.queryByText(/^(LIVE NOW|HT|1H|FT|TODAY)$/)).toBeNull();
+      if (initialUrl.startsWith("/live"))
+        expect(screen.getByText(en ? "View latest results" : "ดูผลย้อนหลังล่าสุด")).toBeTruthy();
+      await fireEvent.press(screen.getByText(/23:24/));
+      expect(screen.getByText("Match 10")).toBeTruthy();
+    },
+  );
+  it("replaces recorded scores with confirmed live data on the next poll", async () => {
+    const snapshot = {
+      ...match,
+      scoreObservedAt: "2026-12-31T16:24:00Z",
+      state: { id: 3, name: "รออัปเดตผล", code: null },
+    };
+    list
+      .mockResolvedValueOnce({ ...hourly("2026-12-31T16:30:00Z"), data: [snapshot] })
+      .mockResolvedValueOnce({
+        ...hourly(new Date().toISOString()),
+        data: [{ ...match, isLive: true, state: { id: 4, name: "Second half", code: "2H" } }],
+      });
+    const screen = await renderRouter(routes, { initialUrl: "/live" });
+    expect(screen.getByText(/23:24/)).toBeTruthy();
+    await act(async () => jest.advanceTimersByTimeAsync(10_000));
+    expect(screen.getByText("2H")).toBeTruthy();
+    expect(screen.queryByText(/23:24|สกอร์ที่บันทึกไว้/)).toBeNull();
+  });
   it("keeps an expired hourly live check on Home when the calendar has fresh upcoming games", async () => {
     list.mockResolvedValueOnce(hourly("2025-12-30T20:15:00Z")).mockResolvedValueOnce({
       ...hourly(new Date().toISOString()),

@@ -49,6 +49,17 @@ export class FixtureListQueryDto {
   liveOnly?: boolean;
 
   @ApiPropertyOptional({
+    default: false,
+    description:
+      "With liveOnly, return recent saved scores marked isLive=false if no fresh live games exist.",
+    type: Boolean,
+  })
+  @IsOptional()
+  @Transform(({ value }) => (value === "true" ? true : value === "false" ? false : value))
+  @IsBoolean()
+  includeLastKnown?: boolean;
+
+  @ApiPropertyOptional({
     description: "GOAL league identifier",
     example: 8,
     minimum: 1,

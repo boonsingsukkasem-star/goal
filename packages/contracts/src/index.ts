@@ -294,7 +294,14 @@ export const footballFixtureDetailSchema = footballFixtureSummarySchema.extend({
 
 export const footballFixturePageSchema = z.object({
   feed: footballFeedStatusSchema.nullable().optional(),
-  data: z.array(footballFixtureSummarySchema),
+  data: z.array(
+    footballFixtureSummarySchema.extend({
+      scoreObservedAt: z.iso
+        .datetime()
+        .optional()
+        .describe("Time of a saved in-play score shown while fresh live data is unavailable."),
+    }),
+  ),
   nextCursor: z.string().nullable(),
 });
 

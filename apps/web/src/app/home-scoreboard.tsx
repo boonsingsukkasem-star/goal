@@ -61,7 +61,8 @@ export function HomeScoreboard({
   const [error, setError] = useState(initialLiveError);
   const [liveFeed, setLiveFeed] = useState(initialLiveFeed ?? initialFeed);
   const feedIssue = feedIssueMessage(liveFeed?.issueCode);
-  const stale = isLiveScanStale(liveFeed);
+  const recorded = liveFixtures.some((fixture) => fixture.scoreObservedAt);
+  const stale = recorded || isLiveScanStale(liveFeed);
   const [loading, setLoading] = useState(false);
   const pending = useRef<AbortController | null>(null);
   const board = useRef<FixtureBoardActions | null>(null);
@@ -118,8 +119,13 @@ export function HomeScoreboard({
             </Link>
           }
         >
-          <span id="live-now-title">Live Now</span>
+          <span id="live-now-title">{recorded ? "สกอร์ที่บันทึกไว้" : "Live Now"}</span>
         </SectionHeading>
+        {recorded && (
+          <p className="text-sm text-muted-foreground">
+            เวลาไทยตามที่บันทึกแต่ละคู่ ผลอาจเปลี่ยนแล้ว
+          </p>
+        )}
         {liveFeed && !feedIssue && (liveFeed.plan === "free" || stale) && (
           <p className="text-sm text-muted-foreground">{liveScanLabel(liveFeed)}</p>
         )}

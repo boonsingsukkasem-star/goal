@@ -73,8 +73,16 @@ function FixtureRow({
     hour: "2-digit",
     minute: "2-digit",
   });
-  const status =
-    saved && fixture.isLive
+  const status = fixture.scoreObservedAt
+    ? new Date(fixture.scoreObservedAt).toLocaleString(locale, {
+        timeZone: defaultTimeZone,
+        day: "numeric",
+        month: "short",
+        hour: "2-digit",
+        minute: "2-digit",
+        hourCycle: "h23",
+      })
+    : saved && fixture.isLive
       ? en
         ? "Saved score"
         : "ข้อมูลที่บันทึกไว้"
@@ -110,9 +118,11 @@ function FixtureRow({
               )}
               <Text
                 className={
-                  fixture.isLive && !saved
-                    ? "text-center font-label text-sm text-primary"
-                    : "text-center font-label text-xs text-foreground"
+                  fixture.scoreObservedAt
+                    ? "text-center font-body-thai text-xs text-muted"
+                    : fixture.isLive && !saved
+                      ? "text-center font-label text-sm text-primary"
+                      : "text-center font-label text-xs text-foreground"
                 }
               >
                 {status ?? time}
