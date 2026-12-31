@@ -9,6 +9,11 @@ import type { PersonalizedFeedResponseDataItemFixture } from "./personalizedFeed
 import type { PersonalizedFeedResponseDataItemReasonsItem } from "./personalizedFeedResponseDataItemReasonsItem";
 
 export type PersonalizedFeedResponseDataItem = {
+  /**
+   * @items.maximum 9007199254740991
+   * @items.exclusiveMinimum 0
+   */
+  favoritePlayerIds?: number[];
   fixture: PersonalizedFeedResponseDataItemFixture;
   /** @minItems 1 */
   reasons: PersonalizedFeedResponseDataItemReasonsItem[];

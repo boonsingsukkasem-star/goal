@@ -6992,6 +6992,14 @@
             "items": {
               "type": "object",
               "properties": {
+                "favoritePlayerIds": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
                 "fixture": {
                   "type": "object",
                   "properties": {

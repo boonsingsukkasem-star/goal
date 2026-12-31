@@ -2,6 +2,17 @@ import { describe, expect, it, jest } from "@jest/globals";
 import { notificationDestination, openNotification } from "@/lib/route-ids";
 
 describe("notification links", () => {
+  it("uses the dashboard language for match alerts and preserves an explicit news edition", () => {
+    expect(notificationDestination({ category: "goal", fixtureId: 2 }, true)).toMatchObject({
+      params: { fixtureId: "2", language: "en" },
+    });
+    expect(notificationDestination({ category: "breaking_news", language: "th" }, true)).toEqual({
+      pathname: "/news",
+    });
+    expect(
+      notificationDestination({ category: "lineup", language: "en", fixtureId: 2 }),
+    ).toMatchObject({ params: { language: "en", tab: "lineups" } });
+  });
   it("opens lineups directly and returns from localized news to its feed", () => {
     expect(notificationDestination({ category: "lineup", fixtureId: 42 })).toEqual({
       pathname: "/match/[fixtureId]",

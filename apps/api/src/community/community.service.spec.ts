@@ -93,6 +93,35 @@ function service(
 }
 
 describe("CommunityService", () => {
+  it("returns only the authenticated feed's matching favorite player IDs", async () => {
+    const rpc = vi
+      .fn()
+      .mockResolvedValue({
+        data: [
+          {
+            fixture_id: 42,
+            reasons: ["favorite_player", "followed_match"],
+            favorite_player_ids: [22, 45],
+          },
+        ],
+        error: null,
+      });
+    const result = await service(rpc).getPersonalizedFeed(20, principal);
+    expect(rpc).toHaveBeenCalledWith("get_my_fixture_feed", { p_limit: 20 });
+    expect(result.data).toMatchObject([
+      {
+        fixture: { id: 42 },
+        favoritePlayerIds: [22, 45],
+        reasons: ["favorite_player", "followed_match"],
+      },
+    ]);
+  });
+  it("does not misrepresent an unavailable member feed as an empty one", async () => {
+    const rpc = vi.fn().mockResolvedValue({ data: null, error: { code: "PGRST303" } });
+    await expect(service(rpc).getPersonalizedFeed(20, principal)).rejects.toMatchObject({
+      status: 503,
+    });
+  });
   it.each([
     [{}, {}],
     [{ notificationsEnabled: false }, { p_notifications_enabled: false }],

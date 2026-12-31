@@ -1,7 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { act, fireEvent, renderRouter, waitFor } from "expo-router/testing-library";
 
-import type { NotificationPreferences } from "@goal-app/api-client";
+import type {
+  NotificationPreferences,
+  PersonalizedFeedResponse,
+  MatchFollowsResponse,
+} from "@goal-app/api-client";
 import { Stack, router, useLocalSearchParams } from "expo-router";
 import { Alert, Pressable, Text } from "react-native";
 
@@ -46,7 +50,10 @@ jest.mock("@/lib/api", () => ({
           notificationsEnabled: true,
           fixture: {
             league: { name: "Championship" },
-            participants: [{ team: { name: "United" } }, { team: { name: "City" } }],
+            participants: [
+              { location: "away", team: { name: "City" } },
+              { location: "home", team: { name: "United" } },
+            ],
           },
         },
       ],
@@ -56,6 +63,8 @@ jest.mock("@/lib/api", () => ({
     updateNotificationPreferences: jest.fn(),
     listMyNotifications: jest.fn(async () => ({ data: [], nextCursor: null })),
     markMyNotificationRead: jest.fn(),
+    unfollowMatch: jest.fn(),
+    removeMyFavorite: jest.fn(),
     followMatch: jest.fn(async () => ({})),
   },
 }));
@@ -121,7 +130,168 @@ const routes = {
   ),
 };
 
+const fixture: PersonalizedFeedResponse["data"][number]["fixture"] = {
+  id: 23,
+  league: { name: "Championship", id: 21, imageUrl: null },
+  seasonId: 33,
+  startsAt: "2026-12-31T17:00:00Z",
+  name: "United vs City",
+  isLive: false,
+  homeScore: 0,
+  awayScore: 1,
+  state: { id: 2, code: "FT", name: "Finished" },
+  participants: [
+    {
+      location: "away",
+      winner: true,
+      team: { id: 25, name: "City", imageUrl: null, founded: null, shortCode: null },
+    },
+    {
+      location: "home",
+      winner: false,
+      team: { id: 24, name: "United", imageUrl: null, founded: null, shortCode: null },
+    },
+  ],
+};
+const stamp = "2026-12-31T20:00:00Z";
+const follow = {
+  fixtureId: 23,
+  notificationsEnabled: true,
+  liveAlertsDuringQuietHours: false,
+  createdAt: stamp,
+  updatedAt: stamp,
+};
+const team = {
+  entityId: 24,
+  entityType: "team" as const,
+  name: "United",
+  imageUrl: null,
+  createdAt: stamp,
+};
+const feed = jest.mocked(goalApi.getPersonalizedFootballFeed);
+const follows = jest.mocked(goalApi.listMyMatchFollows);
+const favorites = jest.mocked(goalApi.listMyFavorites);
 describe("CommunityScreen", () => {
+  it("keeps the confirmed unfollow and any other matching reason when refresh fails", async () => {
+    follows
+      .mockResolvedValueOnce({ data: [{ ...follow, fixture }] })
+      .mockRejectedValueOnce(new Error("offline"));
+    feed
+      .mockResolvedValueOnce({
+        data: [
+          { fixture, reasons: ["favorite_team", "followed_match"] },
+          { fixture: { ...fixture, id: 29 }, reasons: ["followed_match"] },
+        ],
+        generatedAt: stamp,
+      })
+      .mockRejectedValueOnce(new Error("offline"));
+    jest
+      .mocked(goalApi.unfollowMatch)
+      .mockResolvedValueOnce({ active: false, fixtureId: 23, follow: null });
+    const screen = await renderRouter(routes);
+    expect(screen.getAllByText("United vs City")).toHaveLength(3);
+    expect(screen.getByText("ทีมโปรด · แมตช์ที่ติดตาม")).toBeTruthy();
+    await fireEvent.press(screen.getByText("UNFOLLOW"));
+    expect(goalApi.unfollowMatch).toHaveBeenCalledWith(23);
+    expect(screen.queryByLabelText("แจ้งเตือนแมตช์ 23")).toBeNull();
+    expect(screen.getByText("ทีมโปรด")).toBeTruthy();
+    expect(screen.getByText("แมตช์ที่ติดตาม")).toBeTruthy();
+    expect(screen.getByText(/โหลด.*แมตช์ที่ติดตาม.*ฟีด/)).toBeTruthy();
+  });
+  it("keeps a fixture until both qualifying favorite players are removed even if the feed is offline", async () => {
+    const a = { ...team, entityType: "player" as const, entityId: 52, name: "A. Smith" };
+    const b = { ...a, entityId: 56, name: "B. Jones" };
+    favorites
+      .mockResolvedValueOnce({ data: [a, b] })
+      .mockResolvedValueOnce({ data: [b] })
+      .mockResolvedValueOnce({ data: [] });
+    const entry = { fixture, reasons: ["favorite_player" as const], favoritePlayerIds: [52, 56] };
+    feed
+      .mockResolvedValueOnce({ data: [entry], generatedAt: stamp })
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockRejectedValueOnce(new Error("offline"));
+    jest
+      .mocked(goalApi.removeMyFavorite)
+      .mockResolvedValueOnce({ ...a, active: false })
+      .mockResolvedValueOnce({ ...b, active: false });
+    const screen = await renderRouter(routes);
+    await fireEvent.press(screen.getByLabelText("ลบ A. Smith จากรายการโปรด"));
+    expect(screen.getByText("นักเตะโปรด")).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText("ลบ B. Jones จากรายการโปรด"));
+    expect(screen.queryByText("นักเตะโปรด")).toBeNull();
+  });
+  it("keeps a favorite on a failed remove and clears it when only the refresh fails", async () => {
+    favorites.mockResolvedValueOnce({ data: [team] });
+    feed
+      .mockResolvedValueOnce({
+        data: [
+          { fixture, reasons: ["favorite_team"] },
+          { fixture: { ...fixture, id: 98 }, reasons: ["followed_match"] },
+        ],
+        generatedAt: stamp,
+      })
+      .mockRejectedValueOnce(new Error("offline"));
+    jest
+      .mocked(goalApi.removeMyFavorite)
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce({ active: false, entityId: 24, entityType: "team" });
+    const screen = await renderRouter(routes);
+    await fireEvent.press(screen.getByLabelText("ลบ United จากรายการโปรด"));
+    expect(screen.getByText("United")).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText("ลบ United จากรายการโปรด"));
+    expect(screen.queryByText("United")).toBeNull();
+    expect(screen.queryByText("ทีมโปรด")).toBeNull();
+    expect(screen.getByText("แมตช์ที่ติดตาม")).toBeTruthy();
+    expect(screen.getByText(/โหลดรายการโปรด.*ฟีด/)).toBeTruthy();
+  });
+  it("prevents a late dashboard response from re-enabling a muted follow", async () => {
+    const screen = await renderRouter(routes);
+    let finish!: (r: MatchFollowsResponse) => void;
+    follows.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    await fireEvent.press(screen.getByText(/โหลดรายการโปรดไม่ได้/));
+    jest.mocked(goalApi.followMatch).mockResolvedValueOnce({
+      active: true,
+      fixtureId: 23,
+      follow: { ...follow, notificationsEnabled: false },
+    });
+    await fireEvent(screen.getByLabelText("แจ้งเตือนแมตช์ 23"), "valueChange", false);
+    await act(async () => finish({ data: [{ ...follow, fixture }] }));
+    expect(screen.getByLabelText("แจ้งเตือนแมตช์ 23").props.value).toBe(false);
+  });
+  it("keeps English controls, delivery status and lineup destination in the inbox", async () => {
+    mockStatus = "delivery-unavailable";
+    feed.mockResolvedValueOnce({
+      data: [{ fixture, reasons: ["favorite_league", "favorite_player"] }],
+      generatedAt: stamp,
+    });
+    jest.mocked(goalApi.listMyNotifications).mockResolvedValueOnce({
+      data: [{ ...historyItem, category: "lineup", fixtureId: 23, readAt: stamp }],
+      nextCursor: null,
+    });
+    const screen = await renderRouter(routes, { initialUrl: "/?language=en" });
+    expect(screen.getByText("Favorite league · Favorite player")).toBeTruthy();
+    expect(screen.getByText(/server cannot send push notifications/)).toBeTruthy();
+    expect(screen.getByText(/Sent to notification service/)).toBeTruthy();
+    await fireEvent(screen.getByLabelText("Goals"), "valueChange", false);
+    await fireEvent.press(screen.getByText("SAVE PREFERENCES"));
+    expect(save).toHaveBeenCalledWith({ goal: false });
+    await fireEvent.press(screen.getByText("View lineups →"));
+    expect(screen.getByText("23/lineups/en/")).toBeTruthy();
+  });
+  it("allows correction of invalid times even after quiet hours are turned off", async () => {
+    const screen = await renderRouter(routes);
+    await fireEvent.changeText(screen.getByLabelText(/เริ่มงดรบกวน/), "99:00");
+    await fireEvent(screen.getByLabelText("ช่วงงดรบกวน"), "valueChange", false);
+    await fireEvent.press(screen.getByText("SAVE PREFERENCES"));
+    expect(save).not.toHaveBeenCalled();
+    await fireEvent.changeText(screen.getByLabelText(/เริ่มงดรบกวน/), "22:00");
+    await fireEvent.press(screen.getByText("SAVE PREFERENCES"));
+    expect(save).toHaveBeenCalledWith({ quietHoursEnabled: false });
+  });
   it("preserves English when opening a favorite team", async () => {
     jest.mocked(goalApi.listMyFavorites).mockResolvedValueOnce({
       data: [
@@ -261,6 +431,9 @@ describe("CommunityScreen", () => {
     expect(screen.queryByText("ทำเครื่องหมายว่าอ่านแล้ว")).toBeNull();
   });
   beforeEach(() => {
+    favorites.mockReset().mockRejectedValue(new Error("offline"));
+    feed.mockReset().mockResolvedValue({ data: [], generatedAt: stamp });
+    jest.mocked(goalApi.removeMyFavorite).mockReset();
     mockStatus = "registered";
     jest
       .mocked(goalApi.listMyNotifications)

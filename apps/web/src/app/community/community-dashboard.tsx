@@ -1,6 +1,9 @@
 "use client";
 
 import {
+  communityMatchName,
+  feedAfterRemoval,
+  feedReasonLabels,
   followMatch,
   getNotificationPreferences,
   getPersonalizedFootballFeed,
@@ -51,13 +54,6 @@ const preferenceLabels: Array<[keyof NotificationPreferences, string]> = [
   ["newsBreaking", "ข่าวด่วนฟุตบอล"],
   ["trendingNews", "ข่าวฟุตบอลมาแรง"],
 ];
-
-const reasonLabels = {
-  favorite_league: "ลีกโปรด",
-  favorite_player: "นักเตะโปรด",
-  favorite_team: "ทีมโปรด",
-  followed_match: "แมตช์ที่ติดตาม",
-};
 
 function Loading() {
   return (
@@ -300,6 +296,14 @@ function PersonalDashboard() {
                   onRemove={() =>
                     void run(async () => {
                       await removeMyFavorite(favorite.entityType, favorite.entityId);
+                      setFavorites((rows) =>
+                        rows.filter(
+                          (row) =>
+                            row.entityType !== favorite.entityType ||
+                            row.entityId !== favorite.entityId,
+                        ),
+                      );
+                      setFeed((rows) => feedAfterRemoval(rows, favorite, favorites));
                       await load();
                     }, "ลบรายการโปรดไม่ได้")
                   }
@@ -333,6 +337,10 @@ function PersonalDashboard() {
                       onClick={() =>
                         void run(async () => {
                           await unfollowMatch(follow.fixtureId);
+                          setFollows((rows) =>
+                            rows.filter((row) => row.fixtureId !== follow.fixtureId),
+                          );
+                          setFeed((rows) => feedAfterRemoval(rows, follow));
                           await load();
                         }, "ยกเลิก Follow ไม่ได้")
                       }
@@ -382,7 +390,9 @@ function PersonalDashboard() {
             <p className="text-sm text-muted-foreground">
               {failed.includes("Feed")
                 ? "โหลดข้อมูลไม่สำเร็จ"
-                : "เพิ่มรายการโปรดหรือ Follow แมตช์เพื่อสร้าง Feed"}
+                : favorites.length || follows.length
+                  ? "ยังไม่มีแมตช์ที่ตรงกับรายการของคุณในช่วงนี้"
+                  : "เพิ่มรายการโปรดหรือ Follow แมตช์เพื่อสร้าง Feed"}
             </p>
           ) : (
             feed.map(({ fixture, reasons }) => (
@@ -392,11 +402,9 @@ function PersonalDashboard() {
                 key={fixture.id}
               >
                 <p className="font-label text-xs text-accent">{fixture.league.name}</p>
-                <p className="mt-2 font-semibold">
-                  {fixture.participants.map(({ team }) => team.name).join(" vs ")}
-                </p>
+                <p className="mt-2 font-semibold">{communityMatchName(fixture)}</p>
                 <p className="mt-2 text-xs text-muted-foreground">
-                  {reasons.map((reason) => reasonLabels[reason]).join(" · ")}
+                  {reasons.map((reason) => feedReasonLabels[reason].th).join(" · ")}
                 </p>
               </Link>
             ))

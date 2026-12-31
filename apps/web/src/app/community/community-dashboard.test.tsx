@@ -12,6 +12,9 @@ const api = vi.hoisted(() => ({
   feed: vi.fn(),
   history: vi.fn(),
   markRead: vi.fn(),
+  favorites: vi.fn(),
+  remove: vi.fn(),
+  unfollow: vi.fn(),
   listFollows: vi.fn(),
   follow: vi.fn(),
 }));
@@ -21,7 +24,9 @@ vi.mock("@goal-app/api-client", async (importOriginal) => ({
   getNotificationPreferences: api.read,
   updateNotificationPreferences: api.save,
   getPersonalizedFootballFeed: api.feed,
-  listMyFavorites: async () => ({ data: [] }),
+  listMyFavorites: api.favorites,
+  removeMyFavorite: api.remove,
+  unfollowMatch: api.unfollow,
   listMyMatchFollows: api.listFollows,
   followMatch: api.follow,
   listMyNotifications: api.history,
@@ -52,6 +57,9 @@ beforeEach(() => {
   api.history.mockReset().mockResolvedValue({ data: [], nextCursor: null });
   api.markRead.mockReset();
   api.listFollows.mockReset().mockResolvedValue({ data: [] });
+  api.favorites.mockReset().mockResolvedValue({ data: [] });
+  api.remove.mockReset();
+  api.unfollow.mockReset();
   api.follow.mockReset();
   api.read.mockReset().mockResolvedValue(saved);
   api.save.mockReset().mockImplementation(async (patch) => ({ ...saved, ...patch }));
@@ -334,4 +342,44 @@ it("forgets reverted and externally acknowledged edits before the next refresh",
   await act(async () => button("ลองใหม่").click());
   expect(field("pref-goal").getAttribute("aria-checked")).toBe("true");
   expect(api.save).not.toHaveBeenCalled();
+});
+
+it("retains confirmed removals and unrelated feed reasons on partial reload failures", async () => {
+  const fixture = {
+    id: 23,
+    league: { id: 20, name: "League" },
+    participants: [
+      { location: "away", team: { id: 99, name: "City" } },
+      { location: "home", team: { id: 24, name: "United" } },
+    ],
+  };
+  api.favorites
+    .mockResolvedValueOnce({ data: [{ entityType: "team", entityId: 24, name: "United" }] })
+    .mockRejectedValue(new Error("offline"));
+  api.listFollows
+    .mockResolvedValueOnce({
+      data: [
+        { fixtureId: 23, notificationsEnabled: true, liveAlertsDuringQuietHours: false, fixture },
+      ],
+    })
+    .mockRejectedValue(new Error("offline"));
+  api.feed
+    .mockResolvedValueOnce({ data: [{ fixture, reasons: ["favorite_team", "followed_match"] }] })
+    .mockRejectedValue(new Error("offline"));
+  api.unfollow.mockResolvedValue({ active: false, fixtureId: 23, follow: null });
+  api.remove.mockResolvedValue({ active: false, entityType: "team", entityId: 24 });
+  await act(async () => root.render(<CommunityDashboard />));
+  expect(document.body.textContent).not.toContain("City vs United");
+  await act(async () => button("Unfollow").click());
+  expect(api.unfollow).toHaveBeenCalledExactlyOnceWith(23);
+  expect(button("Unfollow")).toBeUndefined();
+  expect(document.body.textContent).toContain("ทีมโปรด");
+  expect(document.body.textContent).not.toContain("ทีมโปรด · แมตช์ที่ติดตาม");
+  await act(async () =>
+    document.querySelector<HTMLButtonElement>('[aria-label="เลิกติดตาม United"]')!.click(),
+  );
+  expect(api.remove).toHaveBeenCalledExactlyOnceWith("team", 24);
+  expect(document.querySelector('a[href="/team/24"]')).toBeNull();
+  expect(document.querySelector('a[href="/match/23"]')).toBeNull();
+  expect(button("ลองใหม่")).toBeDefined();
 });

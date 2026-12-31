@@ -14,7 +14,7 @@ function allowedDestination(pathname: unknown, params: Record<string, unknown> =
   const en = params.language === "en";
   switch (pathname) {
     case "/community":
-      return { pathname };
+      return en ? { pathname, params: { language: "en" } } : { pathname };
     case "/compare":
       return {
         pathname,
@@ -75,8 +75,8 @@ function allowedDestination(pathname: unknown, params: Record<string, unknown> =
 }
 
 type Previous = { name: string; params?: object };
-export function authDestination(next: unknown, previous?: Previous): Href {
-  if (next === "community") return { pathname: "/community" };
+export function authDestination(next: unknown, previous?: Previous, language?: unknown): Href {
+  if (next === "community") return allowedDestination("/community", { language }) ?? "/account";
   if (next == null && previous) {
     return allowedDestination(`/${previous.name}`, { ...previous.params }) ?? "/account";
   }
@@ -91,20 +91,16 @@ async function remember(storageKey: string, owner: string | undefined, destinati
   );
 }
 
-export function rememberSignupDestination(
-  userId: string | undefined,
-  next: unknown,
-  previous?: Previous,
-) {
-  return remember(key, userId, authDestination(next, previous));
+export function rememberSignupDestination(userId: string | undefined, destination: Href) {
+  return remember(key, userId, destination);
 }
 
-export function rememberRecoveryDestination(email: string, next: unknown, previous?: Previous) {
-  return remember(recoveryKey, email.trim().toLowerCase(), authDestination(next, previous));
+export function rememberRecoveryDestination(email: string, destination: Href) {
+  return remember(recoveryKey, email.trim().toLowerCase(), destination);
 }
 
-export function rememberResendDestination(email: string, next: unknown, previous?: Previous) {
-  return remember(resendKey, email.trim().toLowerCase(), authDestination(next, previous));
+export function rememberResendDestination(email: string, destination: Href) {
+  return remember(resendKey, email.trim().toLowerCase(), destination);
 }
 
 export async function clearAuthDestinations() {

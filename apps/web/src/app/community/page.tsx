@@ -16,7 +16,7 @@ export default function CommunityPage() {
           <p className="font-label text-xs tracking-[0.2em] text-accent uppercase">Goal for you</p>
           <h1 className="mt-1 font-headline text-5xl font-bold">Community &amp; alerts</h1>
         </div>
-        <Link className="font-label text-sm text-primary" href="/live">
+        <Link className="font-label text-sm text-primary" href="/fixtures">
           ดูโปรแกรมการแข่งขัน →
         </Link>
       </header>

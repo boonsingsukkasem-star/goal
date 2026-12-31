@@ -510,6 +510,7 @@ export const personalizedFeedReasonSchema = z.enum([
   "favorite_player",
 ]);
 export const personalizedFixtureSchema = z.object({
+  favoritePlayerIds: z.array(z.number().int().positive()).optional(),
   fixture: footballFixtureSummarySchema,
   reasons: z.array(personalizedFeedReasonSchema).min(1),
 });

@@ -35,7 +35,8 @@ export default function AuthScreen() {
   const navigation = useNavigation();
   const settings = useAuthSettings();
   const enabled = oauthProviders.filter(({ provider }) => settings.external?.[provider]);
-  const { next, leftId, rightId } = useLocalSearchParams<{
+  const { next, leftId, rightId, language } = useLocalSearchParams<{
+    language?: string;
     next?: string;
     leftId?: string;
     rightId?: string;
@@ -64,7 +65,7 @@ export default function AuthScreen() {
       const completed = await action();
       if (completed !== false) {
         await clearAuthDestinations();
-        if (next === "community") router.replace("/community");
+        if (next === "community") router.replace(authDestination(next, undefined, language));
         else if (next === "account" || !router.canGoBack()) router.replace("/account");
         else router.back();
       }
@@ -79,7 +80,7 @@ export default function AuthScreen() {
     const supabase = getSupabaseClient();
     if (!supabase) throw new Error("Authentication is not configured");
     if (signUp) {
-      const previous = previousRoute();
+      const destination = authDestination(next, previousRoute(), language);
       await clearAuthDestinations();
       const { data, error } = await supabase.auth.signUp({
         email: email.trim(),
@@ -88,7 +89,7 @@ export default function AuthScreen() {
       });
       if (error) throw error;
       if (!data.session) {
-        await rememberSignupDestination(data.user?.id, next, previous).catch(() => undefined);
+        await rememberSignupDestination(data.user?.id, destination).catch(() => undefined);
         setMessage("กรุณาเปิดลิงก์ยืนยันที่ส่งไปทางอีเมลบนอุปกรณ์นี้");
         return false;
       }
@@ -110,7 +111,7 @@ export default function AuthScreen() {
       setMessage("กรอกอีเมลที่ใช้สมัครเพื่อรับลิงก์ยืนยันใหม่");
       return false;
     }
-    const previous = previousRoute();
+    const destination = authDestination(next, previousRoute(), language);
     await clearAuthDestinations();
     const { error } = await client.auth
       .resend({
@@ -123,7 +124,7 @@ export default function AuthScreen() {
       setMessage("ส่งลิงก์ยืนยันไม่ได้ กรุณาตรวจสอบอีเมลแล้วลองอีกครั้งในภายหลัง");
       return false;
     }
-    await rememberResendDestination(email, next, previous).catch(() => undefined);
+    await rememberResendDestination(email, destination).catch(() => undefined);
     setMessage("หากบัญชียังไม่ได้ยืนยัน กรุณาเปิดลิงก์ยืนยันในอีเมลบนอุปกรณ์นี้");
     return false;
   }
@@ -204,13 +205,13 @@ export default function AuthScreen() {
                         }
                         const client = getSupabaseClient();
                         if (!client) return false;
-                        const previous = previousRoute();
+                        const destination = authDestination(next, previousRoute(), language);
                         await clearAuthDestinations();
                         const { error } = await client.auth.resetPasswordForEmail(email.trim(), {
                           redirectTo,
                         });
                         if (error) throw error;
-                        await rememberRecoveryDestination(email, next, previous).catch(
+                        await rememberRecoveryDestination(email, destination).catch(
                           () => undefined,
                         );
                         setMessage(
@@ -248,7 +249,7 @@ export default function AuthScreen() {
                 key={provider}
                 onPress={() =>
                   void run(async () => {
-                    const destination = authDestination(next, previousRoute());
+                    const destination = authDestination(next, previousRoute(), language);
                     await clearAuthDestinations();
                     if (await continueWithOAuth(provider, destination)) {
                       router.dismissTo(destination);

@@ -148,19 +148,20 @@ export class CommunityService {
   }
 
   async getPersonalizedFeed(limit: number, principal: AuthPrincipal) {
-    const { data, error } = await this.userData
-      .getClient(principal)
-      .rpc("get_my_personalized_fixture_ids", {
-        p_limit: limit,
-      });
+    const { data, error } = await this.userData.getClient(principal).rpc("get_my_fixture_feed", {
+      p_limit: limit,
+    });
     if (error) this.unavailable();
     const rows = (data ?? []) as DataRow[];
     const fixtures = await this.football.getFixtureSummariesByIds(
       rows.map((row) => Number(row.fixture_id)),
     );
-    const reasons = new Map(rows.map((row) => [Number(row.fixture_id), row.reasons]));
+    const signals = new Map(rows.map((row) => [Number(row.fixture_id), row]));
     return personalizedFeedResponseSchema.parse({
-      data: fixtures.map((fixture) => ({ fixture, reasons: reasons.get(fixture.id) ?? [] })),
+      data: fixtures.map((fixture) => {
+        const row = signals.get(fixture.id);
+        return { fixture, reasons: row?.reasons, favoritePlayerIds: row?.favorite_player_ids };
+      }),
       generatedAt: new Date().toISOString(),
     });
   }

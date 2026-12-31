@@ -22,14 +22,16 @@ export function isUuid(value: unknown): value is string {
 
 export const isArticleId = isUuid;
 
-export function notificationDestination(data?: Record<string, unknown>) {
+export function notificationDestination(data?: Record<string, unknown>, englishFallback = false) {
+  const english = data?.language === "en" || (data?.language == null && englishFallback);
+  const language = english ? { language: "en" as const } : {};
   const trending = data?.category === "trending_news";
   const articleId = isArticleId(data?.articleId) ? data.articleId : null;
   if (articleId || trending || data?.category === "breaking_news") {
     const params = {
       ...(articleId && { articleId }),
       ...(trending && { tab: "trending" }),
-      ...(data?.language === "en" && { language: "en" }),
+      ...language,
     };
     return { pathname: "/news" as const, ...(Object.keys(params).length && { params }) };
   }
@@ -37,7 +39,7 @@ export function notificationDestination(data?: Record<string, unknown>) {
   if (fixtureId && data?.category === "lineup") {
     return {
       pathname: "/match/[fixtureId]" as const,
-      params: { fixtureId: String(fixtureId), tab: "lineups" as const },
+      params: { fixtureId: String(fixtureId), tab: "lineups" as const, ...language },
     };
   }
   const analysisId = isUuid(data?.analysisId) ? data.analysisId : undefined;
@@ -47,13 +49,16 @@ export function notificationDestination(data?: Record<string, unknown>) {
       params: {
         fixtureId: String(fixtureId),
         tab: "ai",
-        language: data?.language === "en" ? "en" : "th",
+        language: english ? "en" : "th",
         ...(analysisId ? { analysisId } : {}),
       },
     };
   }
   return fixtureId
-    ? { pathname: "/match/[fixtureId]" as const, params: { fixtureId: String(fixtureId) } }
+    ? {
+        pathname: "/match/[fixtureId]" as const,
+        params: { fixtureId: String(fixtureId), ...language },
+      }
     : null;
 }
 

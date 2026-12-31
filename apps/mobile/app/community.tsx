@@ -1,5 +1,8 @@
 import { semanticColors } from "@goal-app/design-tokens";
 import {
+  communityMatchName,
+  feedAfterRemoval,
+  feedReasonLabels,
   mergeNotificationHistory,
   notificationStatusLabels,
   preferenceChanges,
@@ -37,33 +40,68 @@ import { useNotificationReads } from "@/lib/notifications/notification-lifecycle
 import { notificationDestination } from "@/lib/route-ids";
 import { DevicePushSettings } from "@/components/device-push-settings";
 
-const toggles: Array<[keyof NotificationPreferences, string]> = [
-  ["goal", "ประตู"],
-  ["redCard", "ใบแดง"],
-  ["halftimeFulltime", "พักครึ่ง / จบเกม"],
-  ["kickoffReminder", "เตือนก่อนเริ่มแข่ง"],
-  ["lineup", "รายชื่อผู้เล่น"],
-  ["substitution", "เปลี่ยนตัว"],
-  ["yellowCard", "ใบเหลือง"],
-  ["aiContext", "AI อธิบายบริบทเกม"],
-  ["newsBreaking", "ข่าวด่วนฟุตบอล"],
-  ["trendingNews", "ข่าวฟุตบอลมาแรง"],
-  ["allowLiveDuringQuietHours", "รับแจ้งเตือนผลสดช่วงงดรบกวน"],
+const toggles: Array<[keyof NotificationPreferences, string, string]> = [
+  ["goal", "ประตู", "Goals"],
+  ["redCard", "ใบแดง", "Red cards"],
+  ["halftimeFulltime", "พักครึ่ง / จบเกม", "Half-time and full-time"],
+  ["kickoffReminder", "เตือนก่อนเริ่มแข่ง", "Kickoff reminder"],
+  ["lineup", "รายชื่อผู้เล่น", "Lineups"],
+  ["substitution", "เปลี่ยนตัว", "Substitutions"],
+  ["yellowCard", "ใบเหลือง", "Yellow cards"],
+  ["aiContext", "AI อธิบายบริบทเกม", "AI match context"],
+  ["newsBreaking", "ข่าวด่วนฟุตบอล", "Breaking football news"],
+  ["trendingNews", "ข่าวฟุตบอลมาแรง", "Trending football news"],
+  [
+    "allowLiveDuringQuietHours",
+    "รับแจ้งเตือนผลสดช่วงงดรบกวน",
+    "Allow live alerts during quiet hours",
+  ],
 ];
 
 type History = NotificationHistoryResponse["data"];
+const statusEn = {
+  pending: "Pending",
+  queued: "Queued",
+  sending: "Sending",
+  sent: "Sent to notification service",
+  failed: "Delivery failed",
+  suppressed: "In-app only",
+} satisfies Record<History[number]["status"], string>;
+const sections = {
+  favorites: ["รายการโปรด", "favorites"],
+  follows: ["แมตช์ที่ติดตาม", "followed matches"],
+  feed: ["ฟีด", "feed"],
+  preferences: ["การตั้งค่า", "preferences"],
+  history: ["ประวัติ", "history"],
+};
+type Section = keyof typeof sections;
 
-function NotificationLink({ item, onOpen }: { item: History[number]; onOpen: () => void }) {
-  const destination = notificationDestination(item);
+const notificationActions = {
+  news: { en: "Read news →", th: "อ่านข่าว →" },
+  lineups: { en: "View lineups →", th: "ดูรายชื่อผู้เล่น →" },
+  analysis: { en: "View analysis →", th: "ดูบทวิเคราะห์ →" },
+  match: { en: "View match →", th: "ดูการแข่งขัน →" },
+};
+function NotificationLink({
+  item,
+  onOpen,
+  en,
+}: {
+  item: History[number];
+  onOpen: () => void;
+  en: boolean;
+}) {
+  const destination = notificationDestination(item, en);
   if (!destination) return null;
-  const label =
+  const action =
     destination.pathname === "/news"
-      ? "อ่านข่าว →"
+      ? "news"
       : "tab" in destination.params
         ? destination.params.tab === "lineups"
-          ? "ดูรายชื่อผู้เล่น →"
-          : "ดูบทวิเคราะห์ →"
-        : "ดูการแข่งขัน →";
+          ? "lineups"
+          : "analysis"
+        : "match";
+  const label = notificationActions[action][en ? "en" : "th"];
   return (
     <Link onPress={onOpen} className="mt-2 font-body-thai text-primary" href={destination}>
       {label}
@@ -72,16 +110,31 @@ function NotificationLink({ item, onOpen }: { item: History[number]; onOpen: () 
 }
 
 export default function CommunityScreen() {
+  const en = useLocalSearchParams<{ language?: string }>().language === "en";
   const { loading, session } = useAuth();
   const focused = useIsFocused();
   useEffect(() => {
-    if (focused && !loading && !session) router.replace("/auth?next=community");
-  }, [focused, loading, session]);
+    if (focused && !loading && !session)
+      router.replace({
+        pathname: "/auth",
+        params: { next: "community", ...(en && { language: "en" }) },
+      });
+  }, [focused, loading, session, en]);
   if (!session) return null;
-  return <CommunityDashboard key={session.user.id} userId={session.user.id} focused={focused} />;
+  return (
+    <CommunityDashboard en={en} key={session.user.id} userId={session.user.id} focused={focused} />
+  );
 }
 
-function CommunityDashboard({ focused, userId }: { focused: boolean; userId: string }) {
+function CommunityDashboard({
+  focused,
+  userId,
+  en,
+}: {
+  focused: boolean;
+  userId: string;
+  en: boolean;
+}) {
   const [favorites, setFavorites] = useState<FavoritesResponse["data"]>([]);
   const [follows, setFollows] = useState<MatchFollowsResponse["data"]>([]);
   const [feed, setFeed] = useState<PersonalizedFeedResponse["data"]>([]);
@@ -98,11 +151,13 @@ function CommunityDashboard({ focused, userId }: { focused: boolean; userId: str
   const [saved, setSaved] = useState<NotificationPreferences | null>(null);
   const [draft, setDraft] = useState<UpdateNotificationPreferencesDto>({});
   const saveVersion = useRef(0);
+  const followVersion = useRef(0);
+  const removalVersion = useRef(0);
   const [busy, setBusy] = useState(false);
 
   const [retry, setRetry] = useState(0);
   const [loading, setLoading] = useState(true);
-  const [failures, setFailures] = useState<string[]>([]);
+  const [failures, setFailures] = useState<Section[]>([]);
   const preferences = saved && { ...saved, ...draft };
   const patch = saved ? preferenceChanges(saved, draft) : {};
   const hasChanges = Object.keys(patch).length > 0;
@@ -119,6 +174,8 @@ function CommunityDashboard({ focused, userId }: { focused: boolean; userId: str
     if (!focused) return;
     let active = true;
     const version = saveVersion.current;
+    const removalsAtStart = removalVersion.current;
+    const followsAtStart = followVersion.current;
     void Promise.allSettled([
       goalApi.listMyFavorites(),
       goalApi.listMyMatchFollows(),
@@ -126,24 +183,26 @@ function CommunityDashboard({ focused, userId }: { focused: boolean; userId: str
       goalApi.getNotificationPreferences(),
       goalApi.listMyNotifications({ limit: 10 }),
     ]).then(([favoriteResult, followResult, feedResult, preferenceResult, historyResult]) => {
-      if (!active) return;
-      const errors = [];
+      if (!active || removalsAtStart !== removalVersion.current) return;
+      const errors: Section[] = [];
       if (favoriteResult.status === "fulfilled") setFavorites(favoriteResult.value.data);
-      else errors.push("รายการโปรด");
-      if (followResult.status === "fulfilled") setFollows(followResult.value.data);
-      else errors.push("แมตช์ที่ติดตาม");
+      else errors.push("favorites");
+      if (followsAtStart === followVersion.current) {
+        if (followResult.status === "fulfilled") setFollows(followResult.value.data);
+        else errors.push("follows");
+      }
       if (feedResult.status === "fulfilled") setFeed(feedResult.value.data);
-      else errors.push("ฟีด");
+      else errors.push("feed");
       // A dashboard refresh can finish after a newer save has already succeeded.
       if (version === saveVersion.current) {
         if (preferenceResult.status === "fulfilled") {
           setSaved(preferenceResult.value);
           setDraft((current) => preferenceChanges(preferenceResult.value, current));
-        } else errors.push("การตั้งค่า");
+        } else errors.push("preferences");
       }
       if (historyResult.status === "fulfilled") {
         setHistory((current) => mergeNotificationHistory(current, historyResult.value));
-      } else errors.push("ประวัติ");
+      } else errors.push("history");
       setFailures(errors);
       setLoading(false);
     });
@@ -162,10 +221,10 @@ function CommunityDashboard({ focused, userId }: { focused: boolean; userId: str
       (page) => {
         setHistory((current) => mergeNotificationHistory(current, page));
         setFailures((items) =>
-          items.includes("ประวัติ") ? items.filter((name) => name !== "ประวัติ") : items,
+          items.includes("history") ? items.filter((name) => name !== "history") : items,
         );
       },
-      () => setFailures((items) => (items.includes("ประวัติ") ? items : [...items, "ประวัติ"])),
+      () => setFailures((items) => (items.includes("history") ? items : [...items, "history"])),
     );
     const state = AppState.addEventListener("change", (value) =>
       inbox.setActive(value === "active"),
@@ -185,9 +244,15 @@ function CommunityDashboard({ focused, userId }: { focused: boolean; userId: str
     setBusy(true);
     try {
       await action();
-      if (reload) setRetry((value) => value + 1);
+      if (reload) {
+        removalVersion.current += 1;
+        setRetry((value) => value + 1);
+      }
     } catch {
-      Alert.alert("ทำรายการไม่สำเร็จ", "กรุณาลองใหม่อีกครั้ง");
+      Alert.alert(
+        en ? "Action failed" : "ทำรายการไม่สำเร็จ",
+        en ? "Please try again." : "กรุณาลองใหม่อีกครั้ง",
+      );
     } finally {
       setBusy(false);
     }
@@ -200,6 +265,7 @@ function CommunityDashboard({ focused, userId }: { focused: boolean; userId: str
     void perform(async () => {
       const { follow: savedFollow } = await goalApi.followMatch(follow.fixtureId, changes);
       if (!savedFollow) throw new Error("Missing follow");
+      followVersion.current += 1;
       setFollows((current) =>
         current.map((row) =>
           row.fixtureId === savedFollow.fixtureId ? { ...row, ...savedFollow } : row,
@@ -213,7 +279,11 @@ function CommunityDashboard({ focused, userId }: { focused: boolean; userId: str
     try {
       await reads.current(item.id);
     } catch {
-      if (explicit) Alert.alert("บันทึกสถานะการอ่านไม่สำเร็จ", "กรุณาลองใหม่อีกครั้ง");
+      if (explicit)
+        Alert.alert(
+          en ? "Could not mark as read" : "บันทึกสถานะการอ่านไม่สำเร็จ",
+          en ? "Please try again." : "กรุณาลองใหม่อีกครั้ง",
+        );
     }
   }
 
@@ -242,13 +312,19 @@ function CommunityDashboard({ focused, userId }: { focused: boolean; userId: str
       (patch.quietHoursStart !== undefined && !validTime.test(patch.quietHoursStart)) ||
       (patch.quietHoursEnd !== undefined && !validTime.test(patch.quietHoursEnd))
     ) {
-      Alert.alert("เวลาไม่ถูกต้อง", "กรอกเวลาแบบ 24 ชั่วโมง เช่น 22:30");
+      Alert.alert(
+        en ? "Invalid time" : "เวลาไม่ถูกต้อง",
+        en ? "Enter a 24-hour time such as 22:30." : "กรอกเวลาแบบ 24 ชั่วโมง เช่น 22:30",
+      );
       return;
     }
     try {
       if (patch.timezone !== undefined) new Intl.DateTimeFormat("en", { timeZone: patch.timezone });
     } catch {
-      Alert.alert("เขตเวลาไม่ถูกต้อง", "ระบุชื่อเขตเวลา เช่น Asia/Bangkok");
+      Alert.alert(
+        en ? "Invalid time zone" : "เขตเวลาไม่ถูกต้อง",
+        en ? "Enter a time zone such as Asia/Bangkok." : "ระบุชื่อเขตเวลา เช่น Asia/Bangkok",
+      );
       return;
     }
     setBusy(true);
@@ -257,16 +333,23 @@ function CommunityDashboard({ focused, userId }: { focused: boolean; userId: str
       saveVersion.current += 1;
       setSaved(updated);
       setDraft({});
-      setFailures((current) => current.filter((section) => section !== "การตั้งค่า"));
-      Alert.alert("บันทึกแล้ว", "การแจ้งเตือนใหม่จะใช้ค่าล่าสุดของคุณ");
+      setFailures((current) => current.filter((section) => section !== "preferences"));
+      Alert.alert(
+        en ? "Saved" : "บันทึกแล้ว",
+        en
+          ? "Your new settings will apply to future notifications."
+          : "การแจ้งเตือนใหม่จะใช้ค่าล่าสุดของคุณ",
+      );
     } catch {
-      Alert.alert("บันทึกไม่ได้", "กรุณาลองใหม่อีกครั้ง");
+      Alert.alert(
+        en ? "Could not save preferences" : "บันทึกไม่ได้",
+        en ? "Please try again." : "กรุณาลองใหม่อีกครั้ง",
+      );
     } finally {
       setBusy(false);
     }
   }
 
-  const en = useLocalSearchParams<{ language?: string }>().language === "en";
   return (
     <ScoreShell active="/community" en={en}>
       <ScrollView contentContainerClassName="px-4 pb-10 pt-5">
@@ -275,7 +358,11 @@ function CommunityDashboard({ focused, userId }: { focused: boolean; userId: str
         {failures.length > 0 && (
           <Pressable className="mt-4" onPress={() => setRetry((value) => value + 1)}>
             <Text className="font-body-thai text-primary">
-              โหลด{failures.join(" · ")}ไม่ได้ · ลองใหม่
+              {en
+                ? "Could not load " +
+                  failures.map((key) => sections[key][1]).join(" · ") +
+                  " · Retry"
+                : "โหลด" + failures.map((key) => sections[key][0]).join(" · ") + "ไม่ได้ · ลองใหม่"}
             </Text>
           </Pressable>
         )}
@@ -284,21 +371,29 @@ function CommunityDashboard({ focused, userId }: { focused: boolean; userId: str
         ) : (
           <>
             <View className="mt-6 rounded-lg border border-border bg-surface p-6">
-              <Text className="font-headline-thai text-3xl text-foreground">รายการโปรด</Text>
+              <Text className="font-headline-thai text-3xl text-foreground">
+                {en ? "Favorites" : "รายการโปรด"}
+              </Text>
               <Text className="mt-2 font-body-thai text-sm text-muted">
-                ค้นหาทีม นักเตะ หรือลีก แล้วกดดาวจากหน้าโปรไฟล์
+                {en
+                  ? "Find a team, player or league and tap the star on its profile."
+                  : "ค้นหาทีม นักเตะ หรือลีก แล้วกดดาวจากหน้าโปรไฟล์"}
               </Text>
               <Link
                 asChild
                 href={en ? { pathname: "/explore", params: { language: "en" } } : "/explore"}
               >
                 <Pressable className="mt-4 items-center bg-primary px-5 py-3">
-                  <Text className="font-label text-primary-foreground">ไปที่ EXPLORE</Text>
+                  <Text className="font-label text-primary-foreground">
+                    {en ? "Open Explore" : "ไปที่ EXPLORE"}
+                  </Text>
                 </Pressable>
               </Link>
               <View className="mt-4 flex-row flex-wrap gap-2">
-                {favorites.length === 0 && !failures.includes("รายการโปรด") ? (
-                  <Text className="font-body-thai text-sm text-muted">ยังไม่มีรายการโปรด</Text>
+                {favorites.length === 0 && !failures.includes("favorites") ? (
+                  <Text className="font-body-thai text-sm text-muted">
+                    {en ? "No favorites yet" : "ยังไม่มีรายการโปรด"}
+                  </Text>
                 ) : (
                   favorites.map((favorite) => (
                     <View
@@ -318,13 +413,26 @@ function CommunityDashboard({ focused, userId }: { focused: boolean; userId: str
                         {favorite.name}
                       </Link>
                       <Pressable
-                        accessibilityLabel={`ลบ ${favorite.entityType} ${favorite.entityId} จากรายการโปรด`}
+                        accessibilityRole="button"
+                        accessibilityLabel={
+                          en
+                            ? `Remove ${favorite.name} from favorites`
+                            : `ลบ ${favorite.name} จากรายการโปรด`
+                        }
                         className="border-l border-border px-3 py-2"
                         disabled={busy}
                         onPress={() =>
-                          void perform(() =>
-                            goalApi.removeMyFavorite(favorite.entityType, favorite.entityId),
-                          )
+                          void perform(async () => {
+                            await goalApi.removeMyFavorite(favorite.entityType, favorite.entityId);
+                            setFavorites((rows) =>
+                              rows.filter(
+                                (row) =>
+                                  row.entityType !== favorite.entityType ||
+                                  row.entityId !== favorite.entityId,
+                              ),
+                            );
+                            setFeed((rows) => feedAfterRemoval(rows, favorite, favorites));
+                          })
                         }
                       >
                         <Text className="font-label text-muted">×</Text>
@@ -336,11 +444,15 @@ function CommunityDashboard({ focused, userId }: { focused: boolean; userId: str
             </View>
 
             <View className="mt-4 rounded-lg border border-border bg-surface p-6">
-              <Text className="font-headline-thai text-3xl text-foreground">แมตช์ที่ Follow</Text>
+              <Text className="font-headline-thai text-3xl text-foreground">
+                {en ? "Followed matches" : "แมตช์ที่ Follow"}
+              </Text>
               <View className="mt-4 gap-3">
-                {follows.length === 0 && !failures.includes("แมตช์ที่ติดตาม") ? (
+                {follows.length === 0 && !failures.includes("follows") ? (
                   <Text className="font-body-thai text-sm text-muted">
-                    กด Follow ได้จากหน้า Match
+                    {en
+                      ? "Open a match and tap Follow to see it here."
+                      : "กด Follow ได้จากหน้า Match"}
                   </Text>
                 ) : (
                   follows.map((follow) => (
@@ -352,9 +464,7 @@ function CommunityDashboard({ focused, userId }: { focused: boolean; userId: str
                               {follow.fixture.league.name.toUpperCase()}
                             </Text>
                             <Text className="mt-1 font-body-thai text-foreground">
-                              {follow.fixture.participants
-                                .map(({ team }) => team.name)
-                                .join(" vs ")}
+                              {communityMatchName(follow.fixture)}
                             </Text>
                             <Text className="mt-1 font-headline text-lg text-primary">
                               {follow.fixture.homeScore ?? "–"} : {follow.fixture.awayScore ?? "–"}
@@ -364,16 +474,26 @@ function CommunityDashboard({ focused, userId }: { focused: boolean; userId: str
                         <Pressable
                           disabled={busy}
                           onPress={() =>
-                            void perform(() => goalApi.unfollowMatch(follow.fixtureId))
+                            void perform(async () => {
+                              await goalApi.unfollowMatch(follow.fixtureId);
+                              setFollows((rows) =>
+                                rows.filter((row) => row.fixtureId !== follow.fixtureId),
+                              );
+                              setFeed((rows) => feedAfterRemoval(rows, follow));
+                            })
                           }
                         >
                           <Text className="font-label text-muted">UNFOLLOW</Text>
                         </Pressable>
                       </View>
                       <View className="flex-row items-center justify-between">
-                        <Text className="flex-1 font-body-thai text-muted">แจ้งเตือนแมตช์นี้</Text>
+                        <Text className="flex-1 font-body-thai text-muted">
+                          {en ? "Match alerts" : "แจ้งเตือนแมตช์นี้"}
+                        </Text>
                         <Switch
-                          accessibilityLabel={"แจ้งเตือนแมตช์ " + follow.fixtureId}
+                          accessibilityLabel={
+                            (en ? "Match alerts " : "แจ้งเตือนแมตช์ ") + follow.fixtureId
+                          }
                           disabled={busy}
                           value={follow.notificationsEnabled}
                           onValueChange={(value) =>
@@ -384,10 +504,13 @@ function CommunityDashboard({ focused, userId }: { focused: boolean; userId: str
                       {follow.notificationsEnabled && (
                         <View className="flex-row items-center justify-between">
                           <Text className="flex-1 font-body-thai text-muted">
-                            แจ้งผลสดช่วงงดรบกวน
+                            {en ? "Live alerts during quiet hours" : "แจ้งผลสดช่วงงดรบกวน"}
                           </Text>
                           <Switch
-                            accessibilityLabel={"แจ้งผลสดช่วงงดรบกวน " + follow.fixtureId}
+                            accessibilityLabel={
+                              (en ? "Live alerts during quiet hours " : "แจ้งผลสดช่วงงดรบกวน ") +
+                              follow.fixtureId
+                            }
                             disabled={busy}
                             value={follow.liveAlertsDuringQuietHours}
                             onValueChange={(value) =>
@@ -403,11 +526,19 @@ function CommunityDashboard({ focused, userId }: { focused: boolean; userId: str
             </View>
 
             <View className="mt-4 rounded-lg border border-border bg-surface p-6">
-              <Text className="font-headline-thai text-3xl text-foreground">Feed สำหรับคุณ</Text>
+              <Text className="font-headline-thai text-3xl text-foreground">
+                {en ? "Your feed" : "Feed สำหรับคุณ"}
+              </Text>
               <View className="mt-4 gap-3">
-                {feed.length === 0 && !failures.includes("ฟีด") ? (
+                {feed.length === 0 && !failures.includes("feed") ? (
                   <Text className="font-body-thai text-sm text-muted">
-                    เพิ่มรายการโปรดหรือ Follow แมตช์เพื่อสร้าง Feed
+                    {favorites.length || follows.length
+                      ? en
+                        ? "No matching fixtures in this period."
+                        : "ยังไม่มีแมตช์ที่ตรงกับรายการของคุณในช่วงนี้"
+                      : en
+                        ? "Add favorites or follow a match to build your feed."
+                        : "เพิ่มรายการโปรดหรือ Follow แมตช์เพื่อสร้าง Feed"}
                   </Text>
                 ) : (
                   feed.map(({ fixture, reasons }) => (
@@ -417,10 +548,18 @@ function CommunityDashboard({ focused, userId }: { focused: boolean; userId: str
                           {fixture.league.name.toUpperCase()}
                         </Text>
                         <Text className="mt-2 font-body-thai text-foreground">
-                          {fixture.participants.map(({ team }) => team.name).join(" vs ")}
+                          {communityMatchName(fixture)}
                         </Text>
-                        <Text className="mt-2 font-label text-xs text-muted">
-                          {reasons.join(" · ")}
+                        <Text
+                          className={
+                            en
+                              ? "mt-2 font-label text-xs text-muted"
+                              : "mt-2 font-body-thai text-xs text-muted"
+                          }
+                        >
+                          {reasons
+                            .map((reason) => feedReasonLabels[reason][en ? "en" : "th"])
+                            .join(" · ")}
                         </Text>
                       </Pressable>
                     </Link>
@@ -429,16 +568,20 @@ function CommunityDashboard({ focused, userId }: { focused: boolean; userId: str
               </View>
             </View>
 
-            {Platform.OS !== "web" && <DevicePushSettings userId={userId} />}
+            {Platform.OS !== "web" && <DevicePushSettings en={en} userId={userId} />}
             {preferences && (
               <View className="mt-4 rounded-lg border border-border bg-surface p-6">
-                <Text className="font-headline-thai text-3xl text-foreground">การแจ้งเตือน</Text>
+                <Text className="font-headline-thai text-3xl text-foreground">
+                  {en ? "Notifications" : "การแจ้งเตือน"}
+                </Text>
                 <View className="mt-4 gap-3">
-                  {toggles.map(([key, label]) => (
+                  {toggles.map(([key, th, english]) => (
                     <View className="flex-row items-center justify-between gap-4" key={key}>
-                      <Text className="flex-1 font-body-thai text-foreground">{label}</Text>
+                      <Text className="flex-1 font-body-thai text-foreground">
+                        {en ? english : th}
+                      </Text>
                       <Switch
-                        accessibilityLabel={label}
+                        accessibilityLabel={en ? english : th}
                         disabled={busy}
                         onValueChange={(value) => editPreference(key, value)}
                         trackColor={{ false: semanticColors.border, true: semanticColors.primary }}
@@ -455,19 +598,28 @@ function CommunityDashboard({ focused, userId }: { focused: boolean; userId: str
                       </Text>
                     </View>
                     <Switch
-                      accessibilityLabel="ช่วงงดรบกวน"
+                      accessibilityLabel={en ? "Quiet hours" : "ช่วงงดรบกวน"}
                       disabled={busy}
                       onValueChange={(value) => editPreference("quietHoursEnabled", value)}
                       value={preferences.quietHoursEnabled}
                     />
                   </View>
-                  {preferences.quietHoursEnabled && (
+                  {(preferences.quietHoursEnabled ||
+                    draft.quietHoursStart !== undefined ||
+                    draft.quietHoursEnd !== undefined ||
+                    draft.timezone !== undefined) && (
                     <>
                       {(
                         [
-                          ["quietHoursStart", "เริ่มงดรบกวน (เช่น 22:30)"],
-                          ["quietHoursEnd", "สิ้นสุด (เช่น 07:30)"],
-                          ["timezone", "เขตเวลา (เช่น Asia/Bangkok)"],
+                          [
+                            "quietHoursStart",
+                            en ? "Start (e.g. 22:30)" : "เริ่มงดรบกวน (เช่น 22:30)",
+                          ],
+                          ["quietHoursEnd", en ? "End (e.g. 07:30)" : "สิ้นสุด (เช่น 07:30)"],
+                          [
+                            "timezone",
+                            en ? "Time zone (e.g. Asia/Bangkok)" : "เขตเวลา (เช่น Asia/Bangkok)",
+                          ],
                         ] as const
                       ).map(([key, label]) => (
                         <View key={key}>
@@ -499,22 +651,32 @@ function CommunityDashboard({ focused, userId }: { focused: boolean; userId: str
 
             <View className="mt-4 rounded-lg border border-border bg-surface p-6">
               <Text className="font-headline-thai text-3xl text-foreground">
-                ประวัติการแจ้งเตือน
+                {en ? "Notification history" : "ประวัติการแจ้งเตือน"}
               </Text>
               <View className="mt-4 gap-4">
-                {history.length === 0 && !failures.includes("ประวัติ") ? (
-                  <Text className="font-body-thai text-sm text-muted">ยังไม่มีการแจ้งเตือน</Text>
+                {history.length === 0 && !failures.includes("history") ? (
+                  <Text className="font-body-thai text-sm text-muted">
+                    {en ? "No notifications yet" : "ยังไม่มีการแจ้งเตือน"}
+                  </Text>
                 ) : (
                   history.map((item) => (
                     <View className="border-b border-border pb-3" key={item.id}>
                       <Text className="font-body-thai text-foreground">{item.title}</Text>
                       <Text className="mt-1 font-body-thai text-sm text-muted">{item.body}</Text>
-                      <Text className="mt-1 font-label text-xs text-accent">
-                        {new Date(item.createdAt).toLocaleString("th-TH")} ·{" "}
-                        {notificationStatusLabels[item.status]}
+                      <Text
+                        className={
+                          en
+                            ? "mt-1 font-label text-xs text-accent"
+                            : "mt-1 font-body-thai text-xs text-accent"
+                        }
+                      >
+                        {new Date(item.createdAt).toLocaleString(en ? "en-GB" : "th-TH")} ·{" "}
+                        {en ? statusEn[item.status] : notificationStatusLabels[item.status]}
                       </Text>
                       {item.readAt ? (
-                        <Text className="mt-2 font-body-thai text-xs text-muted">อ่านแล้ว</Text>
+                        <Text className="mt-2 font-body-thai text-xs text-muted">
+                          {en ? "Read" : "อ่านแล้ว"}
+                        </Text>
                       ) : (
                         <Pressable
                           accessibilityRole="button"
@@ -522,11 +684,11 @@ function CommunityDashboard({ focused, userId }: { focused: boolean; userId: str
                           onPress={() => void markRead(item, true)}
                         >
                           <Text className="font-body-thai text-sm text-primary">
-                            ทำเครื่องหมายว่าอ่านแล้ว
+                            {en ? "Mark as read" : "ทำเครื่องหมายว่าอ่านแล้ว"}
                           </Text>
                         </Pressable>
                       )}
-                      <NotificationLink item={item} onOpen={() => void markRead(item)} />
+                      <NotificationLink en={en} item={item} onOpen={() => void markRead(item)} />
                     </View>
                   ))
                 )}
@@ -537,7 +699,9 @@ function CommunityDashboard({ focused, userId }: { focused: boolean; userId: str
                   className="mt-5"
                   onPress={() => void perform(loadMoreHistory, false)}
                 >
-                  <Text className="font-body-thai text-primary">โหลดประวัติเพิ่มเติม</Text>
+                  <Text className="font-body-thai text-primary">
+                    {en ? "Load more notifications" : "โหลดประวัติเพิ่มเติม"}
+                  </Text>
                 </Pressable>
               )}
             </View>

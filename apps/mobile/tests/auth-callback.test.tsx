@@ -83,7 +83,10 @@ const routes = {
   "auth/callback": AuthCallback,
   account: () => <Text>MY PROFILE</Text>,
   auth: AuthScreen,
-  community: () => <Text>MY COMMUNITY</Text>,
+  community: function Community() {
+    const { language } = useLocalSearchParams();
+    return <Text>MY COMMUNITY{language === "en" ? " EN" : ""}</Text>;
+  },
   "match/[fixtureId]": SignupMatch,
 };
 async function signup(initialUrl: string) {
@@ -320,6 +323,14 @@ describe("mobile auth callback", () => {
     const screen = await enterNewPassword("recover-signup-ignored");
     await fireEvent.press(screen.getByText("บันทึกรหัสผ่าน"));
     expect(await screen.findByText("MY PROFILE")).toBeTruthy();
+  });
+  it("restores English Community after email confirmation without trusting callback parameters", async () => {
+    await signup("/auth?next=community&language=en");
+    mockExchange.mockResolvedValue({ data: { session: {} }, error: null });
+    const screen = await renderRouter(routes, {
+      initialUrl: "/auth/callback?code=english-community&language=th",
+    });
+    expect(await screen.findByText("MY COMMUNITY EN")).toBeTruthy();
   });
   it("resumes email signup once after a cold start without changing the allowlisted redirect URL", async () => {
     await signup("/auth?next=community");
