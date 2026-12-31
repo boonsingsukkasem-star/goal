@@ -7,11 +7,11 @@
 - `pnpm audit:prod`
 - Secret scan through `pnpm test:secrets` (also included in `pnpm check`)
 - Node 22 production-artifact initialization (included in `pnpm check` after builds)
-- Preview build for affected Vercel project
+- Verify the affected production deployment and its stable domain on Vercel after a push to main
 
 ## Database changes
 
-- Local reset from migrations
+- Review pending migrations against the linked Supabase Cloud database without resetting it
 - pgTAP database tests
 - Dry-run against nonprod, then nonprod smoke test
 - Production dry-run and reviewed forward-migration plan
@@ -80,6 +80,8 @@ device gates require captured nonprod evidence and cannot be marked successful f
 - Keyboard/screen-reader web checks and physical iOS/Android accessibility and deep-link checks pass
 - Alerts cover catalog/profile 5xx, provider latency/error, Runtime Cache errors, and zero-result anomalies
 
-Vercel's Git integration may implement these gates from GitHub, GitLab, Bitbucket, or Azure DevOps.
-The repository intentionally contains no GitHub Actions workflow, but branch protection must still
-require the checks above before production deployment.
+The [Mobile theme workflow](../../.github/workflows/mobile-theme.yml) runs
+`pnpm test:theme` on relevant pushes to main and on manual dispatch. See the
+[brand verification guide](../design/theme.md) for the checks and asset generation.
+Vercel's Git deployments run independently. Check both the workflow result and
+the deployment for the same commit.

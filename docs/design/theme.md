@@ -23,6 +23,16 @@ Use square tabs and score rows. Keep a single heading for consecutive fixtures
 in the same competition, season, stage and round. Show kickoff in Bangkok time
 and keep missing scores distinct from a recorded zero.
 
+## Native brand assets
+
+The wordmark in `apps/web/public/brand/goal-logo.svg` is the source for the
+native icons and splash screen. After changing it or the background token, run
+`pnpm mobile:assets` at the repository root. Review and commit the four PNGs in
+`apps/mobile/assets/brand/` alongside the source change. The app icon is opaque,
+the adaptive and monochrome Android icons share a transparent foreground, and
+the small notification icon uses the G alone. These changes need a new native
+build to appear on an installed device.
+
 ## Verification
 
 Run `pnpm test:theme` after changing the web shell, shared tokens, fonts or mobile
@@ -30,7 +40,10 @@ styles. It checks CSS and NativeWind values, registered typefaces, logo paths,
 fill, viewBox and transform, tab order, icons, routes and Thai and English labels.
 It compares both states of the account, search and LIVE buttons with the web
 header and its button variants. Bottom tab icons and labels are checked in both states. It checks Expo appearance,
-status bar contrast, launch colors and selected text pairs at 4.5:1.
+status bar contrast, launch colors and selected text pairs at 4.5:1. It also
+checks the Expo image paths, PNG dimensions, transparency and decoded pixels
+against fresh renders of the web logo. Android requires `expo-system-ui` for
+the configured appearance.
 For mobile headings from 2xl to 5xl, keep the Tailwind type scale and let the
 native font determine line height so Thai tone marks and capitals fit on iOS.
 It also flags literal colors and custom pixel radii in mobile UI code.
