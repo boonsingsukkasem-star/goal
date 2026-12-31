@@ -7,7 +7,7 @@ import {
   type AiMatchAnalysisResponse,
   type FootballFixtureDetail,
 } from "@goal-app/api-client";
-import { eventCheckLabel, matchEventText, matchMinute } from "@goal-app/config";
+import { eventCheckLabel, matchEventText, matchMinute, shootoutLabel } from "@goal-app/config";
 import type { AiLanguage } from "@goal-app/contracts";
 import {
   Activity,
@@ -100,8 +100,15 @@ function EventPlayer({ id, name }: { id: number | null; name: string }) {
   );
 }
 
-export function MatchHero({ fixture }: { fixture: FootballFixtureDetail }) {
+export function MatchHero({
+  fixture,
+  en = false,
+}: {
+  fixture: FootballFixtureDetail;
+  en?: boolean;
+}) {
   const { away, home } = getTeams(fixture);
+  const penalties = shootoutLabel(fixture, en);
   const homeXg = findExpectedGoals(fixture, home?.id);
   const awayXg = findExpectedGoals(fixture, away?.id);
 
@@ -175,6 +182,9 @@ export function MatchHero({ fixture }: { fixture: FootballFixtureDetail }) {
           name={away?.name ?? "Away"}
           teamId={away?.id}
         />
+        {penalties && (
+          <p className="col-span-full text-center text-sm font-bold text-primary">{penalties}</p>
+        )}
       </CardContent>
     </Card>
   );

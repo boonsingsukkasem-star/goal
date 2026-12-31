@@ -39,6 +39,27 @@ function renderMatch(value: FootballFixtureDetail) {
 }
 
 describe("match presentation", () => {
+  it.each([
+    ["th", "จุดโทษ 2–3"],
+    ["en", "Penalties 2–3"],
+  ])("keeps shootout goals separate from the match score in %s", (language, label) => {
+    const result = {
+      homeScore: 1,
+      awayScore: 1,
+      state: { id: 8, code: "PEN", name: "Match Finished" },
+      scores: [
+        { description: "PENALTY", location: "away" as const, goals: 3, teamId: 2 },
+        { description: "FULLTIME", location: "home" as const, goals: 1, teamId: 1 },
+        { description: "PENALTY", location: "home" as const, goals: 2, teamId: 1 },
+      ],
+    };
+    const html = renderToStaticMarkup(
+      createElement(MatchHero, { fixture: { ...fixture, ...result }, en: language === "en" }),
+    );
+    expect(html).toContain("1 - 1");
+    expect(html).toContain(label);
+  });
+
   it("honors a lineup alert on the first render", () => {
     const html = renderToStaticMarkup(
       createElement(MatchWorkspace, {

@@ -1,4 +1,5 @@
 import { semanticColors } from "@goal-app/design-tokens";
+import { shootoutLabel } from "@goal-app/config";
 import { ApiRequestError, type FootballFixtureDetail } from "@goal-app/api-client";
 import { Link, useLocalSearchParams, useIsFocused } from "expo-router";
 import { useEffect, useState } from "react";
@@ -108,6 +109,7 @@ function MatchDetail({
   const away = fixture?.participants.find((item) => item.location === "away")?.team;
   const en = language === "en";
   const scheduled = fixture?.state.code === "NS" || fixture?.state.code === "TBD";
+  const penalties = fixture && shootoutLabel(fixture, en);
   const aiPanel = fixture && (
     <AiMatchPanel fixtureId={fixture.id} language={language} analysisId={analysisId} />
   );
@@ -202,7 +204,7 @@ function MatchDetail({
                 )}
               </View>
               <Text className="mt-6 text-center font-body-thai text-sm text-foreground">
-                {matchStatus(fixture, en, error === "unavailable")}
+                {penalties ?? matchStatus(fixture, en, error === "unavailable")}
               </Text>
               {fixture.state.code !== "TBD" && (
                 <Text className="mt-2 text-center font-body-thai text-sm text-muted">

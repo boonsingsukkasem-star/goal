@@ -64,7 +64,7 @@ export default async function MatchPage({
     <>
       <LiveRefresh intervalMs={matchRefreshInterval(fixture)} />
       <main className="mx-auto flex min-h-screen w-full max-w-[1440px] flex-col px-4 py-6 md:px-8 md:py-8">
-        <MatchHero fixture={fixture} />
+        <MatchHero fixture={fixture} en={language === "en"} />
         <MatchWorkspace
           key={`${id}:${initialTab}:${language}:${analysisId ?? (pinned ? "invalid" : "latest")}`}
           fixture={fixture}

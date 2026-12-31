@@ -87,6 +87,28 @@ describe("AI match companion", () => {
     jest.useRealTimers();
   });
   it.each([
+    ["th", "จุดโทษ 2–3"],
+    ["en", "Penalties 2–3"],
+  ])("keeps shootout goals separate from the match score in %s", async (language, label) => {
+    const result = {
+      homeScore: 1,
+      awayScore: 1,
+      state: { id: 8, code: "PEN", name: "Match Finished" },
+      scores: [
+        { description: "PENALTY", location: "away" as const, goals: 3, teamId: 2 },
+        { description: "FULLTIME", location: "home" as const, goals: 1, teamId: 1 },
+        { description: "PENALTY", location: "home" as const, goals: 2, teamId: 1 },
+      ],
+    };
+    fixture.mockResolvedValueOnce({ ...match(42), ...result });
+    const screen = await renderRouter(matchRoutes, {
+      initialUrl: "/match/42?language=" + language,
+    });
+    expect(screen.getByText("1 : 1")).toBeTruthy();
+    expect(screen.getByText(label)).toBeTruthy();
+  });
+
+  it.each([
     ["en", "Awaiting result", "Last updated", "Kickoff"],
     ["th", "รออัปเดตผล", "ข้อมูลล่าสุด", "เวลาแข่งขัน"],
   ])(

@@ -182,6 +182,37 @@ export function matchStateName(code: string | null, en: boolean) {
   return matchStates[code]?.[en ? 1 : 0] ?? code;
 }
 
+// Shootout attempts in the timeline can be incomplete and must never be summed.
+export function shootoutLabel(
+  fixture: {
+    state: { code: string | null };
+    scores: readonly { description: string; location: string | null; goals: number | null }[];
+    participants: readonly { location: string; team: { name: string }; winner: boolean | null }[];
+  },
+  en: boolean,
+) {
+  if (fixture.state.code !== "PEN") return null;
+  const kicks = fixture.scores.filter((row) => row.description === "PENALTY");
+  const home = kicks.find((row) => row.location === "home")?.goals;
+  const away = kicks.find((row) => row.location === "away")?.goals;
+  const winners = fixture.participants.filter((side) => side.winner === true);
+  if (winners.length > 1) return null;
+  const winner = winners[0];
+  if (
+    kicks.length === 2 &&
+    home != null &&
+    away != null &&
+    home >= 0 &&
+    away >= 0 &&
+    home !== away
+  ) {
+    if (winner && winner.location !== (home > away ? "home" : "away")) return null;
+    return (en ? "Penalties " : "จุดโทษ ") + home + "–" + away;
+  }
+  if (!winner?.team.name) return null;
+  return winner.team.name + (en ? " won on penalties" : " ชนะจุดโทษ");
+}
+
 export function matchTime(value: string, en: boolean) {
   return new Date(value).toLocaleString(en ? "en-GB" : "th-TH", {
     timeZone: defaultTimeZone,

@@ -8,7 +8,34 @@ import {
   getLeagueForm,
   matchEventText,
   nextCheerBoundary,
+  shootoutLabel,
 } from "./index";
+
+describe("shootout result", () => {
+  const fixture = {
+    state: { code: "PEN" },
+    participants: [{ team: { name: "United" }, winner: true, location: "away" }],
+    scores: [
+      { description: "PENALTY", location: "away", goals: 3 },
+      { description: "PENALTY", location: "home", goals: 0 },
+    ],
+  };
+
+  it("preserves zero and shows only finished shootouts", () => {
+    expect(shootoutLabel(fixture, false)).toBe("จุดโทษ 0–3");
+    for (const code of ["P", "FT", "AET", null])
+      expect(shootoutLabel({ ...fixture, state: { code } }, true)).toBeNull();
+  });
+
+  it("uses only the confirmed winner when scores are incomplete", () => {
+    const partial = { ...fixture, scores: fixture.scores.slice(0, 1) };
+    expect(shootoutLabel(partial, true)).toBe("United won on penalties");
+    expect(shootoutLabel(partial, false)).toBe("United ชนะจุดโทษ");
+    expect(shootoutLabel({ ...partial, participants: [] }, false)).toBeNull();
+    const participants = [{ team: { name: "City" }, winner: true, location: "home" }];
+    expect(shootoutLabel({ ...fixture, participants }, true)).toBeNull();
+  });
+});
 
 describe("match event scores", () => {
   const teams = [{ team: { id: 7, name: "United" } }];
