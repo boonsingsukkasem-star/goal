@@ -9,6 +9,7 @@ import {
   ServiceUnavailableException,
 } from "@nestjs/common";
 import {
+  headlineProfilesSchema,
   newsArticlePageSchema,
   newsArticleSchema,
   newsEngagementResponseSchema,
@@ -93,6 +94,15 @@ export class NewsService {
             return undefined;
           })
         : undefined;
+    const story = input.articleId ? articles[0] : undefined;
+    const originalId = story?.language === "en" ? story.id : translationId;
+    if (story && originalId) {
+      const profiles = await this.headlineProfiles(originalId).catch(() => {
+        this.logger.warn({ event: "news_headline_profiles_unavailable", articleId: story.id });
+        return [];
+      });
+      if (profiles.length) story.headlineProfiles = profiles;
+    }
     return newsArticlePageSchema.parse({
       data: articles,
       ...(translationId ? { translationId } : {}),
@@ -100,6 +110,21 @@ export class NewsService {
       nextCursor:
         hasMore && last ? this.encodeCursor(String(last.discovered_at), String(last.id)) : null,
     });
+  }
+
+  private async headlineProfiles(articleId: string) {
+    const { data, error } = await this.supabase
+      .getClient()
+      .rpc("get_news_headline_profiles", { p_article_id: articleId });
+    if (error) throw error;
+    return headlineProfilesSchema.parse(
+      ((data ?? []) as DataRow[]).map((row) => ({
+        entityId: Number(row.entity_id),
+        entityType: row.entity_type,
+        name: row.name,
+        ...(row.country_name ? { country: row.country_name } : {}),
+      })),
+    );
   }
 
   private async findTranslation(article: NewsArticle, researchId: unknown) {

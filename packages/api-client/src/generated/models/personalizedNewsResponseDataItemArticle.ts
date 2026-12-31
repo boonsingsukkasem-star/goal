@@ -7,10 +7,13 @@
  */
 import type { PersonalizedNewsResponseDataItemArticleCategory } from "./personalizedNewsResponseDataItemArticleCategory";
 import type { PersonalizedNewsResponseDataItemArticleEntitiesItem } from "./personalizedNewsResponseDataItemArticleEntitiesItem";
+import type { PersonalizedNewsResponseDataItemArticleHeadlineProfilesItem } from "./personalizedNewsResponseDataItemArticleHeadlineProfilesItem";
 import type { PersonalizedNewsResponseDataItemArticleLanguage } from "./personalizedNewsResponseDataItemArticleLanguage";
 import type { PersonalizedNewsResponseDataItemArticleSourcesItem } from "./personalizedNewsResponseDataItemArticleSourcesItem";
 
 export type PersonalizedNewsResponseDataItemArticle = {
+  /** @maxItems 6 */
+  headlineProfiles?: PersonalizedNewsResponseDataItemArticleHeadlineProfilesItem[];
   category: PersonalizedNewsResponseDataItemArticleCategory;
   /**
    * @minimum 0

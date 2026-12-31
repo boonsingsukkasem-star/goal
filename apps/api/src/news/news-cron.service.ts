@@ -7,6 +7,7 @@ import {
   UnauthorizedException,
 } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
+import type { FootballCatalogItem } from "@goal-app/contracts";
 import { queueNames } from "@goal-app/jobs";
 
 import { SupabaseAdminService } from "../auth/supabase-admin.service";
@@ -18,6 +19,25 @@ import { writeStructuredLog } from "../common/http/structured-log";
 import { emptySearchHeadline } from "./news-headline";
 
 type DataRow = Record<string, unknown>;
+
+function newsTopic(entity: FootballCatalogItem) {
+  const name = (entity.entityType === "player" ? entity.displayName : entity.name).trim();
+  if (!name || name.length > 160) return null;
+  let context = "";
+  if (entity.entityType === "player") {
+    if (entity.dateOfBirth) context = "born " + entity.dateOfBirth.slice(0, 4);
+  } else if (entity.country) context = entity.country;
+  else if (entity.entityType === "team" && entity.recentLeague) {
+    context =
+      "recent league: " +
+      [entity.recentLeague.name, entity.recentLeague.country].filter(Boolean).join(", ");
+  }
+  const subject = context ? name + " (" + context + ")" : name;
+  const query = subject + " football latest news injury transfer lineup interview";
+  // Keep identifying context intact if the optional keywords exceed the queue limit.
+  if (subject.length > 300) return null;
+  return { entityName: name, query: query.length <= 300 ? query : subject };
+}
 
 const refused = new Set([
   "OPENAI_QUOTA_EXHAUSTED",
@@ -190,17 +210,17 @@ export class NewsCronService {
       entityId: Number(row.entity_id),
       entityType: row.entity_type as "league" | "player" | "team",
     }));
-    const resolved = await this.footballEntities.getMany(references);
+    const resolved = await this.footballEntities.getMany(references, { recentLeagues: true });
     return references.flatMap(({ entityId, entityType }, index) => {
       const entity = resolved.get(`${entityType}:${entityId}`);
       if (!entity) return [];
-      const entityName = entity.entityType === "player" ? entity.displayName : entity.name;
+      const topic = newsTopic(entity);
+      if (!topic) return [];
       return [
         {
           entityId,
-          entityName,
+          ...topic,
           entityType,
-          query: `${entityName} football latest news injury transfer lineup interview`,
           topicKey: String(rows[index]!.topic_key),
         },
       ];

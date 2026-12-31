@@ -80,6 +80,33 @@ describe("NewsScreen", () => {
     mockMember = null;
     jest.clearAllMocks();
   });
+  it.each(["team", "league", "player"] as const)(
+    "opens the %s in the headline in the story language",
+    async (entityType) => {
+      jest
+        .mocked(goalApi.listFootballNews)
+        .mockResolvedValueOnce({
+          data: [
+            {
+              ...enArticle,
+              entities: [{ entityType: "league", entityId: 2257, relevance: 1 }],
+              headlineProfiles: [{ entityType, entityId: 8, name: "Example United" }],
+            },
+          ],
+          nextCursor: null,
+        });
+      function Destination() {
+        const params = useLocalSearchParams();
+        return <Text>{String(params[entityType + "Id"]) + " / " + String(params.language)}</Text>;
+      }
+      const screen = await renderRouter(
+        { news: NewsRoute, [entityType + "/[" + entityType + "Id]"]: Destination },
+        { initialUrl: "/news?articleId=" + enArticle.id },
+      );
+      await fireEvent.press(screen.getByText("Example United"));
+      expect(screen.getByText("8 / en")).toBeTruthy();
+    },
+  );
   it("labels a changing source page without promising a permanent story link", async () => {
     const primaryUrl = "https://www.skysports.com/football/live-blog/123/ticker";
     jest.mocked(goalApi.listFootballNews).mockResolvedValueOnce({

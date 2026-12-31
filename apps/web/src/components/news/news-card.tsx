@@ -1,5 +1,6 @@
 "use client";
 
+import { leagueLabel } from "@goal-app/config";
 import { recordNewsEngagement } from "@goal-app/api-client";
 import { isRollingNewsUrl, type NewsArticle, type NewsCategory } from "@goal-app/contracts";
 import {
@@ -118,6 +119,28 @@ export function NewsCard({
               ? "This link opens rolling coverage. Earlier updates may have moved."
               : "ลิงก์นี้เปิดหน้ารวมข่าวที่อัปเดตต่อเนื่อง ข่าวเดิมอาจเลื่อนลงไปแล้ว"}
           </p>
+        )}
+        {expanded && !!article.headlineProfiles?.length && (
+          <nav
+            aria-label={english ? "Football profiles" : "โปรไฟล์ฟุตบอล"}
+            className="flex flex-wrap gap-2"
+          >
+            {article.headlineProfiles.map((profile) => (
+              <Link
+                key={profile.entityType + ":" + profile.entityId}
+                prefetch={false}
+                href={`/${profile.entityType}/${profile.entityId}`}
+                className="flex min-h-11 items-center gap-2 border border-border px-3 py-2 text-sm font-semibold text-primary hover:border-primary"
+              >
+                <span className="text-xs font-normal text-muted-foreground">
+                  {english
+                    ? { team: "Team", player: "Player", league: "League" }[profile.entityType]
+                    : { team: "ทีม", player: "นักเตะ", league: "ลีก" }[profile.entityType]}
+                </span>
+                {leagueLabel(profile)}
+              </Link>
+            ))}
+          </nav>
         )}
         {reasons.length > 0 ? (
           <p className="font-label text-[0.65rem] leading-5 text-primary">{reasons.join(" · ")}</p>

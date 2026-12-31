@@ -7,10 +7,13 @@
  */
 import type { RelatedNewsResponseDataItemCategory } from "./relatedNewsResponseDataItemCategory";
 import type { RelatedNewsResponseDataItemEntitiesItem } from "./relatedNewsResponseDataItemEntitiesItem";
+import type { RelatedNewsResponseDataItemHeadlineProfilesItem } from "./relatedNewsResponseDataItemHeadlineProfilesItem";
 import type { RelatedNewsResponseDataItemLanguage } from "./relatedNewsResponseDataItemLanguage";
 import type { RelatedNewsResponseDataItemSourcesItem } from "./relatedNewsResponseDataItemSourcesItem";
 
 export type RelatedNewsResponseDataItem = {
+  /** @maxItems 6 */
+  headlineProfiles?: RelatedNewsResponseDataItemHeadlineProfilesItem[];
   category: RelatedNewsResponseDataItemCategory;
   /**
    * @minimum 0

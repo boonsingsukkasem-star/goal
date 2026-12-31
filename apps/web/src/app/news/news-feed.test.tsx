@@ -32,6 +32,27 @@ const article: NewsArticle = {
 };
 
 describe("NewsCard", () => {
+  it("links only the named profiles on the full story, never a bare research tag", () => {
+    const tagged: NewsArticle = {
+      ...article,
+      entities: [{ entityType: "league", entityId: 2257, relevance: 1 }],
+      headlineProfiles: [
+        { entityType: "team", entityId: 8, name: "Liverpool" },
+        { entityType: "league", entityId: 12, name: "Copa del Rey", country: "Spain" },
+        { entityType: "player", entityId: 11, name: "Alex Smith" },
+      ],
+    };
+    const html = renderToStaticMarkup(createElement(NewsCard, { article: tagged, expanded: true }));
+    expect(html).toContain('href="/team/8"');
+    expect(html).toContain('href="/league/12"');
+    expect(html).toContain('href="/player/11"');
+    expect(html).toContain("Copa del Rey · Spain");
+    expect(html).not.toContain("/league/2257");
+    expect(renderToStaticMarkup(createElement(NewsCard, { article: tagged }))).not.toContain(
+      "/team/8",
+    );
+  });
+
   it("warns readers when an existing story links to a changing feed", () => {
     const primaryUrl = "https://www.skysports.com/news-wire?ref=2";
     const html = renderToStaticMarkup(

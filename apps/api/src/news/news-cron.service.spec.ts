@@ -96,7 +96,9 @@ describe("NewsCronService", () => {
       expect.stringContaining("ไม่พบ"),
     );
 
-    expect(footballEntities.getMany).toHaveBeenCalledWith([{ entityId: 8, entityType: "team" }]);
+    expect(footballEntities.getMany).toHaveBeenCalledWith([{ entityId: 8, entityType: "team" }], {
+      recentLeagues: true,
+    });
     expect(queue.publish).toHaveBeenCalledWith(
       "news-ingestion",
       expect.objectContaining({
@@ -110,6 +112,66 @@ describe("NewsCronService", () => {
     );
     expect(from).not.toHaveBeenCalledWith("news_ingestion_runs");
     expect(result).toMatchObject({ enqueued: 1, skipped: false });
+  });
+
+  it("qualifies same-name leagues, teams and players while keeping the catalog IDs", async () => {
+    const { service, footballEntities, rpc, publish } = setup();
+    rpc.mockResolvedValueOnce({ data: true, error: null }).mockResolvedValueOnce({
+      data: [
+        { entity_id: 2257, entity_type: "league", topic_key: "league:2257" },
+        { entity_id: 8, entity_type: "team", topic_key: "team:8" },
+        { entity_id: 11, entity_type: "player", topic_key: "player:11" },
+      ],
+      error: null,
+    });
+    vi.mocked(footballEntities.getMany).mockResolvedValueOnce(
+      new Map([
+        [
+          "league:2257",
+          {
+            entityType: "league",
+            id: 2257,
+            name: "Premier League",
+            country: "Wales",
+            imageUrl: null,
+            shortCode: null,
+            type: "League",
+          },
+        ],
+        [
+          "team:8",
+          {
+            entityType: "team",
+            id: 8,
+            name: "Arsenal",
+            recentLeague: { name: "Premier League", country: "England" },
+            shortCode: null,
+            founded: null,
+            imageUrl: null,
+          },
+        ],
+        [
+          "player:11",
+          {
+            entityType: "player",
+            id: 11,
+            displayName: "Alex Smith",
+            dateOfBirth: "1993-02-09",
+            imageUrl: null,
+          },
+        ],
+      ]),
+    );
+    await service.enqueue("Bearer cron-secret");
+    const jobs = publish.mock.calls.map(([, job]) => newsIngestionJobSchema.parse(job));
+    expect(jobs[0]).toMatchObject({
+      entityName: "Premier League",
+      topicKey: "league:2257",
+      query: expect.stringContaining("Premier League (Wales)"),
+    });
+    expect(jobs[1]?.query).toContain("Arsenal (recent league: Premier League, England)");
+    expect(jobs[2]?.query).toContain("Alex Smith (born 1993)");
+    expect(jobs[2]?.query).not.toContain("02-09");
   });
 
   it("reserves just one full-budget slot for a resolved favorite, preserving global order and day keys", async () => {

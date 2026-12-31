@@ -50,10 +50,19 @@ describe("NewsService", () => {
     "lookup failed",
     "no research id",
     "feed",
+    "profile failure",
+    "thai",
+    "unpaired thai",
   ] as const)(
     "only links a published translation for a single story with identical sources (%s)",
     async (scenario) => {
-      const { articles, from, service } = setup();
+      const { articles, from, service, rpc } = setup();
+      const thai = scenario === "thai" || scenario === "unpaired thai";
+      rpc.mockResolvedValue({
+        status: 200,
+        error: scenario === "profile failure" ? { code: "offline" } : null,
+        data: [{ entity_type: "team", entity_id: 8, name: "Liverpool", country_name: "England" }],
+      });
       const translationId = "0198b135-d9d0-7000-8000-000000000002";
       const primary = "https://example.com/report";
       const second = "https://example.com/quotes";
@@ -68,7 +77,7 @@ describe("NewsService", () => {
             summary_bullets: ["Details"],
             discovered_at: now,
             updated_at: now,
-            language: "en",
+            language: thai ? "th" : "en",
             category: "transfer",
             topic_key: "global:transfer",
             confidence: 0.9,
@@ -90,9 +99,11 @@ describe("NewsService", () => {
         eq: vi.fn().mockReturnThis(),
         gt: vi.fn().mockReturnThis(),
         data:
-          scenario === "ambiguous"
-            ? [candidate, { ...candidate, id: "0198b135-d9d0-7000-8000-000000000003" }]
-            : [candidate],
+          scenario === "unpaired thai"
+            ? []
+            : scenario === "ambiguous"
+              ? [candidate, { ...candidate, id: "0198b135-d9d0-7000-8000-000000000003" }]
+              : [candidate],
         error: scenario === "lookup failed" ? { code: "offline" } : null,
       };
       let count = 0;
@@ -118,10 +129,22 @@ describe("NewsService", () => {
       );
       expect(page.data[0]?.id).toBe(id);
       expect(page).not.toHaveProperty("search_response_id");
-      if (scenario === "match") {
+      if (scenario === "unpaired thai" || scenario === "feed") expect(rpc).not.toHaveBeenCalled();
+      else
+        expect(rpc).toHaveBeenCalledWith("get_news_headline_profiles", {
+          p_article_id: thai ? translationId : id,
+        });
+      expect(page.data[0]?.entities).toEqual([]);
+      if (["feed", "unpaired thai", "profile failure"].includes(scenario))
+        expect(page.data[0]).not.toHaveProperty("headlineProfiles");
+      else
+        expect(page.data[0]).toHaveProperty("headlineProfiles", [
+          { entityType: "team", entityId: 8, name: "Liverpool", country: "England" },
+        ]);
+      if (scenario === "match" || scenario === "profile failure" || scenario === "thai") {
         expect(page).toHaveProperty("translationId", translationId);
         for (const [field, value] of Object.entries({
-          language: "th",
+          language: thai ? "en" : "th",
           status: "published",
           search_response_id: "run-1",
           topic_key: "global:transfer",

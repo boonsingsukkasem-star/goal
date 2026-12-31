@@ -1,9 +1,11 @@
-import { defaultTimeZone } from "@goal-app/config";
+import { defaultTimeZone, leagueLabel } from "@goal-app/config";
 import {
   isRollingNewsUrl,
   type NewsArticle,
   type PersonalizedNewsResponse,
 } from "@goal-app/contracts";
+import { Link } from "expo-router";
+import { leagueHref, playerHref, teamHref } from "@/lib/football-links";
 import { Alert, Linking, Pressable, Text, View } from "react-native";
 
 import { goalApi } from "@/lib/api";
@@ -66,6 +68,34 @@ export function MobileNewsCard({
       <View className="mt-4 rounded-md bg-background p-4">
         <Text className="font-body-thai leading-7 text-foreground-warm">✦ {article.summary}</Text>
       </View>
+      {!onOpen && !!article.headlineProfiles?.length && (
+        <View className="mt-4 flex-row flex-wrap gap-2">
+          {article.headlineProfiles.map((profile) => {
+            const kind = profile.entityType;
+            const href = { team: teamHref, player: playerHref, league: leagueHref }[kind](
+              profile.entityId,
+              en,
+            );
+            return (
+              <Link asChild key={kind + ":" + profile.entityId} href={href}>
+                <Pressable
+                  accessibilityRole="link"
+                  className="min-h-12 max-w-full flex-row items-center gap-2 border border-border px-3 py-2"
+                >
+                  <Text className="font-body-thai text-xs text-muted">
+                    {en
+                      ? { team: "Team", player: "Player", league: "League" }[kind]
+                      : { team: "ทีม", player: "นักเตะ", league: "ลีก" }[kind]}
+                  </Text>
+                  <Text className="shrink font-headline-thai text-sm text-primary">
+                    {leagueLabel(profile)}
+                  </Text>
+                </Pressable>
+              </Link>
+            );
+          })}
+        </View>
+      )}
       {reasons.length > 0 && (
         <Text className="mt-3 font-body-thai text-xs text-accent">
           {reasons.map((reason) => reasonLabels[reason][article.language]).join(" · ")}

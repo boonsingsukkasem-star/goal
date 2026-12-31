@@ -34,6 +34,7 @@ const job = {
 const sky = "https://www.skysports.com/football/news/11669/13398765/liverpool-confirm-signing";
 const bbc = "https://www.bbc.com/sport/football/articles/club-update";
 const story = {
+  matchesTopic: true,
   category: "transfer",
   confidence: 0.9,
   headline: "ลิเวอร์พูลเสริมทีม",
@@ -101,6 +102,23 @@ describe("OpenAiNewsService", () => {
     parse.mockResolvedValueOnce({ output_parsed: { stories: [{ ...story, headline }] } });
     await expect(service.research(job)).resolves.toEqual([]);
     expect(parse).toHaveBeenCalledTimes(1);
+  });
+
+  it("drops a similarly named competition before tagging or translating it", async () => {
+    const { service, parse } = setup([sky], ["th", "en"]);
+    parse.mockResolvedValueOnce({
+      output_parsed: { stories: [{ ...story, matchesTopic: false }] },
+    });
+    const articles = await service.research({
+      ...job,
+      entityType: "league",
+      entityName: "Premier League",
+      topicKey: "league:8",
+      query: "Premier League (Wales) football news",
+    });
+    expect(articles).toEqual([]);
+    expect(parse).toHaveBeenCalledTimes(1);
+    expect(parse.mock.calls[0]![0].instructions).toContain("matchesTopic");
   });
 
   it("discards a pair if the translation is a search report", async () => {

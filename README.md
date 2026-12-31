@@ -173,6 +173,13 @@ fill a run with at least two slots, one slot goes to a favorite with a matching 
 entry if available. Otherwise the configured general topics stay in place. Related news
 can also match a unique full league name in an English headline and its Thai translation.
 These inferred matches are only used for reading and do not trigger push notifications.
+On a single-story request, `headlineProfiles` contains up to six current catalog entries
+indexed from the English headline, in mention order. A Thai story uses the corresponding
+English article only when its sources and research identifiers match. Search topics alone
+never create profile links. If the optional lookup fails, the story remains readable.
+Daily searches include the team or league country when available, otherwise the club's
+recent league or the player's birth year. A result that the summary step cannot match
+to the requested topic is skipped before translation and publication.
 
 An AI notification opens the saved result for its match, language and analysis ID.
 Opening a link or checking the latest result only reads an existing analysis. Only an explicit

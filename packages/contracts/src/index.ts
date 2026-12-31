@@ -730,7 +730,19 @@ export const newsEntityReferenceSchema = z.object({
   entityType: favoriteEntityTypeSchema,
   relevance: z.number().min(0).max(1),
 });
+export const headlineProfilesSchema = z
+  .array(
+    z.object({
+      entityId: z.number().int().positive(),
+      entityType: footballCatalogEntityTypeSchema,
+      name: z.string().trim().min(1).max(160),
+      country: footballLeagueSchema.shape.country,
+    }),
+  )
+  .max(6);
 export const newsArticleSchema = z.object({
+  // Detail-only navigation. Never use headline mentions for notification fanout.
+  headlineProfiles: headlineProfilesSchema.optional(),
   category: newsCategorySchema,
   confidence: z.number().min(0).max(1),
   discoveredAt: z.iso.datetime(),

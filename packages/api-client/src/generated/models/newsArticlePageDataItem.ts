@@ -7,10 +7,13 @@
  */
 import type { NewsArticlePageDataItemCategory } from "./newsArticlePageDataItemCategory";
 import type { NewsArticlePageDataItemEntitiesItem } from "./newsArticlePageDataItemEntitiesItem";
+import type { NewsArticlePageDataItemHeadlineProfilesItem } from "./newsArticlePageDataItemHeadlineProfilesItem";
 import type { NewsArticlePageDataItemLanguage } from "./newsArticlePageDataItemLanguage";
 import type { NewsArticlePageDataItemSourcesItem } from "./newsArticlePageDataItemSourcesItem";
 
 export type NewsArticlePageDataItem = {
+  /** @maxItems 6 */
+  headlineProfiles?: NewsArticlePageDataItemHeadlineProfilesItem[];
   category: NewsArticlePageDataItemCategory;
   /**
    * @minimum 0
