@@ -1,7 +1,14 @@
 import { authNotice, authNoticeCode } from "@goal-app/config";
 import { semanticColors } from "@goal-app/design-tokens";
-import { Link, router, useLocalSearchParams, type Href } from "expo-router";
-import { useEffect, useState } from "react";
+import {
+  Link,
+  router,
+  useLocalSearchParams,
+  useNavigation,
+  type Href,
+  type NativeStackNavigationProp,
+} from "expo-router";
+import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, Text, TextInput } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
@@ -24,6 +31,34 @@ export default function AuthCallback() {
 }
 
 function CallbackForm({ code }: { code?: string }) {
+  const navigation = useNavigation<NativeStackNavigationProp<Record<string, object | undefined>>>();
+  const finishEmail = useCallback(
+    (target: Href) => {
+      if (!navigation.isFocused()) return;
+      const stack = navigation.getState();
+      if (!stack || stack.index === 0) {
+        router.replace(target);
+        return;
+      }
+      // On a warm link the callback sits above the sign-in form. Neither
+      // screen should be reachable with Back after a successful exchange.
+      const history = stack.routes
+        .slice(0, stack.index)
+        .filter(({ name }) => name !== "auth" && name !== "auth/callback")
+        .map(({ key, name, params, path }) => ({ key, name, params, path }));
+      const name = (typeof target === "string" ? target : target.pathname).slice(1);
+      const params = typeof target === "string" ? undefined : target.params;
+      const previous = history.at(-1);
+      const id = name.match(/\[(\w+)\]$/)?.[1];
+      const prior: Record<string, unknown> = { ...previous?.params };
+      const current: Record<string, unknown> = { ...params };
+      if (previous?.name === name && (!id || String(prior[id]) === String(current[id]))) {
+        history.pop();
+      }
+      navigation.reset({ index: history.length, routes: [...history, { name, params }] });
+    },
+    [navigation],
+  );
   const [retry, setRetry] = useState<Awaited<ReturnType<typeof pendingEmailRetry>>>(null);
   const [state, setState] = useState<"checking" | "invalid" | "recovery">("checking");
   const [recovery, setRecovery] = useState<{ owner: string; destination: Href } | null>(null);
@@ -72,7 +107,7 @@ function CallbackForm({ code }: { code?: string }) {
           return;
         }
         const destination = await consumeSignupDestination(user?.id, user?.email);
-        if (active) router.replace(destination);
+        if (active) finishEmail(destination);
       } catch {
         const pending = await pendingEmailRetry();
         if (active) {
@@ -85,7 +120,7 @@ function CallbackForm({ code }: { code?: string }) {
     return () => {
       active = false;
     };
-  }, [code]);
+  }, [code, finishEmail]);
 
   async function save() {
     const client = getSupabaseClient();
@@ -99,7 +134,7 @@ function CallbackForm({ code }: { code?: string }) {
       }
       const { error } = await client.auth.updateUser({ password });
       if (error) throw error;
-      router.replace(recovery.destination);
+      finishEmail(recovery.destination);
     } catch (error) {
       setFailure(
         authNotice(authNoticeCode(error), en) ??

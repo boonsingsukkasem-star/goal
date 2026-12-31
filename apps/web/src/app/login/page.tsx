@@ -1,4 +1,4 @@
-import { authNotice } from "@goal-app/config";
+import { authNotice, authNoticeCode } from "@goal-app/config";
 import { AppleMac, Facebook, Google, Lock as LockKeyhole, ShieldCheck } from "iconoir-react";
 import type { Metadata } from "next";
 import Image from "next/image";
@@ -23,7 +23,7 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { hasSupabasePublicEnvironment } from "@/lib/supabase/env";
 import { getAuthProviders, type WebProvider } from "@/lib/supabase/providers";
 import { authReturnPath } from "@/lib/auth/return-path";
-import { resetOwnerCookie } from "@/lib/auth/callback-intent";
+import { resetOwnerCookie, withReturnPath } from "@/lib/auth/callback-intent";
 import { signOutWarning } from "@/lib/auth/sign-out-warning";
 
 export const metadata: Metadata = {
@@ -167,9 +167,28 @@ export default async function LoginPage({
   if (requestedMode === "reset" && !resetOwner) redirect("/login?error=reset-session&mode=forgot");
   const social = requestedMode !== "reset" ? getAuthProviders() : null;
   const logoutWarning = signOutWarning(params.error);
-  if (requestedMode !== "reset") {
-    const supabase = await createSupabaseServerClient();
-    const { data } = await supabase.auth.getUser();
+  const supabase = await createSupabaseServerClient();
+  const { data, error: sessionError } = await supabase.auth
+    .getUser()
+    .catch(() => ({ data: { user: null }, error: { status: 0 } }));
+  if (requestedMode === "reset") {
+    const reason = authNoticeCode(sessionError);
+    if (reason === "auth-unavailable" || reason === "auth-rate-limit") {
+      return (
+        <main className="mx-auto max-w-lg px-5 py-16">
+          <h1 className="text-2xl font-bold">{authNotice(reason)}</h1>
+          <Link
+            className="mt-5 block text-primary"
+            href={withReturnPath("/login?mode=reset", next)}
+          >
+            ตรวจสอบลิงก์อีกครั้ง
+          </Link>
+        </main>
+      );
+    }
+    // The recovery cookie can outlive its session or a change of account in another tab.
+    if (data.user?.id !== resetOwner) redirect("/login?error=reset-session&mode=forgot");
+  } else {
     if (data.user && requestedMode === "forgot" && params.error === "reset-session") {
       return (
         <main className="mx-auto max-w-lg px-5 py-16">

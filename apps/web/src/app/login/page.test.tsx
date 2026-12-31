@@ -132,6 +132,17 @@ it("renders a generic notice for an unknown error and keeps the requested match"
   expect(html).toContain('value="/match/42"');
 });
 
+it.each([null, { id: "different-user" }])(
+  "rejects a stale recovery cookie before collecting a new password (case %#)",
+  async (user) => {
+    getUser.mockResolvedValueOnce({ data: { user } });
+    await expect(
+      LoginPage({ searchParams: Promise.resolve({ mode: "reset", next: "/match/42" }) }),
+    ).rejects.toMatchObject({
+      digest: expect.stringContaining("/login?error=reset-session&mode=forgot;"),
+    });
+  },
+);
 it("retains the destination through the forgot-password link and both reset forms", async () => {
   const render = async (mode?: string) =>
     renderToStaticMarkup(
@@ -140,8 +151,28 @@ it("retains the destination through the forgot-password link and both reset form
       }),
     );
   expect(await render()).toContain('href="/login?mode=forgot&amp;next=%2Fmatch%2F42"');
-  expect(await render("reset")).toMatch(/name="resetOwner"[^>]*value="fan"/);
   for (const mode of ["forgot", "reset"]) {
-    expect(await render(mode)).toMatch(/name="next"[^>]*value="\/match\/42"/);
+    if (mode === "reset") getUser.mockResolvedValueOnce({ data: { user: { id: "fan" } } });
+    const html = await render(mode);
+    if (mode === "reset") expect(html).toMatch(/name="resetOwner"[^>]*value="fan"/);
+    expect(html).toMatch(/name="next"[^>]*value="\/match\/42"/);
   }
 });
+
+it.each(["network", "throttled", "unavailable"])(
+  "keeps a retry link without collecting a password on %s errors",
+  async (cause) => {
+    if (cause === "network") getUser.mockRejectedValueOnce(new Error("private transport details"));
+    else
+      getUser.mockResolvedValueOnce({
+        data: { user: null },
+        error: { status: cause === "throttled" ? 429 : 503 },
+      });
+    const html = renderToStaticMarkup(
+      await LoginPage({ searchParams: Promise.resolve({ mode: "reset", next: "/match/42" }) }),
+    );
+    expect(html).toContain('href="/login?mode=reset&amp;next=%2Fmatch%2F42"');
+    expect(html).not.toContain('name="password"');
+    expect(html).not.toContain("private transport details");
+  },
+);

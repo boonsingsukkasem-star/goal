@@ -33,6 +33,7 @@ export const config = {
     "/community/:path*",
     "/compare/:path*",
     "/league/:path*",
+    "/login",
     "/match/:path*",
     "/news/:path*",
     "/player/:path*",

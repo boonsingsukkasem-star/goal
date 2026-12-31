@@ -104,6 +104,7 @@ export default function AuthScreen() {
       });
       if (error) throw error;
       if (!data.session) {
+        setPassword("");
         await rememberSignupDestination(data.user?.id, destination).catch(() => undefined);
         setMessage(
           en
@@ -157,6 +158,7 @@ export default function AuthScreen() {
       return false;
     }
     await rememberResendDestination(email, destination).catch(() => undefined);
+    setPassword("");
     setMessage(
       en
         ? "If your account is unconfirmed, open the email link on this device."
@@ -266,6 +268,7 @@ export default function AuthScreen() {
                           redirectTo,
                         });
                         if (error) throw error;
+                        setPassword("");
                         await rememberRecoveryDestination(email, destination).catch(
                           () => undefined,
                         );
@@ -349,6 +352,7 @@ export default function AuthScreen() {
               className="mt-5 items-center"
               onPress={() => {
                 setSignUp((value) => !value);
+                setPassword("");
                 setMessage("");
               }}
             >

@@ -158,6 +158,25 @@ describe("web account actions", () => {
     );
   });
 
+  it.each([
+    ["network", "auth-unavailable"],
+    ["503", "auth-unavailable"],
+    ["429", "auth-rate-limit"],
+  ])("retains recovery on %s while verifying the user", async (status, code) => {
+    if (status === "network") auth.getUser.mockRejectedValueOnce(new Error("network"));
+    else
+      auth.getUser.mockResolvedValueOnce({
+        data: { user: null },
+        error: { status: Number(status) },
+      });
+    const form = resetForm();
+    form.set("next", "/match/42");
+    await expect(updatePassword(form)).rejects.toThrow(
+      "/login?error=" + code + "&next=%2Fmatch%2F42&mode=reset",
+    );
+    expect(auth.updateUser).not.toHaveBeenCalled();
+    expect(store.set).not.toHaveBeenCalled();
+  });
   it("cannot change a different user's password if another tab replaced the session", async () => {
     store.get.mockReturnValue({ value: "other" });
     await expect(updatePassword(resetForm())).rejects.toThrow("/login?error=reset-session");

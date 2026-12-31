@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
-import { fireEvent, renderRouter, waitFor } from "expo-router/testing-library";
+import { act, fireEvent, renderRouter, waitFor } from "expo-router/testing-library";
 import { Pressable, Text } from "react-native";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import AuthScreen from "../app/auth";
@@ -187,6 +187,104 @@ async function enterNewPassword(code: string, en = false) {
   return screen;
 }
 describe("mobile auth callback", () => {
+  it.each(["signup", "recovery", "resend"])(
+    "removes the %s form and callback when a link opens over the existing match",
+    async (kind) => {
+      const screen = await renderRouter(
+        {
+          ...routes,
+          index: () => <Text>HOME</Text>,
+          _layout: () => <Stack screenOptions={{ animation: "none", headerShown: false }} />,
+        },
+        { initialUrl: "/" },
+      );
+      await act(async () => router.push("/match/17?tab=lineups"));
+      await fireEvent.press(screen.getByText("ACCESS MATCH 17 LINEUPS"));
+      if (kind === "signup") {
+        await fireEvent.press(screen.getByText("ยังไม่มีบัญชี? สร้างบัญชี"));
+        await fireEvent.changeText(screen.getByPlaceholderText("ชื่อที่แสดง"), "Tester");
+      }
+      await fireEvent.changeText(screen.getByPlaceholderText("Email"), "member@example.com");
+      await fireEvent.changeText(
+        screen.getByPlaceholderText("Password (8+ characters)"),
+        "password123",
+      );
+      await fireEvent.press(
+        screen.getByText(
+          kind === "signup"
+            ? "CREATE ACCOUNT"
+            : kind === "resend"
+              ? "ส่งลิงก์ยืนยันอีเมลอีกครั้ง"
+              : "ลืมรหัสผ่าน",
+        ),
+      );
+      expect(screen.getByPlaceholderText("Password (8+ characters)").props.value).toBe("");
+      mockExchange.mockResolvedValueOnce({
+        data: { session: {}, redirectType: kind === "recovery" ? "recovery" : undefined },
+        error: null,
+      });
+      await act(async () =>
+        router.push({ pathname: "/auth/callback", params: { code: "warm-" + kind } }),
+      );
+      if (kind === "recovery") {
+        await fireEvent.changeText(
+          await screen.findByPlaceholderText("รหัสผ่านใหม่อย่างน้อย 8 ตัวอักษร"),
+          "other-password",
+        );
+        await fireEvent.changeText(
+          screen.getByPlaceholderText("ยืนยันรหัสผ่านใหม่"),
+          "other-password",
+        );
+        await fireEvent.press(screen.getByText("บันทึกรหัสผ่าน"));
+      }
+      expect(await screen.findByText("ACCESS MATCH 17 LINEUPS")).toBeTruthy();
+      await act(async () => router.back());
+      expect(screen.queryByPlaceholderText("Password (8+ characters)")).toBeNull();
+      expect(screen.getByText("HOME")).toBeTruthy();
+    },
+  );
+  it("does not carry the sign-in password into a different form", async () => {
+    const screen = await renderRouter(routes, { initialUrl: "/auth?language=en" });
+    await fireEvent.changeText(
+      screen.getByPlaceholderText("Password (8+ characters)"),
+      "password123",
+    );
+    await fireEvent.press(screen.getByText("New here? Create an account"));
+    expect(screen.getByPlaceholderText("Password (8+ characters)").props.value).toBe("");
+  });
+  it("preserves a different match opened while waiting for the email", async () => {
+    await signup("/match/17?tab=lineups");
+    const screen = await renderRouter(
+      {
+        ...routes,
+        _layout: () => <Stack screenOptions={{ animation: "none", headerShown: false }} />,
+      },
+      { initialUrl: "/match/33?tab=lineups" },
+    );
+    mockExchange.mockResolvedValueOnce({ data: { session: {} }, error: null });
+    await act(async () => router.push("/auth/callback?code=warm-match-different"));
+    expect(await screen.findByText("ACCESS MATCH 17 LINEUPS")).toBeTruthy();
+    await act(async () => router.back());
+    expect(screen.getByText("ACCESS MATCH 33 LINEUPS")).toBeTruthy();
+  });
+  it("returns from a successful direct email callback without leaving a sign-in form behind", async () => {
+    const screen = await renderRouter(
+      {
+        ...routes,
+        index: () => <Text>HOME</Text>,
+        _layout: () => <Stack screenOptions={{ animation: "none", headerShown: false }} />,
+      },
+      { initialUrl: "/" },
+    );
+    await act(async () => router.push("/auth?next=community&section=inbox&language=en"));
+    await fireEvent.changeText(screen.getByPlaceholderText("Email"), "member@example.com");
+    await fireEvent.press(screen.getByText("Resend confirmation email"));
+    mockExchange.mockResolvedValueOnce({ data: { session: {} }, error: null });
+    await act(async () => router.push("/auth/callback?code=warm-inbox"));
+    expect(await screen.findByText("MY COMMUNITY EN inbox")).toBeTruthy();
+    await act(async () => router.back());
+    expect(screen.getByText("HOME")).toBeTruthy();
+  });
   it("explains delivery restrictions and throttling in English without displaying provider details", async () => {
     const screen = await renderRouter(routes, { initialUrl: "/auth?language=en" });
     await fireEvent.changeText(screen.getByPlaceholderText("Email"), "member@example.com");

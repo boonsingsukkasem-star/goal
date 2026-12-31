@@ -169,7 +169,12 @@ export async function updatePassword(formData: FormData): Promise<void> {
   if (password !== confirmation) loginError("password-match", "reset", next);
 
   const supabase = await createSupabaseServerClient();
-  const { data: userData } = await supabase.auth.getUser();
+  const { data: userData, error: sessionError } = await supabase.auth
+    .getUser()
+    .catch(() => loginError("auth-unavailable", "reset", next));
+  const reason = authNoticeCode(sessionError);
+  if (reason === "auth-unavailable" || reason === "auth-rate-limit")
+    loginError(reason, "reset", next);
   const store = await cookies();
   // Cookies can change while another tab still displays an older recovery form.
   if (
