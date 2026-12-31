@@ -56,7 +56,8 @@ describe("match presentation", () => {
     const html = renderToStaticMarkup(
       createElement(MatchHero, { fixture: snapshot, en: language === "en" }),
     );
-    expect(html).toContain("0 - 0");
+    expect(html).toMatch(/class="[^"]*font-headline[^"]*text-foreground[^"]*">0 - 0</);
+    expect(html).toMatch(new RegExp('class="[^"]*text-muted-foreground[^"]*">' + waiting + "<"));
     expect(html).toContain(waiting);
     expect(html).toContain("21:30");
     expect(html).toMatch(new RegExp(saved + ".*22:56"));
@@ -157,9 +158,11 @@ describe("match presentation", () => {
       elapsed: 72,
       state: { id: 22, code: "2H", name: "Second half" },
     };
-    expect(renderToStaticMarkup(createElement(MatchHero, { fixture: live }))).toContain(
-      "72&#x27; LIVE",
+    const html = renderToStaticMarkup(
+      createElement(MatchHero, { fixture: { ...live, homeScore: 0, awayScore: 1 } }),
     );
+    expect(html).toMatch(/class="[^"]*font-headline[^"]*text-foreground[^"]*">0 - 1</);
+    expect(html).toMatch(/class="[^"]*text-primary[^"]*"><span[^>]*><\/span>72&#x27; LIVE/);
     expect(
       renderToStaticMarkup(
         createElement(MatchHero, {

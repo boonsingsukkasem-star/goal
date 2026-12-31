@@ -178,12 +178,13 @@ describe("AI match companion", () => {
       const screen = await renderRouter(matchRoutes, {
         initialUrl: "/match/42?language=" + language,
       });
-      expect(screen.getByText(waiting)).toBeTruthy();
+      expect(screen.getByText(waiting).props.className).toContain("text-muted");
+      expect(screen.getByText("0 : 0").props.className).toContain("text-foreground");
       expect(screen.getByText(new RegExp(label + ".*22:56"))).toBeTruthy();
       expect(screen.getAllByText(/22:56/)).toHaveLength(1);
       expect(screen.getByText(/21:30/)).toBeTruthy();
       await act(async () => jest.advanceTimersByTimeAsync(60_000));
-      expect(screen.getByText("1 : 0")).toBeTruthy();
+      expect(screen.getByText("1 : 0").props.className).toContain("text-foreground");
       expect(screen.queryByText(/22:56/)).toBeNull();
     },
   );
@@ -223,12 +224,14 @@ describe("AI match companion", () => {
       .mockRejectedValueOnce(new Error("offline"))
       .mockResolvedValueOnce({ ...current, elapsed: 58 });
     const screen = await renderRouter(matchRoutes, { initialUrl: "/match/42?language=en" });
-    expect(screen.getByText("56′ LIVE")).toBeTruthy();
+    expect(screen.getByText("56′ LIVE").props.className).toContain("text-primary");
+    expect(screen.getByText("0 : 1").props.className).toMatch(/font-headline\b.*text-foreground/);
     await act(async () => jest.advanceTimersByTimeAsync(10000));
     expect(screen.queryByText(/56′ LIVE/)).toBeNull();
-    expect(screen.getByText("Saved score")).toBeTruthy();
+    expect(screen.getByText("Saved score").props.className).toContain("text-muted");
+    expect(screen.getByText("0 : 1").props.className).toContain("text-foreground");
     await fireEvent.press(screen.getByText(/Could not update match details/));
-    expect(screen.getByText("58′ LIVE")).toBeTruthy();
+    expect(screen.getByText("58′ LIVE").props.className).toContain("text-primary");
   });
   it.each([
     ["PST", "Postponed"],

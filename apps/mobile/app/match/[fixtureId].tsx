@@ -207,7 +207,7 @@ function MatchDetail({
                   </Text>
                 )}
                 <View className="rounded-md bg-background px-4 py-3">
-                  <Text className="font-headline text-4xl text-primary">
+                  <Text className="font-headline text-4xl text-foreground">
                     {canShowMatchScore(fixture.state.code)
                       ? `${fixture.homeScore ?? "–"} : ${fixture.awayScore ?? "–"}`
                       : "VS"}
@@ -226,7 +226,9 @@ function MatchDetail({
                   </Text>
                 )}
               </View>
-              <Text className="mt-6 text-center font-body-thai text-sm text-foreground">
+              <Text
+                className={`mt-6 text-center font-body-thai text-sm ${fixture.scoreObservedAt || !fixture.state.code || (fixture.isLive && error === "unavailable") ? "text-muted" : "text-primary"}`}
+              >
                 {penalties ?? matchStatus(fixture, en, error === "unavailable")}
               </Text>
               {hasConfirmedKickoff(fixture.state.code) && (

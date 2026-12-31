@@ -27,7 +27,9 @@ Home uses a primary live label with ordinary score text. Fixtures uses a
 destructive label and border with primary live scores. After an update failure
 or ten minutes without a fresh observation, retain the score and remove live
 emphasis. The Mobile theme workflow runs `pnpm test:theme:fixtures` to render
-both clients and verify live, saved and refreshed rows.
+both clients and verify live, saved and refreshed rows. Match detail keeps the
+numeric score in the foreground color and uses primary for confirmed match
+status. Saved and unconfirmed status labels use the muted color until refreshed.
 
 ## Native brand assets
 

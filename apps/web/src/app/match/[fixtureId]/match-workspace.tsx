@@ -130,8 +130,10 @@ export function MatchHero({
 
   return (
     <Card className="goal-ai-mesh relative overflow-hidden shadow-[2px_2px_0_0_#000]">
-      <div className="absolute right-4 top-4 z-10 flex items-center gap-2 font-label text-[0.65rem] font-bold tracking-[0.12em] text-primary uppercase">
-        {fixture.isLive ? (
+      <div
+        className={`absolute right-4 top-4 z-10 flex items-center gap-2 font-label text-[0.65rem] font-bold tracking-[0.12em] uppercase ${fixture.scoreObservedAt || !fixture.state.code ? "text-muted-foreground" : "text-primary"}`}
+      >
+        {fixture.isLive && !fixture.scoreObservedAt ? (
           <span className="goal-live-pulse size-2 rounded-full bg-primary" />
         ) : null}
         {formatStatus(fixture, en)}
@@ -144,7 +146,7 @@ export function MatchHero({
           teamId={home?.id}
         />
         <div className="flex flex-col items-center">
-          <div className="whitespace-nowrap font-headline text-5xl leading-none tracking-[0.04em] tabular-nums sm:text-7xl">
+          <div className="whitespace-nowrap font-headline text-5xl leading-none tracking-[0.04em] text-foreground tabular-nums sm:text-7xl">
             {!canShowMatchScore(fixture.state.code)
               ? "VS"
               : `${fixture.homeScore ?? "–"} - ${fixture.awayScore ?? "–"}`}
