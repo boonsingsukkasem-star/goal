@@ -112,20 +112,81 @@ const roles = {
   danger: "destructive",
   success: "success",
 };
-// These two surfaces are Tailwind arbitrary colors in the web components.
-for (const [role, source] of [
-  ["navigation", webShell],
-  ["league", read("apps/web/src/app/fixtures/fixtures-browser.tsx")],
-]) {
-  const color = source.match(/bg-\[(#[0-9a-f]{6})\]/i)?.[1].toUpperCase();
-  expect(role, semantic[role], color);
-  expect("NativeWind " + role, native.colors[role], color);
-}
 for (const [role, cssName] of Object.entries(roles)) {
   const value = vars.get(cssName)?.toUpperCase();
+  expect("Web utility " + cssName, vars.get("color-" + cssName), "var(--" + cssName + ")");
   expect(role, semantic[role], value);
-  expect("NativeWind " + role, native.colors[role === "muted" ? "muted" : cssName], value);
+  expect("NativeWind " + role, resolved.colors[role === "muted" ? "muted" : cssName], value);
 }
+
+// Inspect the actual surfaces. Correct tokens alone cannot detect a different
+// background selected by a screen, or an override on a transparent child.
+function surface(classes, prefix = "bg-") {
+  const matches = classes?.split(/\s+/).filter((token) => token.startsWith(prefix));
+  if (!matches?.length) return undefined;
+  if (matches.length !== 1) {
+    problems.push("Conflicting backgrounds: " + matches.join(" "));
+    return undefined;
+  }
+  return matches[0].slice(prefix.length);
+}
+function webSurface(classes) {
+  // Native navigation is opaque. Compare the base color under the web blur.
+  return surface(classes)
+    ?.match(/^\[(#[0-9a-f]{6})\](?:\/95)?$/i)?.[1]
+    .toUpperCase();
+}
+let shellBackground;
+css.walkRules(".goal-score-shell", (rule) =>
+  rule.walkDecls(/^background(-color)?$/, ({ value }) => {
+    shellBackground = value;
+  }),
+);
+expect("Web score shell background", shellBackground, "var(--background)");
+if (!/className="[^"]*\bgoal-score-shell\b/.test(webShell))
+  problems.push("Web score shell is missing");
+const header = webSurface(webShell.match(/<header\s+className="([^"]+)"/)?.[1]);
+const bottom = webSurface(
+  webShell.match(/<nav\s+aria-label="เมนูมือถือ"\s+className="([^"]+)"/)?.[1],
+);
+const webFixtures = read("apps/web/src/app/fixtures/fixtures-browser.tsx");
+const heading = webSurface(webFixtures.match(/<h2\s+className="([^"]+)"/)?.[1]);
+for (const [role, color] of [
+  ["navigation", header],
+  ["league", heading],
+]) {
+  expect(role, semantic[role], color);
+  expect("NativeWind " + role, resolved.colors[role], color);
+}
+expect("Web bottom navigation", bottom, header);
+const frame = mobileShell.match(/<SafeAreaView\s+className="([^"]+)"/)?.[1];
+expect("Mobile safe area", surface(frame), "navigation");
+const views = [
+  ...mobileShell.matchAll(/<View\s+className="([^"]+)"\s*>\s*(<Link|\{children\}|\{tabs\.map)/g),
+];
+for (const [marker, role] of [
+  ["<Link", "header"],
+  ["{tabs.map", "bottom navigation"],
+  ["{children}", "content"],
+]) {
+  const classes = views.find((match) => match[2] === marker)?.[1];
+  // Header and bottom navigation inherit the safe area's background.
+  const fill = classes && (surface(classes) ?? surface(frame));
+  expect("Mobile " + role, fill, role === "content" ? "background" : "navigation");
+}
+const mobileFixtures = read("apps/mobile/components/fixture-list.tsx");
+const nativeHeading = mobileFixtures.match(
+  /<Pressable\s+accessibilityLabel=\{league\}\s+className="([^"]+)"/,
+)?.[1];
+expect("Mobile league heading", surface(nativeHeading), "league");
+const nativeRow = mobileFixtures.match(
+  /href=\{matchHref\([^>]+>\s*<Pressable\s+className="([^"]+)"/,
+)?.[1];
+const webRow = read("apps/web/src/components/football/fixture-calendar-row.tsx").match(
+  /<Link\b[^>]*?className=\{cn\(\s*"([^"]+)"/,
+)?.[1];
+expect("Fixture row", surface(nativeRow), surface(webRow));
+expect("Pressed fixture row", surface(nativeRow, "active:bg-"), surface(webRow, "hover:bg-"));
 // Compare the colors actually selected by the navigation, not just the palette.
 function colorClass(classes, role) {
   const item = classes?.split(/\s+/).find((value) => value.startsWith(role + "-"));
@@ -229,6 +290,11 @@ for (const [index, state] of ["Active", "Inactive"].entries()) {
   expect(state + " LIVE text", nativeNav.get("live label")?.[index], colorClass(style, "text"));
 }
 const rootLayout = read("apps/mobile/app/_layout.tsx");
+expect(
+  "Expo screen background",
+  rootLayout.match(/contentStyle:\s*\{\s*backgroundColor:\s*semanticColors\.(\w+)/)?.[1],
+  "background",
+);
 const dark = luminance(semantic.background) < luminance(semantic.foreground);
 expect("Expo appearance", expo.userInterfaceStyle, dark ? "dark" : "light");
 const installed = requireMobile("./package.json").dependencies;
@@ -327,5 +393,5 @@ if (problems.length) {
   process.exitCode = 1;
 } else
   console.log(
-    "Mobile theme matches the web score shell. Logo, app icons, splash, navigation, fonts, contrast, radii and Expo colors passed.",
+    "Mobile theme matches the web score shell. Logo, app icons, splash, navigation, fixture rows, fonts, contrast, radii and Expo colors passed.",
   );

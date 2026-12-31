@@ -36,10 +36,13 @@ build to appear on an installed device.
 ## Verification
 
 Run `pnpm test:theme` after changing the web shell, shared tokens, fonts or mobile
-styles. It checks CSS and NativeWind values, registered typefaces, logo paths,
+styles. It checks CSS utility bindings and resolved NativeWind values, registered typefaces, logo paths,
 fill, viewBox and transform, tab order, icons, routes and Thai and English labels.
 It compares both states of the account, search and LIVE buttons with the web
-header and its button variants. Bottom tab icons and labels are checked in both states. It checks Expo appearance,
+header and its button variants. Bottom tab icons and labels are checked in both states.
+The web header and bottom bar must share the same base color. The native safe area,
+navigation bars, content and Expo screen backgrounds are checked separately, along with
+the league heading and the default and pressed backgrounds of fixture rows. It checks Expo appearance,
 status bar contrast, launch colors and selected text pairs at 4.5:1. It also
 checks the Expo image paths, PNG dimensions, transparency and decoded pixels
 against fresh renders of the web logo. Android requires `expo-system-ui` for
