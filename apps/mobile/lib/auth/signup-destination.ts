@@ -13,6 +13,8 @@ const lifetime = 60 * 60 * 1000;
 function allowedDestination(pathname: unknown, params: Record<string, unknown> = {}): Href | null {
   const en = params.language === "en";
   switch (pathname) {
+    case "/account":
+      return en ? { pathname, params: { language: "en" } } : "/account";
     case "/community":
       return en ? { pathname, params: { language: "en" } } : { pathname };
     case "/compare":
@@ -76,6 +78,8 @@ function allowedDestination(pathname: unknown, params: Record<string, unknown> =
 
 type Previous = { name: string; params?: object };
 export function authDestination(next: unknown, previous?: Previous, language?: unknown): Href {
+  if (next === "account" || (next == null && !previous))
+    return allowedDestination("/account", { language }) ?? "/account";
   if (next === "community") return allowedDestination("/community", { language }) ?? "/account";
   if (next == null && previous) {
     return allowedDestination(`/${previous.name}`, { ...previous.params }) ?? "/account";

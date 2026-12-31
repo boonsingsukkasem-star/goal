@@ -1,3 +1,4 @@
+import { authHref } from "@/lib/football-links";
 import { Link } from "expo-router";
 import { Pressable, Text } from "react-native";
 import type { AiIssue } from "@/lib/use-ai-result";
@@ -43,7 +44,7 @@ export function AiFeedback({
   };
   if (issue === "expired")
     return (
-      <Link className="mt-4 py-3 font-body-thai text-primary" href="/auth">
+      <Link className="mt-4 py-3 font-body-thai text-primary" href={authHref(en)}>
         {en ? "Session expired · Sign in again" : "เซสชันหมดอายุ · เข้าสู่ระบบใหม่"}
       </Link>
     );

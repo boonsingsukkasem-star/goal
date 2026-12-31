@@ -431,7 +431,10 @@ function CompareForm({
         ) : (
           <Link
             asChild
-            href={{ pathname: "/auth", params: comparisonRouteIds({ leftId, rightId }) }}
+            href={{
+              pathname: "/auth",
+              params: { ...comparisonRouteIds({ leftId, rightId }), ...(en && { language: "en" }) },
+            }}
           >
             <Pressable className="mt-6 items-center bg-primary px-5 py-4">
               <Text className="font-label text-primary-foreground">

@@ -1,3 +1,4 @@
+import { authHref } from "@/lib/football-links";
 import { semanticColors } from "@goal-app/design-tokens";
 import type { ListFootballNewsCategory, ListFootballNewsParams } from "@goal-app/api-client";
 import { Link, router, useIsFocused, useLocalSearchParams, useNavigation } from "expo-router";
@@ -328,7 +329,7 @@ function NewsFeed({
                 ? "Sign in and add favorites to personalize your feed."
                 : "เข้าสู่ระบบและเพิ่มรายการโปรดเพื่อจัดอันดับข่าวให้คุณ"}
             </Text>
-            <Link asChild href="/auth">
+            <Link asChild href={authHref(en)}>
               <Pressable className="mt-4 items-center bg-primary px-5 py-3">
                 <Text className="font-label text-primary-foreground">
                   {en ? "Sign in" : "เข้าสู่ระบบ"}

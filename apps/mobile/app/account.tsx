@@ -9,7 +9,7 @@ import {
   LogOut,
   Trash as Trash2,
 } from "iconoir-react-native";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Alert, Platform, Pressable, ScrollView, Text, View } from "react-native";
 import { ScoreShell } from "@/components/score-shell";
 
@@ -18,7 +18,7 @@ import { LegalLinks } from "@/components/legal-links";
 import { getAppleDeletionCode } from "@/lib/auth/apple";
 import { goalApi } from "@/lib/api";
 import { linkOAuthIdentity, redirectTo } from "@/lib/auth/oauth";
-import { clearAuthDestinations } from "@/lib/auth/signup-destination";
+import { clearAuthDestinations, rememberRecoveryDestination } from "@/lib/auth/signup-destination";
 import { getSupabaseClient } from "@/lib/auth/supabase";
 import { useAuthSettings } from "@/lib/auth/providers";
 import { useAuth } from "@/lib/auth/auth-context";
@@ -48,6 +48,14 @@ export default function AccountScreen() {
   const settings = useAuthSettings();
   const focused = useIsFocused();
   const en = useLocalSearchParams<{ language?: string }>().language === "en";
+  const profileRevision = useRef(0);
+  const activeOwner = useRef(session?.user.id);
+  useEffect(() => {
+    activeOwner.current = session?.user.id;
+    return () => {
+      activeOwner.current = undefined;
+    };
+  }, [session?.user.id]);
   const [failed, setFailed] = useState(false);
   const [reload, setReload] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -57,19 +65,26 @@ export default function AccountScreen() {
   const [profile, setProfile] = useState<UserProfileDto | null>(null);
 
   useEffect(() => {
-    if (focused && !loading && !session && !busy) router.replace("/auth?next=account");
-  }, [busy, focused, loading, session]);
+    if (focused && !loading && !session && !busy)
+      router.replace({
+        pathname: "/auth",
+        params: { next: "account", ...(en && { language: "en" }) },
+      });
+  }, [busy, en, focused, loading, session]);
 
   useEffect(() => {
     if (!session || !focused) return;
     setFailed(false);
-    let active = true;
+    const revision = ++profileRevision.current;
     void goalApi
       .getMyProfile()
-      .then((value) => active && setProfile(value))
-      .catch(() => active && setFailed(true));
+      .then(
+        (value) =>
+          revision === profileRevision.current && value.id === session.user.id && setProfile(value),
+      )
+      .catch(() => revision === profileRevision.current && setFailed(true));
     return () => {
-      active = false;
+      profileRevision.current++;
     };
   }, [focused, session, reload]);
 
@@ -91,14 +106,20 @@ export default function AccountScreen() {
         const { error } = await client.auth.signOut({ scope: "local" });
         if (error) throw error;
       });
-      router.replace("/");
+      router.replace(en ? { pathname: "/", params: { language: "en" } } : "/");
     } catch (error) {
       if (error instanceof PushRemovalError) {
         Alert.alert(
-          "ยังไม่ได้ออกจากระบบ",
-          "ปิดการแจ้งเตือนของบัญชีนี้บนเซิร์ฟเวอร์ไม่ได้ กรุณาตรวจสอบการเชื่อมต่อแล้วลองออกจากระบบอีกครั้ง",
+          en ? "Still signed in" : "ยังไม่ได้ออกจากระบบ",
+          en
+            ? "Could not turn off notifications for this account. Check your connection and try signing out again."
+            : "ปิดการแจ้งเตือนของบัญชีนี้บนเซิร์ฟเวอร์ไม่ได้ กรุณาตรวจสอบการเชื่อมต่อแล้วลองออกจากระบบอีกครั้ง",
         );
-      } else Alert.alert("ออกจากระบบไม่สำเร็จ", "กรุณาลองใหม่อีกครั้ง");
+      } else
+        Alert.alert(
+          en ? "Could not sign out" : "ออกจากระบบไม่สำเร็จ",
+          en ? "Please try again." : "กรุณาลองใหม่อีกครั้ง",
+        );
     } finally {
       setBusy(false);
     }
@@ -113,9 +134,24 @@ export default function AccountScreen() {
       await clearAuthDestinations();
       const { error } = await client.auth.resetPasswordForEmail(current.user.email, { redirectTo });
       if (error) throw error;
-      setPasswordNotice({ owner, text: "เปิดลิงก์ในอีเมลบนอุปกรณ์นี้เพื่อเปลี่ยนรหัสผ่าน" });
+      if (en)
+        await rememberRecoveryDestination(current.user.email, {
+          pathname: "/account",
+          params: { language: "en" },
+        }).catch(() => undefined);
+      setPasswordNotice({
+        owner,
+        text: en
+          ? "Open the email link on this device to change your password."
+          : "เปิดลิงก์ในอีเมลบนอุปกรณ์นี้เพื่อเปลี่ยนรหัสผ่าน",
+      });
     } catch {
-      setPasswordNotice({ owner, text: "ส่งลิงก์เปลี่ยนรหัสผ่านไม่ได้ กรุณาลองอีกครั้ง" });
+      setPasswordNotice({
+        owner,
+        text: en
+          ? "Could not send the password reset link. Try again."
+          : "ส่งลิงก์เปลี่ยนรหัสผ่านไม่ได้ กรุณาลองอีกครั้ง",
+      });
     } finally {
       setBusy(false);
     }
@@ -124,9 +160,16 @@ export default function AccountScreen() {
   async function linkIdentity(provider: "apple" | "facebook" | "google") {
     setBusy(true);
     try {
-      if (await linkOAuthIdentity(provider)) setReload((value) => value + 1);
+      await accountSession(owner);
+      if (await linkOAuthIdentity(provider, en)) {
+        await accountSession(owner);
+        setReload((value) => value + 1);
+      }
     } catch {
-      Alert.alert("เชื่อมต่อบัญชีไม่สำเร็จ", "กรุณาลองใหม่อีกครั้ง");
+      Alert.alert(
+        en ? "Could not link this account" : "เชื่อมต่อบัญชีไม่สำเร็จ",
+        en ? "Please try again." : "กรุณาลองใหม่อีกครั้ง",
+      );
     } finally {
       setBusy(false);
     }
@@ -157,13 +200,17 @@ export default function AccountScreen() {
           );
         },
       );
-      router.replace("/");
+      router.replace(en ? { pathname: "/", params: { language: "en" } } : "/");
     } catch (error) {
       Alert.alert(
-        "ลบบัญชีไม่สำเร็จ",
+        en ? "Could not delete your account" : "ลบบัญชีไม่สำเร็จ",
         error instanceof SessionChanged
-          ? "บัญชีที่ใช้งานเปลี่ยนไป กรุณาตรวจสอบบัญชีก่อนยืนยันใหม่"
-          : "กรุณาลองใหม่อีกครั้ง",
+          ? en
+            ? "Your account has changed. Check the current account before confirming again."
+            : "บัญชีที่ใช้งานเปลี่ยนไป กรุณาตรวจสอบบัญชีก่อนยืนยันใหม่"
+          : en
+            ? "Please try again."
+            : "กรุณาลองใหม่อีกครั้ง",
       );
     } finally {
       setBusy(false);
@@ -171,10 +218,20 @@ export default function AccountScreen() {
   }
 
   function confirmDeletion() {
-    Alert.alert("ลบบัญชีถาวร?", "เซสชันจะถูกเพิกถอนทันทีและการดำเนินการนี้ย้อนกลับไม่ได้", [
-      { style: "cancel", text: "ยกเลิก" },
-      { onPress: () => void deleteAccount(), style: "destructive", text: "ลบบัญชี" },
-    ]);
+    Alert.alert(
+      en ? "Permanently delete your account?" : "ลบบัญชีถาวร?",
+      en
+        ? "All sessions will end immediately. This action cannot be undone."
+        : "เซสชันจะถูกเพิกถอนทันทีและการดำเนินการนี้ย้อนกลับไม่ได้",
+      [
+        { style: "cancel", text: en ? "Cancel" : "ยกเลิก" },
+        {
+          onPress: () => void deleteAccount(),
+          style: "destructive",
+          text: en ? "Delete account" : "ลบบัญชี",
+        },
+      ],
+    );
   }
 
   return (
@@ -186,15 +243,17 @@ export default function AccountScreen() {
       >
         <View className="rounded-lg border border-border bg-surface p-6">
           <Text className="font-label text-sm tracking-[2px] text-accent">ACCOUNT</Text>
-          <Text className="mt-2 font-headline text-4xl text-foreground">
-            {currentProfile?.displayName ?? session?.user.email ?? "Loading"}
+          <Text className="mt-2 font-headline-thai text-4xl text-foreground">
+            {currentProfile?.displayName ?? session?.user.email ?? (en ? "Loading" : "กำลังโหลด")}
           </Text>
           {currentProfile?.displayName ? (
             <Text className="mt-1 font-body-thai text-sm text-muted">{currentProfile.email}</Text>
           ) : null}
           {failed && (
             <Pressable className="mt-4" onPress={() => setReload((value) => value + 1)}>
-              <Text className="font-body-thai text-primary">โหลดโปรไฟล์ไม่ได้ · ลองใหม่</Text>
+              <Text className="font-body-thai text-primary">
+                {en ? "Could not load your profile · Retry" : "โหลดโปรไฟล์ไม่ได้ · ลองใหม่"}
+              </Text>
             </Pressable>
           )}
           {currentProfile && (
@@ -203,11 +262,21 @@ export default function AccountScreen() {
               profile={currentProfile}
               busy={busy}
               setBusy={setBusy}
-              onSaved={setProfile}
+              en={en}
+              onSaved={(updated, language) => {
+                if (activeOwner.current !== updated.id) return;
+                profileRevision.current++;
+                setFailed(false);
+                setProfile(updated);
+                if (language && focused) router.setParams({ language });
+              }}
             />
           )}
-          <Link href="/community" className="mt-4 font-body-thai text-primary">
-            รายการโปรดและการแจ้งเตือน →
+          <Link
+            href={en ? { pathname: "/community", params: { language: "en" } } : "/community"}
+            className="mt-4 font-body-thai text-primary"
+          >
+            {en ? "Favorites and notifications →" : "รายการโปรดและการแจ้งเตือน →"}
           </Link>
           {providers.includes("email") &&
             session.user.email &&
@@ -218,7 +287,9 @@ export default function AccountScreen() {
                   disabled={busy}
                   onPress={() => void requestPasswordChange()}
                 >
-                  <Text className="font-body-thai text-primary">เปลี่ยนรหัสผ่าน</Text>
+                  <Text className="font-body-thai text-primary">
+                    {en ? "Change password" : "เปลี่ยนรหัสผ่าน"}
+                  </Text>
                 </Pressable>
                 {passwordNotice?.owner === owner && (
                   <Text accessibilityRole="alert" className="font-body-thai text-foreground">
@@ -230,7 +301,7 @@ export default function AccountScreen() {
           <View className="mt-4 flex-row items-center gap-2">
             <Link2 color={semanticColors.muted} height={16} width={16} />
             <Text className="font-body-thai text-muted">
-              เชื่อมต่อ: {providers.join(", ") || "email"}
+              {en ? "Linked accounts" : "เชื่อมต่อ"} · {providers.join(", ") || "email"}
             </Text>
           </View>
           <View className="mt-5 flex-row gap-3">
@@ -276,9 +347,13 @@ export default function AccountScreen() {
           </Pressable>
         </View>
         <View className="mt-5 rounded-lg border border-destructive/40 bg-surface p-6">
-          <Text className="font-headline-thai text-3xl text-destructive">ลบบัญชี</Text>
+          <Text className="font-headline-thai text-3xl text-destructive">
+            {en ? "Delete account" : "ลบบัญชี"}
+          </Text>
           <Text className="mt-2 font-body-thai leading-6 text-muted">
-            ข้อมูลส่วนบุคคลในระบบหลักจะถูกลบภายใน 7 วัน และ backup ภายใน 30 วัน
+            {en
+              ? "Personal data will be removed from active systems within 7 days and backups within 30 days."
+              : "ข้อมูลส่วนบุคคลในระบบหลักจะถูกลบภายใน 7 วัน และ backup ภายใน 30 วัน"}
           </Text>
           <Pressable
             className="mt-5 flex-row items-center justify-center gap-2 rounded-sm bg-destructive px-4 py-4"
@@ -290,7 +365,7 @@ export default function AccountScreen() {
             <Text className="font-label text-accent-foreground">DELETE ACCOUNT</Text>
           </Pressable>
         </View>
-        <LegalLinks />
+        <LegalLinks en={en} />
       </ScrollView>
     </ScoreShell>
   );

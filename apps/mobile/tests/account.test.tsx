@@ -1,10 +1,37 @@
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { act, fireEvent, renderRouter, waitFor } from "expo-router/testing-library";
-import { Alert } from "react-native";
+import { Stack, router, useLocalSearchParams } from "expo-router";
+import { Alert, Text } from "react-native";
 
 import AccountScreen from "../app/account";
 import { endPushSession, PushRemovalError } from "@/lib/notifications/register";
 
+const mockProfile = {
+  id: "member",
+  providers: ["email"],
+  displayName: "Original",
+  locale: "th-TH",
+  timezone: "Asia/Bangkok",
+  avatarUrl: null,
+};
+const mockLoad = jest.fn(async () => mockProfile);
+const mockUpdate = jest.fn(() => ({
+  eq: () => ({
+    select: () => ({
+      single: async () => ({
+        data: {
+          user_id: "member",
+          display_name: "Saved name",
+          avatar_url: null,
+          locale: "en-US",
+          timezone: "Asia/Bangkok",
+          updated_at: "updated",
+        },
+        error: null,
+      }),
+    }),
+  }),
+}));
 const mockUser = { user: { id: "member", email: "member@example.com", app_metadata: {} } };
 const mockGetSession = jest.fn(async () => ({
   data: { session: { ...mockUser, access_token: "member-token" } },
@@ -13,6 +40,7 @@ const mockReset = jest.fn(async () => ({ error: null as Error | null }));
 const mockDeleteAccount = jest.fn<(...args: unknown[]) => Promise<{ deleted: boolean }>>(
   async () => ({ deleted: true }),
 );
+const mockRemember = jest.fn<(...args: unknown[]) => Promise<void>>(async () => undefined);
 const mockClear = jest.fn(async () => undefined);
 const mockSignOut = jest.fn(async () => ({ error: null }));
 jest.mock("@/lib/auth/auth-context", () => ({
@@ -23,16 +51,20 @@ jest.mock("@/lib/auth/oauth", () => ({
   linkOAuthIdentity: jest.fn(),
   redirectTo: "goal://auth/callback",
 }));
-jest.mock("@/lib/auth/signup-destination", () => ({ clearAuthDestinations: () => mockClear() }));
+jest.mock("@/lib/auth/signup-destination", () => ({
+  clearAuthDestinations: () => mockClear(),
+  rememberRecoveryDestination: (...args: unknown[]) => mockRemember(...args),
+}));
 jest.mock("@/lib/auth/apple", () => ({ getAppleDeletionCode: jest.fn() }));
 jest.mock("@/lib/auth/supabase", () => ({
   getSupabaseClient: () => ({
+    from: () => ({ update: mockUpdate }),
     auth: { signOut: mockSignOut, getSession: mockGetSession, resetPasswordForEmail: mockReset },
   }),
 }));
 jest.mock("@/lib/api", () => ({
   goalApi: {
-    getMyProfile: jest.fn(async () => ({ id: "member", providers: ["email"] })),
+    getMyProfile: () => mockLoad(),
     deleteMyAccount: (...args: unknown[]) => mockDeleteAccount(...args),
   },
 }));
@@ -48,6 +80,54 @@ describe("Account actions", () => {
     mockGetSession.mockResolvedValue({
       data: { session: { ...mockUser, access_token: "member-token" } },
     });
+  });
+  it("keeps a saved profile and the new language when a pre-save refresh arrives late", async () => {
+    const screen = await renderRouter(
+      {
+        _layout: () => <Stack screenOptions={{ animation: "none", headerShown: false }} />,
+        account: AccountScreen,
+        explore: () => <Text>Explore</Text>,
+      },
+      { initialUrl: "/account" },
+    );
+    await fireEvent.press(await screen.findByText("แก้ไขโปรไฟล์"));
+    await fireEvent.changeText(screen.getByLabelText("ชื่อที่แสดง"), "Saved name");
+    await fireEvent.press(screen.getByText("English"));
+    let finish!: () => void;
+    mockLoad.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = () => resolve(mockProfile);
+        }),
+    );
+    await act(async () => router.push("/explore"));
+    await act(async () => router.back());
+    await fireEvent.press(await screen.findByText("บันทึกโปรไฟล์"));
+    expect(await screen.findByText("Profile saved")).toBeTruthy();
+    expect(mockUpdate).toHaveBeenCalledWith({ display_name: "Saved name", locale: "en-US" });
+    await act(async () => finish());
+    expect(screen.getByText("Saved name")).toBeTruthy();
+    expect(screen.getByText("Edit profile")).toBeTruthy();
+  });
+  it("retains English for password recovery and the Community link", async () => {
+    const screen = await renderRouter(
+      {
+        account: AccountScreen,
+        community: function Community() {
+          const { language } = useLocalSearchParams();
+          return <Text>Community {language}</Text>;
+        },
+      },
+      { initialUrl: "/account?language=en" },
+    );
+    await fireEvent.press(await screen.findByText("Change password"));
+    expect(await screen.findByText(/Open the email link/)).toBeTruthy();
+    expect(mockRemember).toHaveBeenCalledWith("member@example.com", {
+      pathname: "/account",
+      params: { language: "en" },
+    });
+    await fireEvent.press(screen.getByText("Favorites and notifications →"));
+    expect(await screen.findByText("Community en")).toBeTruthy();
   });
   it("sends the password-change link to the signed-in account with an exact app callback", async () => {
     const screen = await renderRouter({ index: AccountScreen });

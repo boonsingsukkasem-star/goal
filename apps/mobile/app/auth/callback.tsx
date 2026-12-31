@@ -20,6 +20,11 @@ export default function AuthCallback() {
 function CallbackForm({ code }: { code?: string }) {
   const [state, setState] = useState<"checking" | "invalid" | "recovery">("checking");
   const [recovery, setRecovery] = useState<{ owner: string; destination: Href } | null>(null);
+  const destination = recovery?.destination;
+  const en =
+    typeof destination === "object" &&
+    "params" in destination &&
+    destination.params?.language === "en";
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -99,19 +104,24 @@ function CallbackForm({ code }: { code?: string }) {
         </>
       ) : (
         <>
-          <Text className="font-headline-thai text-3xl text-foreground">ตั้งรหัสผ่านใหม่</Text>
+          <Text className="font-headline-thai text-3xl text-foreground">
+            {en ? "Reset password" : "ตั้งรหัสผ่านใหม่"}
+          </Text>
           <TextInput
             className="rounded-sm border border-border p-4 font-body-thai text-foreground"
             autoComplete="new-password"
+            editable={!busy}
             secureTextEntry
-            placeholder="รหัสผ่านใหม่อย่างน้อย 8 ตัวอักษร"
+            placeholder={en ? "New password (8+ characters)" : "รหัสผ่านใหม่อย่างน้อย 8 ตัวอักษร"}
             placeholderTextColor={semanticColors.muted}
             onChangeText={setPassword}
             value={password}
           />
           {failed && (
             <Text className="font-body-thai text-primary">
-              เปลี่ยนรหัสผ่านไม่ได้ กรุณาลองอีกครั้ง
+              {en
+                ? "Could not change your password. Try again."
+                : "เปลี่ยนรหัสผ่านไม่ได้ กรุณาลองอีกครั้ง"}
             </Text>
           )}
           <Pressable
@@ -119,7 +129,9 @@ function CallbackForm({ code }: { code?: string }) {
             className="items-center rounded-sm bg-primary p-4 disabled:opacity-50"
             onPress={() => void save()}
           >
-            <Text className="font-body-thai text-primary-foreground">บันทึกรหัสผ่าน</Text>
+            <Text className="font-body-thai text-primary-foreground">
+              {en ? "Save password" : "บันทึกรหัสผ่าน"}
+            </Text>
           </Pressable>
         </>
       )}

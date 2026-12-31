@@ -23,3 +23,7 @@ export function playerHref(playerId: number, en: boolean) {
 export function matchHref(fixtureId: number, en: boolean) {
   return { pathname: "/match/[fixtureId]" as const, params: { fixtureId, ...language(en) } };
 }
+
+export function authHref(en = false) {
+  return en ? { pathname: "/auth" as const, params: language(en) } : ("/auth" as const);
+}

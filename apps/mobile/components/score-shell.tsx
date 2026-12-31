@@ -100,7 +100,11 @@ export function ScoreShell({
             }
             accessibilityLabel={en ? "Account" : "บัญชีผู้ใช้"}
           >
-            <UserCircle width={23} height={23} color={semanticColors.foreground} />
+            <UserCircle
+              width={23}
+              height={23}
+              color={active === "/account" ? semanticColors.primary : semanticColors.foreground}
+            />
           </Pressable>
         </Link>
       </View>

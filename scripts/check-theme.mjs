@@ -112,7 +112,60 @@ for (const [role, cssName] of Object.entries(roles)) {
   expect(role, semantic[role], value);
   expect("NativeWind " + role, native.colors[role === "muted" ? "muted" : cssName], value);
 }
-const layout = read("apps/mobile/app/_layout.tsx").match(/useFonts\(\{([^}]+)\}/)?.[1] ?? "";
+// Compare the colors actually selected by the navigation, not just the palette.
+function activeColors(source) {
+  const file = ts.createSourceFile("shell.tsx", source, ts.ScriptTarget.Latest);
+  const colors = new Map();
+  function visit(node) {
+    if (ts.isConditionalExpression(node)) {
+      const { condition, whenTrue, whenFalse } = node;
+      const section =
+        ts.isBinaryExpression(condition) && ts.isStringLiteral(condition.right)
+          ? condition.right.text.replace(/^\//, "")
+          : ["selected", "item.section === active"].includes(condition.getText(file))
+            ? "tabs"
+            : null;
+      if (section) {
+        const token = (expr) => {
+          if (
+            ts.isPropertyAccessExpression(expr) &&
+            expr.expression.getText(file) === "semanticColors"
+          )
+            return expr.name.text;
+          if (ts.isStringLiteral(expr))
+            return expr.text
+              .match(/(?:^|\s)text-([\w-]+)/)?.[1]
+              ?.replace(/^muted-foreground$/, "muted");
+        };
+        const active = token(whenTrue);
+        if (active) {
+          const kind = ts.isPropertyAccessExpression(whenTrue) ? "icon" : "label";
+          colors.set(section + " " + kind, [active, token(whenFalse)]);
+        }
+      }
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(file);
+  return colors;
+}
+const webNav = activeColors(webShell);
+const nativeNav = activeColors(mobileShell);
+for (const section of ["account", "explore", "tabs"]) {
+  const expected = webNav.get(section + " label");
+  expect(section + " active icon", nativeNav.get(section + " icon")?.[0], expected?.[0]);
+}
+for (const kind of ["icon", "label"]) {
+  const actual = nativeNav.get("tabs " + kind);
+  const expected = webNav.get("tabs label");
+  expect("Inactive tab " + kind, actual?.[1], expected?.[1]);
+  if (kind === "label") expect("Active tab label", actual?.[0], expected?.[0]);
+}
+const rootLayout = read("apps/mobile/app/_layout.tsx");
+const dark = luminance(semantic.background) < luminance(semantic.foreground);
+expect("Expo appearance", expo.userInterfaceStyle, dark ? "dark" : "light");
+expect("Status bar", rootLayout.match(/<StatusBar\s+style="(\w+)"/)?.[1], dark ? "light" : "dark");
+const layout = rootLayout.match(/useFonts\(\{([^}]+)\}/)?.[1] ?? "";
 for (const [role, name, weight] of [
   ["headline", "headline", "400Regular"],
   ["label", "label", "600SemiBold"],

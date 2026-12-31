@@ -5,7 +5,19 @@ import { fireEvent, render, waitFor } from "@testing-library/react-native";
 import { ProfileEditor } from "@/components/profile-editor";
 
 const mockEq = jest.fn(() => ({
-  select: () => ({ single: async () => ({ data: { user_id: "member" }, error: null }) }),
+  select: () => ({
+    single: async () => ({
+      data: {
+        user_id: "member",
+        display_name: "สมชาย",
+        avatar_url: null,
+        locale: "th-TH",
+        timezone: "Asia/Tokyo",
+        updated_at: "new",
+      },
+      error: null,
+    }),
+  }),
 }));
 const mockUpdate = jest.fn(() => ({ eq: mockEq }));
 jest.mock("@/lib/auth/supabase", () => ({
@@ -43,10 +55,46 @@ describe("ProfileEditor", () => {
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
     expect(mockUpdate).toHaveBeenCalledWith({
       display_name: "สมชาย",
-      avatar_url: null,
-      locale: "th-TH",
-      timezone: "Asia/Bangkok",
+    });
+    expect(onSaved.mock.calls[0]?.[0]).toEqual({
+      ...profile,
+      displayName: "สมชาย",
+      timezone: "Asia/Tokyo",
+      updatedAt: "new",
     });
     expect(mockEq).toHaveBeenCalledWith("user_id", "member");
+  });
+
+  it("can change only the time zone on an unnamed profile without resetting another locale", async () => {
+    mockUpdate.mockClear();
+    const screen = await render(
+      <ProfileEditor
+        profile={{ ...profile, displayName: null, locale: "fr-FR" }}
+        busy={false}
+        setBusy={jest.fn()}
+        onSaved={jest.fn()}
+        en
+      />,
+    );
+    await fireEvent.press(screen.getByText("Edit profile"));
+    await fireEvent.changeText(screen.getByLabelText("Time zone"), "Asia/Tokyo");
+    await fireEvent.press(screen.getByText("Save profile"));
+    expect(mockUpdate).toHaveBeenCalledWith({ timezone: "Asia/Tokyo" });
+  });
+  it("keeps the original edit baseline during a refresh and skips unchanged fields", async () => {
+    mockUpdate.mockClear();
+    const props = { en: true, busy: false, setBusy: jest.fn(), onSaved: jest.fn() };
+    const screen = await render(<ProfileEditor {...props} profile={profile} />);
+    await fireEvent.press(screen.getByText("Edit profile"));
+    await fireEvent.press(screen.getByText("Save profile"));
+    expect(mockUpdate).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByText("Edit profile"));
+    await fireEvent.changeText(screen.getByLabelText("Display name"), "สมชาย");
+    await screen.rerender(
+      <ProfileEditor {...props} profile={{ ...profile, timezone: "Asia/Tokyo" }} />,
+    );
+    await fireEvent.press(screen.getByText("Save profile"));
+    expect(mockUpdate).toHaveBeenCalledWith({ display_name: "สมชาย" });
+    expect(props.onSaved.mock.calls[0]?.[1]).toBeUndefined();
   });
 });

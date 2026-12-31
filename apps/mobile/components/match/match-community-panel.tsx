@@ -1,3 +1,4 @@
+import { authHref } from "@/lib/football-links";
 import type { FanHeatmapResponse } from "@goal-app/api-client";
 import { canCheer, nextCheerBoundary } from "@goal-app/config";
 import { Link, useIsFocused } from "expo-router";
@@ -272,7 +273,7 @@ function FanPanel({
             </Text>
           </Pressable>
         ) : (
-          <Link className="font-label text-sm text-primary" href="/auth">
+          <Link className="font-label text-sm text-primary" href={authHref(en)}>
             SIGN IN
           </Link>
         )}

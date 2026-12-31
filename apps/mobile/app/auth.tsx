@@ -41,6 +41,7 @@ export default function AuthScreen() {
     leftId?: string;
     rightId?: string;
   }>();
+  const en = language === "en";
   const configured = Boolean(getSupabaseClient());
   const [message, setMessage] = useState("");
   const [email, setEmail] = useState("");
@@ -65,12 +66,16 @@ export default function AuthScreen() {
       const completed = await action();
       if (completed !== false) {
         await clearAuthDestinations();
-        if (next === "community") router.replace(authDestination(next, undefined, language));
-        else if (next === "account" || !router.canGoBack()) router.replace("/account");
+        if (next === "community" || next === "account" || !router.canGoBack())
+          router.replace(authDestination(next, undefined, language));
         else router.back();
       }
     } catch {
-      setMessage("ทำรายการไม่สำเร็จ กรุณาตรวจสอบข้อมูลแล้วลองอีกครั้ง");
+      setMessage(
+        en
+          ? "Check your details and try again."
+          : "ทำรายการไม่สำเร็จ กรุณาตรวจสอบข้อมูลแล้วลองอีกครั้ง",
+      );
     } finally {
       setBusy(false);
     }
@@ -90,13 +95,21 @@ export default function AuthScreen() {
       if (error) throw error;
       if (!data.session) {
         await rememberSignupDestination(data.user?.id, destination).catch(() => undefined);
-        setMessage("กรุณาเปิดลิงก์ยืนยันที่ส่งไปทางอีเมลบนอุปกรณ์นี้");
+        setMessage(
+          en
+            ? "Open the confirmation link in your email on this device."
+            : "กรุณาเปิดลิงก์ยืนยันที่ส่งไปทางอีเมลบนอุปกรณ์นี้",
+        );
         return false;
       }
     } else {
       const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
       if (error?.code === "email_not_confirmed") {
-        setMessage("กรุณายืนยันอีเมลก่อนเข้าสู่ระบบ โดยเปิดลิงก์เดิมหรือขอลิงก์ใหม่");
+        setMessage(
+          en
+            ? "Confirm your email before signing in. Open the original link or request a new one."
+            : "กรุณายืนยันอีเมลก่อนเข้าสู่ระบบ โดยเปิดลิงก์เดิมหรือขอลิงก์ใหม่",
+        );
         return false;
       }
       if (error) throw error;
@@ -108,7 +121,11 @@ export default function AuthScreen() {
     const client = getSupabaseClient();
     if (!client) return false;
     if (!email.trim()) {
-      setMessage("กรอกอีเมลที่ใช้สมัครเพื่อรับลิงก์ยืนยันใหม่");
+      setMessage(
+        en
+          ? "Enter your signup email to get a new confirmation link."
+          : "กรอกอีเมลที่ใช้สมัครเพื่อรับลิงก์ยืนยันใหม่",
+      );
       return false;
     }
     const destination = authDestination(next, previousRoute(), language);
@@ -121,11 +138,19 @@ export default function AuthScreen() {
       })
       .catch(() => ({ error: true }));
     if (error) {
-      setMessage("ส่งลิงก์ยืนยันไม่ได้ กรุณาตรวจสอบอีเมลแล้วลองอีกครั้งในภายหลัง");
+      setMessage(
+        en
+          ? "Could not send the confirmation link. Check your email address and try again later."
+          : "ส่งลิงก์ยืนยันไม่ได้ กรุณาตรวจสอบอีเมลแล้วลองอีกครั้งในภายหลัง",
+      );
       return false;
     }
     await rememberResendDestination(email, destination).catch(() => undefined);
-    setMessage("หากบัญชียังไม่ได้ยืนยัน กรุณาเปิดลิงก์ยืนยันในอีเมลบนอุปกรณ์นี้");
+    setMessage(
+      en
+        ? "If your account is unconfirmed, open the email link on this device."
+        : "หากบัญชียังไม่ได้ยืนยัน กรุณาเปิดลิงก์ยืนยันในอีเมลบนอุปกรณ์นี้",
+    );
     return false;
   }
 
@@ -137,10 +162,14 @@ export default function AuthScreen() {
         contentContainerClassName="px-5 py-6"
       >
         <Pressable
-          accessibilityLabel="กลับ"
+          accessibilityLabel={en ? "Back" : "กลับ"}
           accessibilityRole="button"
           className="flex-row items-center gap-2 self-start"
-          onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))}
+          onPress={() =>
+            router.canGoBack()
+              ? router.back()
+              : router.replace(en ? { pathname: "/", params: { language: "en" } } : "/")
+          }
         >
           <ArrowLeft color={semanticColors.primary} height={18} width={18} />
           <Text className="font-label text-lg text-primary">GOAL</Text>
@@ -148,24 +177,29 @@ export default function AuthScreen() {
         <View className="mt-8 rounded-lg border border-border bg-surface p-6">
           <Text className="font-label text-sm tracking-[2px] text-accent">YOUR FOOTBALL</Text>
           <Text className="mt-2 font-headline-thai text-5xl text-foreground">
-            {signUp ? "สร้างบัญชี" : "เข้าสู่ระบบ"}
+            {signUp ? (en ? "Create account" : "สร้างบัญชี") : en ? "Sign in" : "เข้าสู่ระบบ"}
           </Text>
           {!configured ? (
-            <Text className="mt-4 font-body-thai text-primary">ระบบบัญชียังไม่พร้อมให้บริการ</Text>
+            <Text className="mt-4 font-body-thai text-primary">
+              {en ? "Sign-in is currently unavailable." : "ระบบบัญชียังไม่พร้อมให้บริการ"}
+            </Text>
           ) : (
             settings.external?.email !== false && (
               <>
                 {signUp && (
                   <TextInput
+                    editable={!busy}
                     autoCapitalize="words"
+                    maxLength={80}
                     className="mt-6 rounded-sm border border-border bg-background px-4 py-4 font-body-thai text-foreground"
                     onChangeText={setDisplayName}
-                    placeholder="ชื่อที่แสดง"
+                    placeholder={en ? "Display name" : "ชื่อที่แสดง"}
                     placeholderTextColor={semanticColors.muted}
                     value={displayName}
                   />
                 )}
                 <TextInput
+                  editable={!busy}
                   autoCapitalize="none"
                   autoComplete="email"
                   className="mt-4 rounded-sm border border-border bg-background px-4 py-4 font-body text-foreground"
@@ -176,6 +210,7 @@ export default function AuthScreen() {
                   value={email}
                 />
                 <TextInput
+                  editable={!busy}
                   autoComplete={signUp ? "new-password" : "current-password"}
                   className="mt-4 rounded-sm border border-border bg-background px-4 py-4 font-body text-foreground"
                   onChangeText={setPassword}
@@ -200,7 +235,11 @@ export default function AuthScreen() {
                     onPress={() =>
                       void run(async () => {
                         if (!email.trim()) {
-                          setMessage("กรอกอีเมลเพื่อรับลิงก์ตั้งรหัสผ่านใหม่");
+                          setMessage(
+                            en
+                              ? "Enter your email to get a password reset link."
+                              : "กรอกอีเมลเพื่อรับลิงก์ตั้งรหัสผ่านใหม่",
+                          );
                           return false;
                         }
                         const client = getSupabaseClient();
@@ -215,13 +254,17 @@ export default function AuthScreen() {
                           () => undefined,
                         );
                         setMessage(
-                          "หากมีบัญชีนี้ ให้เปิดลิงก์ในอีเมลบนอุปกรณ์นี้เพื่อตั้งรหัสผ่านใหม่",
+                          en
+                            ? "If you have an account, open the email link on this device to reset your password."
+                            : "หากมีบัญชีนี้ ให้เปิดลิงก์ในอีเมลบนอุปกรณ์นี้เพื่อตั้งรหัสผ่านใหม่",
                         );
                         return false;
                       })
                     }
                   >
-                    <Text className="font-body-thai text-primary">ลืมรหัสผ่าน</Text>
+                    <Text className="font-body-thai text-primary">
+                      {en ? "Forgot password?" : "ลืมรหัสผ่าน"}
+                    </Text>
                   </Pressable>
                 )}
                 <Pressable
@@ -229,7 +272,9 @@ export default function AuthScreen() {
                   disabled={busy}
                   onPress={() => void run(resendConfirmation)}
                 >
-                  <Text className="font-body-thai text-primary">ส่งลิงก์ยืนยันอีเมลอีกครั้ง</Text>
+                  <Text className="font-body-thai text-primary">
+                    {en ? "Resend confirmation email" : "ส่งลิงก์ยืนยันอีเมลอีกครั้ง"}
+                  </Text>
                 </Pressable>
               </>
             )
@@ -291,7 +336,13 @@ export default function AuthScreen() {
               }}
             >
               <Text className="font-body-thai text-accent">
-                {signUp ? "มีบัญชีแล้ว? เข้าสู่ระบบ" : "ยังไม่มีบัญชี? สร้างบัญชี"}
+                {signUp
+                  ? en
+                    ? "Already registered? Sign in"
+                    : "มีบัญชีแล้ว? เข้าสู่ระบบ"
+                  : en
+                    ? "New here? Create an account"
+                    : "ยังไม่มีบัญชี? สร้างบัญชี"}
               </Text>
             </Pressable>
           )}

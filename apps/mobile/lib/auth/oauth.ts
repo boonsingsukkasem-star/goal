@@ -54,10 +54,14 @@ export async function continueWithOAuth(
     provider,
   });
   if (error || !data.url) throw error ?? new Error("OAuth URL is unavailable");
+  return openProviderSession(data.url, destination);
+}
+
+async function openProviderSession(url: string, destination: Href): Promise<boolean> {
   const flow = { destination, routed: false };
   browserFlow = flow;
   try {
-    const result = await WebBrowser.openAuthSessionAsync(data.url, redirectTo);
+    const result = await WebBrowser.openAuthSessionAsync(url, redirectTo);
     if (result.type !== "success") return false;
     const params = new URL(result.url).searchParams;
     const code = params.get("code");
@@ -72,7 +76,7 @@ export async function continueWithOAuth(
   }
 }
 
-export async function linkOAuthIdentity(provider: BrowserProvider): Promise<boolean> {
+export async function linkOAuthIdentity(provider: BrowserProvider, en = false): Promise<boolean> {
   const supabase = getSupabaseClient();
   if (!supabase) throw new Error("Authentication is not configured");
   const { data, error } = await supabase.auth.linkIdentity({
@@ -80,10 +84,8 @@ export async function linkOAuthIdentity(provider: BrowserProvider): Promise<bool
     provider,
   });
   if (error || !data.url) throw error ?? new Error("Identity-link URL is unavailable");
-  const result = await WebBrowser.openAuthSessionAsync(data.url, redirectTo);
-  if (result.type !== "success") return false;
-  const code = new URL(result.url).searchParams.get("code");
-  if (!code) throw new Error("Identity callback did not include an authorization code");
-  await exchangeCallback(code);
-  return true;
+  return openProviderSession(
+    data.url,
+    en ? { pathname: "/account", params: { language: "en" } } : "/account",
+  );
 }

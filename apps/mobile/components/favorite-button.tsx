@@ -1,3 +1,4 @@
+import { authHref } from "@/lib/football-links";
 import { router, useIsFocused } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
@@ -65,7 +66,7 @@ function FavoriteControl({
 
   const toggle = async () => {
     if (!signedIn) {
-      router.push("/auth");
+      router.push(authHref(en));
       return;
     }
     if (failed) {

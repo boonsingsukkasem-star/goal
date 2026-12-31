@@ -1,3 +1,4 @@
+import { authHref } from "@/lib/football-links";
 import { semanticColors } from "@goal-app/design-tokens";
 import { Link } from "expo-router";
 import { useCallback, useState } from "react";
@@ -93,7 +94,7 @@ function MatchAnalysis({
           </Text>
         </Pressable>
       ) : (
-        <Link asChild href="/auth">
+        <Link asChild href={authHref(en)}>
           <Pressable className="mt-5 self-start bg-primary px-5 py-3">
             <Text className="font-label text-sm text-primary-foreground">
               {en ? "Sign in to analyze this match" : "เข้าสู่ระบบเพื่อวิเคราะห์"}

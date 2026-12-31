@@ -7,12 +7,13 @@ import { getSupabaseClient } from "@/lib/auth/supabase";
 type Props = {
   profile: UserProfileDto;
   busy: boolean;
+  en?: boolean;
   setBusy: (value: boolean) => void;
-  onSaved: (profile: UserProfileDto) => void;
+  onSaved: (profile: UserProfileDto, language?: "en" | "th") => void;
 };
 
-export function ProfileEditor({ profile, busy, setBusy, onSaved }: Props) {
-  const [editing, setEditing] = useState(false);
+export function ProfileEditor({ profile, busy, setBusy, onSaved, en = false }: Props) {
+  const [baseline, setBaseline] = useState<UserProfileDto | null>(null);
   const [message, setMessage] = useState("");
   const [displayName, setName] = useState("");
   const [avatarUrl, setAvatar] = useState("");
@@ -23,29 +24,50 @@ export function ProfileEditor({ profile, busy, setBusy, onSaved }: Props) {
     setName(profile.displayName ?? "");
     setAvatar(profile.avatarUrl ?? "");
     setTimezone(profile.timezone);
-    setLocale(profile.locale === "en-US" ? "en-US" : "th-TH");
+    setLocale(profile.locale);
     setMessage("");
-    setEditing(true);
+    setBaseline(profile);
   }
 
   async function save() {
+    if (!baseline || baseline.id !== profile.id || busy) return;
     const name = displayName.trim();
     const avatar = avatarUrl.trim();
     const zone = timezone.trim();
-    if (!name || name.length > 80) return setMessage("ระบุชื่อที่แสดงไม่เกิน 80 ตัวอักษร");
+    const nameChanged = name !== (baseline.displayName ?? "").trim();
+    if (nameChanged && (!name || name.length > 80))
+      return setMessage(
+        en ? "Enter a display name of up to 80 characters." : "ระบุชื่อที่แสดงไม่เกิน 80 ตัวอักษร",
+      );
     try {
       if (avatar) {
         const url = new URL(avatar);
         if (url.protocol !== "https:" || url.username || url.password) throw new Error();
       }
     } catch {
-      return setMessage("ใช้ URL รูปโปรไฟล์แบบ https:// หรือเว้นว่างไว้");
+      return setMessage(
+        en
+          ? "Enter an HTTPS profile image URL or leave it blank."
+          : "ใช้ URL รูปโปรไฟล์แบบ https:// หรือเว้นว่างไว้",
+      );
     }
     try {
       new Intl.DateTimeFormat("en", { timeZone: zone }).format();
     } catch {
-      return setMessage("ระบุเขตเวลาที่ถูกต้อง เช่น Asia/Bangkok");
+      return setMessage(
+        en
+          ? "Enter a valid time zone such as Asia/Bangkok."
+          : "ระบุเขตเวลาที่ถูกต้อง เช่น Asia/Bangkok",
+      );
     }
+    // A background refresh must not turn untouched fields into edits.
+    const changes = {
+      ...(nameChanged && { display_name: name }),
+      ...(avatar !== (baseline.avatarUrl ?? "").trim() && { avatar_url: avatar || null }),
+      ...(zone !== baseline.timezone && { timezone: zone }),
+      ...(locale !== baseline.locale && { locale }),
+    };
+    if (!Object.keys(changes).length) return setBaseline(null);
     setBusy(true);
     setMessage("");
     try {
@@ -53,21 +75,29 @@ export function ProfileEditor({ profile, busy, setBusy, onSaved }: Props) {
       if (!client) throw new Error("Authentication unavailable");
       const { data, error } = await client
         .from("profiles")
-        .update({
-          display_name: name,
-          avatar_url: avatar || null,
-          timezone: zone,
-          locale,
-        })
+        .update(changes)
         .eq("user_id", profile.id)
-        .select("user_id")
+        .select("user_id,display_name,avatar_url,timezone,locale,updated_at")
         .single();
       if (error || data?.user_id !== profile.id) throw new Error("Profile update failed");
-      onSaved({ ...profile, displayName: name, avatarUrl: avatar || null, timezone: zone, locale });
-      setEditing(false);
-      setMessage("บันทึกโปรไฟล์แล้ว");
+      const language = changes.locale ? (data.locale === "en-US" ? "en" : "th") : undefined;
+      onSaved(
+        {
+          ...profile,
+          displayName: data.display_name,
+          avatarUrl: data.avatar_url,
+          timezone: data.timezone,
+          locale: data.locale,
+          updatedAt: data.updated_at,
+        },
+        language,
+      );
+      setBaseline(null);
+      setMessage((language ? language === "en" : en) ? "Profile saved" : "บันทึกโปรไฟล์แล้ว");
     } catch {
-      setMessage("บันทึกโปรไฟล์ไม่ได้ กรุณาลองใหม่อีกครั้ง");
+      setMessage(
+        en ? "Could not save your profile. Try again." : "บันทึกโปรไฟล์ไม่ได้ กรุณาลองใหม่อีกครั้ง",
+      );
     } finally {
       setBusy(false);
     }
@@ -75,17 +105,19 @@ export function ProfileEditor({ profile, busy, setBusy, onSaved }: Props) {
 
   return (
     <View className="mt-4 gap-3">
-      {!editing ? (
+      {!baseline ? (
         <Pressable disabled={busy} onPress={edit}>
-          <Text className="font-body-thai text-primary">แก้ไขโปรไฟล์</Text>
+          <Text className="font-body-thai text-primary">
+            {en ? "Edit profile" : "แก้ไขโปรไฟล์"}
+          </Text>
         </Pressable>
       ) : (
         <>
           {(
             [
-              ["ชื่อที่แสดง", displayName, setName, 80],
-              ["URL รูปโปรไฟล์", avatarUrl, setAvatar, 2048],
-              ["เขตเวลา", timezone, setTimezone, 64],
+              [en ? "Display name" : "ชื่อที่แสดง", displayName, setName, 80],
+              [en ? "Profile image URL" : "URL รูปโปรไฟล์", avatarUrl, setAvatar, 2048],
+              [en ? "Time zone" : "เขตเวลา", timezone, setTimezone, 64],
             ] as const
           ).map(([label, value, change, maxLength]) => (
             <View key={label}>
@@ -102,7 +134,9 @@ export function ProfileEditor({ profile, busy, setBusy, onSaved }: Props) {
               />
             </View>
           ))}
-          <Text className="font-body-thai text-sm text-muted">ภาษาในโปรไฟล์</Text>
+          <Text className="font-body-thai text-sm text-muted">
+            {en ? "Profile language" : "ภาษาในโปรไฟล์"}
+          </Text>
           <View className="flex-row gap-3">
             {(["th-TH", "en-US"] as const).map((code) => (
               <Pressable
@@ -129,17 +163,19 @@ export function ProfileEditor({ profile, busy, setBusy, onSaved }: Props) {
               disabled={busy}
               onPress={() => void save()}
             >
-              <Text className="font-body-thai text-primary-foreground">บันทึกโปรไฟล์</Text>
+              <Text className="font-body-thai text-primary-foreground">
+                {en ? "Save profile" : "บันทึกโปรไฟล์"}
+              </Text>
             </Pressable>
             <Pressable
               className="p-3"
               disabled={busy}
               onPress={() => {
                 setMessage("");
-                setEditing(false);
+                setBaseline(null);
               }}
             >
-              <Text className="font-body-thai text-muted">ยกเลิก</Text>
+              <Text className="font-body-thai text-muted">{en ? "Cancel" : "ยกเลิก"}</Text>
             </Pressable>
           </View>
         </>

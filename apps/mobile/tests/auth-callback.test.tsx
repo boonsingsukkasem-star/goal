@@ -6,7 +6,7 @@ import AuthScreen from "../app/auth";
 
 import AuthCallback from "../app/auth/callback";
 import { authDestination } from "@/lib/auth/signup-destination";
-import { exchangeCallback, continueWithOAuth } from "@/lib/auth/oauth";
+import { exchangeCallback, continueWithOAuth, linkOAuthIdentity } from "@/lib/auth/oauth";
 import { openAuthSessionAsync } from "expo-web-browser";
 
 const mockStore = new Map<string, string>();
@@ -57,6 +57,7 @@ jest.mock("@/lib/auth/supabase", () => ({
       signInWithPassword: mockSignIn,
       resend: mockResend,
       resetPasswordForEmail: mockRequest,
+      linkIdentity: async () => ({ data: { url: "https://login.example" }, error: null }),
       signInWithOAuth: async () => ({ data: { url: "https://login.example" }, error: null }),
     },
   }),
@@ -81,7 +82,10 @@ function SignupMatch() {
 }
 const routes = {
   "auth/callback": AuthCallback,
-  account: () => <Text>MY PROFILE</Text>,
+  account: function Account() {
+    const { language } = useLocalSearchParams();
+    return <Text>MY PROFILE{language === "en" ? " EN" : ""}</Text>;
+  },
   auth: AuthScreen,
   community: function Community() {
     const { language } = useLocalSearchParams();
@@ -98,15 +102,23 @@ async function signup(initialUrl: string) {
     { initialUrl },
   );
   if (initialUrl.startsWith("/match")) await fireEvent.press(screen.getByText(/ACCESS MATCH/));
-  await fireEvent.press(screen.getByText("ยังไม่มีบัญชี? สร้างบัญชี"));
-  await fireEvent.changeText(screen.getByPlaceholderText("ชื่อที่แสดง"), "Tester");
+  const en = initialUrl.startsWith("/auth") && initialUrl.includes("language=en");
+  await fireEvent.press(
+    screen.getByText(en ? "New here? Create an account" : "ยังไม่มีบัญชี? สร้างบัญชี"),
+  );
+  await fireEvent.changeText(
+    screen.getByPlaceholderText(en ? "Display name" : "ชื่อที่แสดง"),
+    "Tester",
+  );
   await fireEvent.changeText(screen.getByPlaceholderText("Email"), "member@example.com");
   await fireEvent.changeText(
     screen.getByPlaceholderText("Password (8+ characters)"),
     "password123",
   );
   await fireEvent.press(screen.getByText("CREATE ACCOUNT"));
-  expect(await screen.findByText(/กรุณาเปิดลิงก์ยืนยัน/)).toBeTruthy();
+  expect(
+    await screen.findByText(en ? /Open the confirmation link/ : /กรุณาเปิดลิงก์ยืนยัน/),
+  ).toBeTruthy();
   expect(mockSignup).toHaveBeenCalledWith(
     expect.objectContaining({
       options: expect.objectContaining({ emailRedirectTo: "goal://auth/callback" }),
@@ -131,7 +143,7 @@ async function reset(initialUrl: string) {
   });
   await screen.unmount();
 }
-async function enterNewPassword(code: string) {
+async function enterNewPassword(code: string, en = false) {
   mockExchange.mockResolvedValueOnce({
     data: { session: {}, redirectType: "recovery" },
     error: null,
@@ -140,7 +152,9 @@ async function enterNewPassword(code: string) {
     initialUrl: "/auth/callback?code=" + code + "&next=community",
   });
   await fireEvent.changeText(
-    await screen.findByPlaceholderText("รหัสผ่านใหม่อย่างน้อย 8 ตัวอักษร"),
+    await screen.findByPlaceholderText(
+      en ? "New password (8+ characters)" : "รหัสผ่านใหม่อย่างน้อย 8 ตัวอักษร",
+    ),
     "new-password",
   );
   return screen;
@@ -190,8 +204,8 @@ describe("mobile auth callback", () => {
   it("restores a trusted AI match and language after password recovery, once", async () => {
     const id = "e1b36b79-56f4-4324-b19a-69cb25046a22";
     await reset("/match/42?tab=ai&language=en&analysisId=" + id);
-    const screen = await enterNewPassword("recover-match");
-    await fireEvent.press(screen.getByText("บันทึกรหัสผ่าน"));
+    const screen = await enterNewPassword("recover-match", true);
+    await fireEvent.press(screen.getByText("Save password"));
     expect(await screen.findByText("ACCESS MATCH 42 en " + id)).toBeTruthy();
     await screen.unmount();
     const again = await enterNewPassword("recover-again");
@@ -274,6 +288,30 @@ describe("mobile auth callback", () => {
     await expect(browser).resolves.toBe(false);
     expect(mockExchange).toHaveBeenCalledTimes(1);
   });
+  it("returns identity links to the same account in English on duplicate Android delivery", async () => {
+    await signup("/auth?next=community");
+    jest
+      .mocked(openAuthSessionAsync)
+      .mockResolvedValueOnce({ type: "success", url: "goal://auth/callback?code=link-english" });
+    mockExchange.mockResolvedValueOnce({
+      data: { session: { user: { id: "signup-user" } } },
+      error: null,
+    });
+    await expect(linkOAuthIdentity("google", true)).resolves.toBe(true);
+    const screen = await renderRouter(routes, { initialUrl: "/auth/callback?code=link-english" });
+    expect(await screen.findByText("MY PROFILE EN")).toBeTruthy();
+    expect(mockExchange).toHaveBeenCalledTimes(1);
+  });
+  it("rejects an identity callback carrying an error even if it contains a code", async () => {
+    jest
+      .mocked(openAuthSessionAsync)
+      .mockResolvedValueOnce({
+        type: "success",
+        url: "goal://auth/callback?code=bad-link&error=denied",
+      });
+    await expect(linkOAuthIdentity("google")).rejects.toThrow();
+    expect(mockExchange).not.toHaveBeenCalled();
+  });
   it("preserves the browser-completed destination on a late duplicate Android link", async () => {
     jest.mocked(openAuthSessionAsync).mockResolvedValueOnce({
       type: "success",
@@ -323,6 +361,14 @@ describe("mobile auth callback", () => {
     const screen = await enterNewPassword("recover-signup-ignored");
     await fireEvent.press(screen.getByText("บันทึกรหัสผ่าน"));
     expect(await screen.findByText("MY PROFILE")).toBeTruthy();
+  });
+  it("restores the English account page after signup even with conflicting callback params", async () => {
+    await signup("/auth?next=account&language=en");
+    mockExchange.mockResolvedValue({ data: { session: {} }, error: null });
+    const screen = await renderRouter(routes, {
+      initialUrl: "/auth/callback?code=english-account&next=community&language=th",
+    });
+    expect(await screen.findByText("MY PROFILE EN")).toBeTruthy();
   });
   it("restores English Community after email confirmation without trusting callback parameters", async () => {
     await signup("/auth?next=community&language=en");

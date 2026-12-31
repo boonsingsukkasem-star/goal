@@ -277,7 +277,7 @@ export default function HomeScreen() {
           </>
         )}
 
-        <LegalLinks />
+        <LegalLinks en={en} />
       </ScrollView>
     </ScoreShell>
   );
