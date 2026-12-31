@@ -315,6 +315,7 @@ export const footballStandingRowSchema = z.object({
 });
 
 export const footballStandingsStatusSchema = z.object({
+  refreshIssue: z.literal("quota").optional(),
   state: z.enum(["pending", "available", "empty", "unsupported", "plan_limited", "error"]),
   checkedAt: z.iso.datetime().nullable(),
 });
@@ -352,7 +353,23 @@ export const footballPlayerProfileSchema = z.object({
   ),
 });
 
+export const leagueFormFixtureSchema = z.object({
+  id: z.number().int().positive(),
+  startsAt: z.iso.datetime(),
+  state: z.object({ code: z.enum(["FT", "PEN", "AET"]) }),
+  homeScore: z.number().int().nonnegative(),
+  awayScore: z.number().int().nonnegative(),
+  participants: z
+    .array(
+      footballFixtureParticipantSchema.extend({
+        team: footballTeamSchema.pick({ id: true, name: true }),
+      }),
+    )
+    .length(2),
+});
+
 export const footballLeagueProfileSchema = z.object({
+  formFixtures: z.array(leagueFormFixtureSchema).max(100).optional(),
   fixturesIncomplete: z.boolean().optional(),
   seasons: z.array(footballSeasonSchema).max(50).optional(),
   standingsStatus: footballStandingsStatusSchema.optional(),

@@ -45,8 +45,14 @@ slot. Otherwise the worker can fetch up to 20 fixture details with one request. 
 rejects the batch form falls back to single-match requests on subsequent scans. Only FT, AET and PEN entries
 with both scores can settle a pending fixture during this check. Existing events and stats
 survive the calendar update. The worker never infers a result from elapsed time.
-On Free, on-demand detail requests leave three calls per remaining UTC hour in addition to
-the five-call reserve. Opening an older completed match with missing details also checks
+On Free, interactive match details, league standings and catalog searches leave three calls
+per remaining UTC hour in addition to the five-call reserve. A standings quota denial preserves
+the stored table and check time. The response includes `refreshIssue: "quota"` so clients can
+distinguish temporary throttling from a season outside the subscription. When no official table is
+available, league profiles use up to 100 saved, scored finals for that league and season to show
+up to five results per team. Teams are listed by name without inferred positions or points.
+
+Opening an older completed match with missing details also checks
 unchecked finals within seven days of that match in the same season, up to the configured
 batch size. These historical writes do not trigger AI or follower alerts. A detail-only
 failure returns the saved match with `detailIssue` and leaves shared feed health unchanged.

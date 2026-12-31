@@ -209,6 +209,48 @@ describe("FootballReadService", () => {
     await expect(reader.getTeam(20)).rejects.toBeInstanceOf(ServiceUnavailableException);
   });
 
+  it("keeps an official table when both fixture reads fail and avoids extra form reads", async () => {
+    const season = queryResult([
+      { id: 9, year: 2026, name: "2026", is_current: true, starts_on: null, ends_on: null },
+    ]);
+    season.maybeSingle.mockResolvedValue({ data: { standings_status: "available" }, error: null });
+    const broken = queryResult([]);
+    broken.then = (resolve) => resolve({ data: null, error: { code: "57014" } });
+    const standings = queryResult([
+      {
+        team: { id: 10, name: "City", image_url: null, founded: null, short_code: null },
+        position: 1,
+        form: null,
+        movement: null,
+        points: 0,
+        details: { PLAYED: 0 },
+      },
+    ]);
+    const from = vi.fn((table: string) =>
+      table === "football_seasons" ? season : table === "football_standings" ? standings : broken,
+    );
+    const get = vi
+      .fn()
+      .mockResolvedValue({
+        entityType: "league",
+        id: 8,
+        name: "League",
+        type: "League",
+        imageUrl: null,
+        shortCode: null,
+      });
+    const profile = await service({ from } as unknown as Partial<SupabaseClient>, {
+      get,
+    }).getLeague(8, 9);
+    expect(profile).toMatchObject({
+      fixturesIncomplete: true,
+      fixtures: [],
+      standings: [{ points: 0, team: { id: 10 } }],
+    });
+    expect(profile.formFixtures).toBeUndefined();
+    expect(broken.select).toHaveBeenCalledTimes(2);
+  });
+
   it("preserves the league and fixture list when just the standings query fails", async () => {
     const season = queryResult([
       {
@@ -277,12 +319,26 @@ describe("FootballReadService", () => {
       seasons.maybeSingle.mockResolvedValue({ data: { standings_status: "pending" }, error: null });
       const standings = queryResult([]);
       const fixtures = queryResult([]);
+      const finals = queryResult([
+        {
+          id: 92,
+          home_score: 0,
+          away_score: 1,
+          starts_at: "2026-11-28T16:00:00Z",
+          state_code: "FT",
+          participants: [
+            { location: "home", winner: false, team: { id: 2, name: "B" } },
+            { location: "away", winner: true, team: { id: 1, name: "A" } },
+          ],
+        },
+      ]);
+      const requests = [fixtures, fixtures, finals];
       const from = vi.fn((table: string) =>
         table === "football_seasons"
           ? seasons
           : table === "football_standings"
             ? standings
-            : fixtures,
+            : requests.shift()!,
       );
       const get = vi.fn().mockResolvedValue({
         entityType: "league",
@@ -301,6 +357,19 @@ describe("FootballReadService", () => {
       });
       expect(seasons.order).toHaveBeenCalledWith("year", { ascending: false, nullsFirst: false });
       expect(standings.eq).toHaveBeenCalledWith("season_id", expected);
+      expect(finals.eq).toHaveBeenCalledWith("league_id", 8);
+      expect(finals.eq).toHaveBeenCalledWith("season_id", expected);
+      expect(finals.in).toHaveBeenCalledWith("state_code", ["FT", "AET", "PEN"]);
+      expect(finals.limit).toHaveBeenCalledWith(100);
+      expect(profile.formFixtures).toMatchObject([
+        {
+          id: 92,
+          homeScore: 0,
+          awayScore: 1,
+          state: { code: "FT" },
+          participants: [{ team: { name: "B" } }, { team: { name: "A" } }],
+        },
+      ]);
       expect(fixtures.eq.mock.calls.filter(([column]) => column === "season_id")).toEqual([
         ["season_id", expected],
         ["season_id", expected],

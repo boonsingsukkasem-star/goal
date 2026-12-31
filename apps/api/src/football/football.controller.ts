@@ -25,6 +25,15 @@ import { FootballCronService } from "./football-cron.service";
 import { FootballSyncService } from "./football-sync.service";
 import { FootballReadService } from "./football-read.service";
 
+function standingsStatus(
+  saved: FootballStandings["availability"],
+  issue: "quota" | "plan_limited" | "error",
+): NonNullable<FootballStandings["availability"]> {
+  return issue === "quota"
+    ? { state: saved?.state ?? "pending", checkedAt: saved?.checkedAt ?? null, refreshIssue: issue }
+    : { state: issue, checkedAt: saved?.checkedAt ?? null };
+}
+
 @ApiTags("football")
 @ApiExtraModels(FixtureListQueryDto, FootballExploreQueryDto, FootballComparisonOptionsQueryDto)
 @Controller({ path: "football", version: "1" })
@@ -113,8 +122,7 @@ export class FootballController {
     assertPositiveId(seasonId, "seasonId");
     const issue = await this.sync.refreshStandingsIfDue(leagueId, seasonId);
     const table = await this.football.getStandings(leagueId, seasonId);
-    if (issue)
-      table.availability = { state: issue, checkedAt: table.availability?.checkedAt ?? null };
+    if (issue) table.availability = standingsStatus(table.availability, issue);
     return table;
   }
 
@@ -140,10 +148,7 @@ export class FootballController {
     const issue = await this.sync.refreshStandingsIfDue(leagueId, seasonId);
     const profile = await this.football.getLeague(leagueId, seasonId);
     if (issue && profile.season)
-      profile.standingsStatus = {
-        state: issue,
-        checkedAt: profile.standingsStatus?.checkedAt ?? null,
-      };
+      profile.standingsStatus = standingsStatus(profile.standingsStatus, issue);
     return profile;
   }
 

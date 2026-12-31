@@ -5,6 +5,7 @@ import {
   canCheer,
   getLatestResultQuery,
   getTeamForm,
+  getLeagueForm,
   nextCheerBoundary,
 } from "./index";
 
@@ -35,6 +36,33 @@ describe("followed match status", () => {
   });
 });
 
+it("uses only valid saved finals, keeps penalty winners and orders teams by name rather than ranking", () => {
+  const game = {
+    id: 7,
+    startsAt: "2026-09-10T09:00:00Z",
+    state: { code: "PEN" },
+    homeScore: 2,
+    awayScore: 2,
+    participants: [
+      { team: { id: 5, name: "Zulu" }, location: "home", winner: true },
+      { team: { id: 6, name: "Alpha" }, location: "away", winner: false },
+    ],
+  };
+  const form = getLeagueForm([
+    game,
+    game,
+    { ...game, id: 8, homeScore: null },
+    { ...game, id: 9, state: { code: "1H" } },
+    { ...game, id: 10, participants: [game.participants[0]!] },
+    { ...game, id: 11, participants: game.participants.map((p) => ({ ...p, winner: null })) },
+  ]);
+  expect(
+    form.map((row) => [row.team.name, row.results.map((item) => [item.fixtureId, item.result])]),
+  ).toEqual([
+    ["Alpha", [[7, "L"]]],
+    ["Zulu", [[7, "W"]]],
+  ]);
+});
 describe("recent team form", () => {
   const match = (id: number, code = "FT", location = "home", winner: boolean | null = null) => ({
     id,

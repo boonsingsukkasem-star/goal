@@ -102,6 +102,7 @@ describe("API-Football search pagination", () => {
     expect(second.data.map((row) => row.id)).toEqual([4, 5, 6]);
     expect(second.hasMore).toBe(false);
     expect(request).toHaveBeenCalledTimes(3);
+    expect(request).toHaveBeenCalledWith(expect.any(String), expect.any(Object), true);
   });
 
   it("keeps the current numbered page retryable when another worker owns the next batch", async () => {

@@ -11,6 +11,7 @@ import {
   footballFeedStatusSchema,
   footballFixturePageSchema,
   footballLeagueProfileSchema,
+  leagueFormFixtureSchema,
   footballPlayerProfileSchema,
   footballStandingsSchema,
   footballTeamProfileSchema,
@@ -607,6 +608,43 @@ export class FootballReadService {
     };
   }
 
+  // A league's fixture preview includes future games and can omit entire teams.
+  // Read a separate bounded window of completed games only when no table exists.
+  private async leagueFormFixtures(leagueId: number, seasonId: number) {
+    const { data, error } = await this.supabase
+      .getClient()
+      .from("football_fixtures")
+      .select(
+        "id,starts_at,state_code,home_score,away_score,participants:football_fixture_participants(location,winner,team:football_teams!inner(id,name))",
+      )
+      .eq("league_id", leagueId)
+      .eq("season_id", seasonId)
+      .in("state_code", ["FT", "AET", "PEN"])
+      .gte("home_score", 0)
+      .gte("away_score", 0)
+      .lte("starts_at", new Date().toISOString())
+      .order("starts_at", { ascending: false })
+      .order("id", { ascending: false })
+      .limit(100);
+    if (error) {
+      this.logger.warn({ operation: "league_form", leagueId, seasonId, code: error.code });
+      return undefined;
+    }
+    return (data ?? []).flatMap((row) => {
+      const result = leagueFormFixtureSchema.safeParse({
+        id: row.id,
+        startsAt: Number.isFinite(Date.parse(row.starts_at))
+          ? new Date(row.starts_at).toISOString()
+          : null,
+        state: { code: row.state_code },
+        homeScore: row.home_score,
+        awayScore: row.away_score,
+        participants: row.participants,
+      });
+      return result.success ? [result.data] : [];
+    });
+  }
+
   async getLeague(leagueId: number, seasonId?: number) {
     const client = this.supabase.getClient();
     const [league, seasonResult] = await Promise.all([
@@ -637,7 +675,10 @@ export class FootballReadService {
         : seasons.find((row) => row.id === seasonId);
     if (season === undefined) throw new NotFoundException("League season not found");
     const fixturesPromise = season
-      ? this.profileFixtures({ leagueId, seasonId: season.id })
+      ? this.profileFixtures({ leagueId, seasonId: season.id }).catch((error: unknown) => {
+          if (!(error instanceof ServiceUnavailableException)) throw error;
+          return { fixtures: [], fixturesIncomplete: true };
+        })
       : Promise.resolve({ fixtures: [] });
     const standingsPromise = season
       ? this.getStandings(leagueId, season.id).catch((error: unknown) => {
@@ -646,8 +687,13 @@ export class FootballReadService {
         })
       : Promise.resolve({ data: [], leagueId, seasonId: 0 });
     const [fixtures, standings] = await Promise.all([fixturesPromise, standingsPromise]);
+    const formFixtures =
+      season && !standings.data.length
+        ? await this.leagueFormFixtures(leagueId, season.id)
+        : undefined;
     return footballLeagueProfileSchema.parse({
       ...fixtures,
+      ...(formFixtures?.length ? { formFixtures } : {}),
       league: {
         id: league.id,
         imageUrl: league.imageUrl,

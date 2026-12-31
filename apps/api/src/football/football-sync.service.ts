@@ -363,7 +363,7 @@ export class FootballSyncService {
   async refreshStandingsIfDue(
     leagueId: number,
     seasonId?: number,
-  ): Promise<"plan_limited" | "error" | undefined> {
+  ): Promise<"plan_limited" | "quota" | "error" | undefined> {
     const client = this.supabase.getClient();
     let query = client
       .from("football_seasons")
@@ -412,27 +412,42 @@ export class FootballSyncService {
         Date.now() - Date.parse(data.standings_checked_at) < cooldown
       )
         return;
-      const { data: acquired, error: lockError } = await client.rpc("try_acquire_cron_lock", {
+      const lease = {
         p_lock_key: `api-football:standings:${data.id}${!plan.free && data.standings_status === "plan_limited" ? ":paid-retry" : ""}`,
         p_owner_token: randomUUID(),
+      };
+      const { data: acquired, error: lockError } = await client.rpc("try_acquire_cron_lock", {
+        ...lease,
         p_ttl_seconds: plan.free ? 3600 : 900,
       });
       if (lockError) return "error";
       if (!acquired) return;
-      await this.syncStandings(Number(data.id));
+      try {
+        await this.syncStandings(Number(data.id), plan.free);
+      } catch (error) {
+        // No upstream table was read. Keep its original timestamp and let a
+        // later request retry once the live reserve or the rate limit changes.
+        if (error instanceof ApiFootballRequestError && error.status === 429) {
+          const release = await client.rpc("release_cron_lock", lease);
+          if (release.error) this.logger.warn({ operation: "standings_lease_release", leagueId });
+          return "quota";
+        }
+        throw error;
+      }
     } catch (error) {
       this.logger.warn({
         operation: "standings_refresh",
         leagueId,
         error: this.errorMessage(error),
       });
+      if (error instanceof ApiFootballRequestError && error.status === 429) return "quota";
       return error instanceof ApiFootballRequestError && [401, 403].includes(error.status ?? 0)
         ? "plan_limited"
         : "error";
     }
   }
 
-  async syncStandings(seasonId: number): Promise<void> {
+  async syncStandings(seasonId: number, onDemand = false): Promise<void> {
     const client = this.supabase.getClient();
     const { data, error } = await client
       .from("football_seasons")
@@ -454,7 +469,11 @@ export class FootballSyncService {
     }
     try {
       const league = data.league as unknown as { api_football_id: number };
-      const response = await this.provider.getStandings(league.api_football_id, data.year);
+      const response = await this.provider.getStandings(
+        league.api_football_id,
+        data.year,
+        onDemand,
+      );
       // The ingestion RPC replaces the entire stored table, including on a
       // successful empty result. Never replace it with a different competition.
       const upstream = (
@@ -478,6 +497,7 @@ export class FootballSyncService {
         tables.some((group) => Array.isArray(group) && group.length) ? "available" : "empty",
       );
     } catch (error) {
+      if (error instanceof ApiFootballRequestError && error.status === 429) throw error;
       if (error instanceof ApiFootballRequestError && error.status === 403) {
         await mark("plan_limited");
         return;

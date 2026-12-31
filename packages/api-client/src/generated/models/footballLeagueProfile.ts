@@ -6,6 +6,7 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { FootballLeagueProfileFixturesItem } from "./footballLeagueProfileFixturesItem";
+import type { FootballLeagueProfileFormFixturesItem } from "./footballLeagueProfileFormFixturesItem";
 import type { FootballLeagueProfileLeague } from "./footballLeagueProfileLeague";
 import type { FootballLeagueProfileSeason } from "./footballLeagueProfileSeason";
 import type { FootballLeagueProfileSeasonsItem } from "./footballLeagueProfileSeasonsItem";
@@ -13,6 +14,8 @@ import type { FootballLeagueProfileStandingsItem } from "./footballLeagueProfile
 import type { FootballLeagueProfileStandingsStatus } from "./footballLeagueProfileStandingsStatus";
 
 export interface FootballLeagueProfile {
+  /** @maxItems 100 */
+  formFixtures?: FootballLeagueProfileFormFixturesItem[];
   fixturesIncomplete?: boolean;
   /** @maxItems 50 */
   seasons?: FootballLeagueProfileSeasonsItem[];

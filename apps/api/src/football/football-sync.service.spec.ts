@@ -507,7 +507,7 @@ describe("API-Football synchronization", () => {
       error: null,
     });
     await service.syncStandings(500);
-    expect(provider.getStandings).toHaveBeenCalledWith(39, 2026);
+    expect(provider.getStandings).toHaveBeenCalledWith(39, 2026, false);
   });
 
   it("does not request standings if the provider explicitly declares no coverage", async () => {
@@ -545,6 +545,29 @@ describe("API-Football synchronization", () => {
     expect(rpc).not.toHaveBeenCalled();
   });
 
+  it("protects the next live scan when a Free league page tries to refresh and keeps the prior check time", async () => {
+    const { service, provider, q, rpc } = setup();
+    provider.subscription.mockResolvedValue({ free: true });
+    q.maybeSingle!.mockResolvedValue({
+      data: { id: 500, standings_status: "available" },
+      error: null,
+    });
+    q.single!.mockResolvedValue({
+      data: { year: 2026, coverage: { standings: true }, league: { api_football_id: 39 } },
+      error: null,
+    });
+    provider.getStandings.mockRejectedValue(new ApiFootballRequestError("Reserved for live", 429));
+    await expect(service.refreshStandingsIfDue(8, 500)).resolves.toBe("quota");
+    expect(provider.getStandings).toHaveBeenCalledExactlyOnceWith(39, 2026, true);
+    expect(q.update).not.toHaveBeenCalled();
+    const lease = rpc.mock.calls.find(([name]) => name === "try_acquire_cron_lock")![1];
+    expect(rpc).toHaveBeenCalledWith("release_cron_lock", {
+      p_lock_key: lease.p_lock_key,
+      p_owner_token: lease.p_owner_token,
+    });
+    expect(rpc).not.toHaveBeenCalledWith("ingest_api_football_standings", expect.anything());
+  });
+
   it("requests only the selected season by its stored provider year", async () => {
     const { service, provider, q, rpc } = setup();
     q.maybeSingle!.mockResolvedValue({
@@ -560,7 +583,7 @@ describe("API-Football synchronization", () => {
       { league: { id: 39, season: 2025, standings: tables } },
     ]);
     await service.refreshStandingsIfDue(8, 500);
-    expect(provider.getStandings.mock.calls).toEqual([[39, 2025]]);
+    expect(provider.getStandings.mock.calls).toEqual([[39, 2025, false]]);
     expect(rpc).toHaveBeenCalledWith("ingest_api_football_standings", {
       p_season_id: 500,
       payload: tables,
@@ -612,7 +635,7 @@ describe("API-Football synchronization", () => {
       error: null,
     });
     await service.refreshStandingsIfDue(500);
-    expect(provider.getStandings).toHaveBeenCalledWith(39, 2026);
+    expect(provider.getStandings).toHaveBeenCalledWith(39, 2026, false);
     expect(rpc).toHaveBeenCalledWith(
       "try_acquire_cron_lock",
       expect.objectContaining({
@@ -671,7 +694,7 @@ describe("API-Football synchronization", () => {
     expect(q.update).toHaveBeenCalledWith(
       expect.objectContaining({ standings_status: "plan_limited" }),
     );
-    expect(provider.getStandings).toHaveBeenCalledWith(39, 2026);
+    expect(provider.getStandings).toHaveBeenCalledWith(39, 2026, false);
   });
   it("clears a successfully empty standings response without retaining an old table", async () => {
     const { service, provider, q, rpc } = setup();

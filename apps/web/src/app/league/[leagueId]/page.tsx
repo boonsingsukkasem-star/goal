@@ -1,5 +1,5 @@
 import { ApiRequestError } from "@goal-app/api-client";
-import { defaultTimeZone } from "@goal-app/config";
+import { defaultTimeZone, formResultLabel, getLeagueForm } from "@goal-app/config";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
@@ -68,6 +68,19 @@ export default async function LeaguePage({
   if (!profile || (seasonId !== undefined && profile.season?.id !== seasonId))
     return <MissingSeason leagueId={id} />;
   const checkedAt = profile.standingsStatus?.checkedAt;
+  const quota = profile.standingsStatus?.refreshIssue === "quota";
+  const form = profile.standings.length
+    ? []
+    : getLeagueForm(profile.formFixtures ?? profile.fixtures);
+  const noTable = quota
+    ? "โควตาอัปเดตตารางคะแนนไม่เพียงพอในขณะนี้"
+    : profile.standingsStatus?.state === "plan_limited"
+      ? "แพ็กเกจ API-Football ปัจจุบันไม่เปิดให้เข้าถึงตารางคะแนนฤดูกาลนี้"
+      : profile.standingsStatus?.state === "unsupported"
+        ? "ผู้ให้บริการไม่รองรับตารางคะแนนสำหรับรายการและฤดูกาลนี้"
+        : profile.standingsStatus?.state === "error"
+          ? "ดึงตารางคะแนนไม่สำเร็จ ระบบจะลองใหม่ภายหลัง"
+          : "ยังไม่มีตารางคะแนนที่บันทึกไว้สำหรับฤดูกาลนี้";
   return (
     <FootballProfilePage className="max-w-6xl">
       <FootballProfileHeader
@@ -116,30 +129,76 @@ export default async function LeaguePage({
               น. ตามเวลาไทย
             </p>
           )}
-          {profile.standings.length === 0 ? (
+          {form.length ? (
+            <section>
+              <p role="status" className="mb-5 text-sm text-muted-foreground">
+                {noTable}
+              </p>
+              <h2 className="font-headline-thai text-xl font-semibold">ฟอร์มจากผลที่บันทึกไว้</h2>
+              <p className="mt-1 text-sm text-muted-foreground">
+                สูงสุด 5 นัดต่อทีมในฤดูกาลนี้ · นัดล่าสุดอยู่ซ้าย · เลือกผลเพื่อดูเกม
+              </p>
+              <p className="mt-2 text-xs text-muted-foreground">W ชนะ · D เสมอ · L แพ้</p>
+              <ul className="mt-4 divide-y divide-border">
+                {form.map(({ team, results }) => (
+                  <li
+                    key={team.id}
+                    className="flex flex-wrap items-center justify-between gap-2 py-3"
+                  >
+                    <Link
+                      prefetch={false}
+                      className="min-w-0 break-words font-semibold hover:text-primary"
+                      href={`/team/${team.id}`}
+                    >
+                      {team.name}
+                    </Link>
+                    <div className="flex flex-wrap gap-1">
+                      {results.map((game) => (
+                        <Link
+                          prefetch={false}
+                          key={game.fixtureId}
+                          className="grid size-9 place-items-center border border-border bg-background font-label text-sm hover:border-primary"
+                          href={`/match/${game.fixtureId}`}
+                          aria-label={formResultLabel(team.name, game)}
+                          title={formResultLabel(team.name, game)}
+                        >
+                          <span
+                            className={
+                              game.result === "W"
+                                ? "text-primary"
+                                : game.result === "L"
+                                  ? "text-destructive"
+                                  : "text-foreground"
+                            }
+                          >
+                            {game.result}
+                          </span>
+                        </Link>
+                      ))}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : profile.standings.length === 0 ? (
             <StatePanel
               className="min-h-40 border-0 bg-transparent"
-              description={
-                profile.standingsStatus?.state === "plan_limited"
-                  ? "แพ็กเกจ API-Football ปัจจุบันไม่เปิดให้เข้าถึงตารางคะแนนฤดูกาลนี้"
-                  : profile.standingsStatus?.state === "unsupported"
-                    ? "ผู้ให้บริการไม่รองรับตารางคะแนนสำหรับรายการและฤดูกาลนี้"
-                    : profile.standingsStatus?.state === "error"
-                      ? "ดึงตารางคะแนนไม่สำเร็จ ระบบจะลองใหม่ภายหลัง"
-                      : "ยังไม่มีตารางคะแนนที่บันทึกไว้สำหรับฤดูกาลนี้"
-              }
+              description={noTable}
               title="ยังไม่มีข้อมูลตารางคะแนน"
             />
           ) : (
             <div className="overflow-x-auto">
               {profile.standingsStatus &&
-                ["error", "plan_limited", "unsupported"].includes(
-                  profile.standingsStatus.state,
-                ) && (
+                (quota ||
+                  ["error", "plan_limited", "unsupported"].includes(
+                    profile.standingsStatus.state,
+                  )) && (
                   <p className="mb-3 text-sm text-muted-foreground" role="status">
-                    {profile.standingsStatus.state === "plan_limited"
-                      ? "API-Football ไม่อนุญาตให้อัปเดตตารางคะแนน"
-                      : "อัปเดตตารางคะแนนไม่สำเร็จ"}{" "}
+                    {quota
+                      ? "โควตาอัปเดตตารางคะแนนไม่เพียงพอ"
+                      : profile.standingsStatus.state === "plan_limited"
+                        ? "API-Football ไม่อนุญาตให้อัปเดตตารางคะแนน"
+                        : "อัปเดตตารางคะแนนไม่สำเร็จ"}{" "}
                     · กำลังแสดงตารางคะแนนที่บันทึกไว้
                   </p>
                 )}

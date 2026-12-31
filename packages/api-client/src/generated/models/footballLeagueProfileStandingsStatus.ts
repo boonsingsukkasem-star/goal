@@ -8,6 +8,7 @@
 import type { FootballLeagueProfileStandingsStatusState } from "./footballLeagueProfileStandingsStatusState";
 
 export type FootballLeagueProfileStandingsStatus = {
+  refreshIssue?: "quota";
   state: FootballLeagueProfileStandingsStatusState;
   checkedAt: string | null;
 };

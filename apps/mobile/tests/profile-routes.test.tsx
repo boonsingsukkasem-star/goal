@@ -192,6 +192,31 @@ describe("profile navigation", () => {
     await fireEvent.press(screen.getByText("Home"));
     expect(screen.getByText("Match 101 EN")).toBeTruthy();
   });
+  it("opens a result from saved form in the selected season without presenting a league table", async () => {
+    const p = seasonProfile(1);
+    league.mockResolvedValueOnce({
+      ...p,
+      fixtures: [],
+      standings: [],
+      standingsStatus: { state: "pending", checkedAt: null, refreshIssue: "quota" },
+      formFixtures: teamProfile()
+        .fixtures.filter((f) => !f.isLive)
+        .map((f) => ({
+          ...f,
+          state: { code: "FT" as const },
+          homeScore: f.homeScore!,
+          awayScore: f.awayScore!,
+        })),
+    });
+    const screen = await renderRouter(seasonRoutes, {
+      initialUrl: "/league/39?seasonId=54&language=en",
+    });
+    expect(screen.getByText(/quota/)).toBeTruthy();
+    expect(screen.getByText("Form from saved results")).toBeTruthy();
+    expect(screen.queryByText("Pts")).toBeNull();
+    await fireEvent.press(screen.getByLabelText(/United · Win · City/));
+    expect(screen.getByText("Match 401 EN")).toBeTruthy();
+  });
   it("preserves English through a season change, saved table, team and match", async () => {
     league
       .mockResolvedValueOnce(seasonProfile(0))

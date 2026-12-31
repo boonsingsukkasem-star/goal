@@ -48,6 +48,48 @@ export function getTeamForm(fixtures: readonly TeamFormFixture[], teamId: number
   return form;
 }
 
+type LeagueFormFixture = Omit<TeamFormFixture, "participants"> & {
+  participants: readonly {
+    team: { id: number; name: string };
+    location: string;
+    winner: boolean | null;
+  }[];
+};
+
+export function getLeagueForm(fixtures: readonly LeagueFormFixture[]) {
+  const games = new Map<number, LeagueFormFixture>();
+  const teams = new Map<number, { id: number; name: string }>();
+  for (const fixture of fixtures) {
+    const home = fixture.participants.find((p) => p.location === "home");
+    const away = fixture.participants.find((p) => p.location === "away");
+    if (!home || !away || home.team.id === away.team.id || games.has(fixture.id)) continue;
+    if (fixture.state.code === "PEN" && (home.winner === true) === (away.winner === true)) continue;
+    games.set(fixture.id, fixture);
+    teams.set(home.team.id, home.team);
+    teams.set(away.team.id, away.team);
+  }
+  const matches = [...games.values()];
+  return [...teams.values()]
+    .sort((a, b) => a.name.localeCompare(b.name, "en") || a.id - b.id)
+    .flatMap((team) => {
+      const results = getTeamForm(matches, team.id).map(({ fixtureId, result }) => {
+        const fixture = games.get(fixtureId)!;
+        const opponent = fixture.participants.find((p) => p.team.id !== team.id)!.team;
+        return { fixtureId, result, opponent: opponent.name, startsAt: fixture.startsAt };
+      });
+      return results.length ? [{ team, results }] : [];
+    });
+}
+
+export function formResultLabel(
+  team: string,
+  game: ReturnType<typeof getLeagueForm>[number]["results"][number],
+  en = false,
+) {
+  const labels = en ? { W: "Win", D: "Draw", L: "Loss" } : { W: "ชนะ", D: "เสมอ", L: "แพ้" };
+  return [team, labels[game.result], game.opponent, matchTime(game.startsAt, en)].join(" · ");
+}
+
 export function getLatestResultQuery(date = new Date()) {
   return {
     from: new Date(date.getTime() - 365 * 86_400_000).toISOString(),

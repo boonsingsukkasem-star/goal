@@ -142,6 +142,20 @@ describe("API-Football boundary", () => {
     await api.getFixtureDetails([1636285, 2]);
     expect(new URL(String(fetch.mock.calls[1]![0])).searchParams.get("id")).toBe("1636285");
   });
+  it("reserves the hourly allowance for interactive standings and searches but honors the scheduled standings slot", async () => {
+    const api = service(true);
+    const rpc = vi.fn().mockResolvedValue({ data: false, error: null });
+    Object.assign(api, { supabase: { getClient: () => ({ rpc }) } });
+    const fetch = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("no network"));
+    await expect(api.getStandings(39, 2026, true)).rejects.toMatchObject({ status: 429 });
+    await expect(api.request("teams", { search: "Madrid" }, true)).rejects.toMatchObject({
+      status: 429,
+    });
+    await expect(api.getStandings(39, 2026)).rejects.toMatchObject({ status: 429 });
+    const max = 1000 - 3 * (24 - new Date().getUTCHours());
+    expect(rpc.mock.calls.map((call) => call[1].p_limit)).toEqual([max, max, 1000]);
+    expect(fetch).not.toHaveBeenCalled();
+  });
   it("reserves live scan capacity atomically for on-demand Free details only", async () => {
     const api = service(true);
     const rpc = vi.fn().mockResolvedValue({ data: false, error: null });

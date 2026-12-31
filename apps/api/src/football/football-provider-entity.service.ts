@@ -139,10 +139,14 @@ export class FootballProviderEntityService {
             const page = !cached || refresh ? 1 : cached.next_page;
             const path =
               kind === "player" ? "players/profiles" : kind === "team" ? "teams" : "leagues";
-            const result = await this.provider.request(path, {
-              search: input.query!,
-              ...(kind === "player" ? { page } : {}),
-            });
+            const result = await this.provider.request(
+              path,
+              {
+                search: input.query!,
+                ...(kind === "player" ? { page } : {}),
+              },
+              true,
+            );
             const more =
               kind === "player" && (result.paging?.current ?? 1) < (result.paging?.total ?? 1);
             const saved = await client.rpc("store_football_catalog_page", {

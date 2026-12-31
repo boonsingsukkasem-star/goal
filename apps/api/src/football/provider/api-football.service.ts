@@ -96,7 +96,7 @@ export class ApiFootballService {
     @Optional() @Inject(SupabaseAdminService) private readonly supabase?: SupabaseAdminService,
   ) {}
 
-  async request(path: string, query: Record<string, string | number> = {}, onDemandDetail = false) {
+  async request(path: string, query: Record<string, string | number> = {}, onDemand = false) {
     const key = this.config.get("API_FOOTBALL_API_KEY", { infer: true });
     if (!key) throw new ServiceUnavailableException("API-Football is not configured");
     if (Date.now() < this.blockedUntil)
@@ -108,7 +108,7 @@ export class ApiFootballService {
     const plan = await this.subscription();
     // Apply the lower ceiling inside the same atomic reservation as every other
     // worker. Hourly scans can still use their three calls, including this hour.
-    const reserve = onDemandDetail && plan.free ? 3 * (24 - new Date().getUTCHours()) : 0;
+    const reserve = onDemand && plan.free ? 3 * (24 - new Date().getUTCHours()) : 0;
     if (plan.remaining <= 5 + reserve || plan.limit <= 5 + reserve)
       throw new ApiFootballRequestError(
         "API-Football daily quota reserve reached",
@@ -194,35 +194,32 @@ export class ApiFootballService {
   private fixtures(values: unknown[]): ApiFootballFixture[] {
     return values.map((value) => apiFootballFixtureSchema.parse(value));
   }
-  async getFixture(providerId: number, onDemandDetail = false): Promise<ApiFootballFixture> {
+  async getFixture(providerId: number, onDemand = false): Promise<ApiFootballFixture> {
     const data = this.fixtures(
-      (await this.request("fixtures", { id: providerId }, onDemandDetail)).response,
+      (await this.request("fixtures", { id: providerId }, onDemand)).response,
     );
     if (!data[0]) throw new ApiFootballRequestError("Fixture not found", 404);
     if (data.length !== 1 || data[0].fixture.id !== providerId)
       throw new ApiFootballRequestError("Unexpected fixture identity", 502);
     return data[0];
   }
-  async getFixtureDetails(
-    providerIds: number[],
-    onDemandDetail = false,
-  ): Promise<ApiFootballFixture[]> {
+  async getFixtureDetails(providerIds: number[], onDemand = false): Promise<ApiFootballFixture[]> {
     if (!providerIds.length) return [];
     const plan = await this.subscription();
     const unique = [...new Set(providerIds)];
     const ids = plan.free ? unique.slice(0, 20) : unique;
     if (plan.free && Date.now() < this.singleFixtureUntil)
-      return [await this.getFixture(ids[0]!, onDemandDetail)];
+      return [await this.getFixture(ids[0]!, onDemand)];
     const output: ApiFootballFixture[] = [];
     for (let i = 0; i < ids.length; i += 20) {
       const batch = ids.slice(i, i + 20);
       if (batch.length === 1) {
-        output.push(await this.getFixture(batch[0]!, onDemandDetail));
+        output.push(await this.getFixture(batch[0]!, onDemand));
         continue;
       }
       try {
         const rows = this.fixtures(
-          (await this.request("fixtures", { ids: batch.join("-") }, onDemandDetail)).response,
+          (await this.request("fixtures", { ids: batch.join("-") }, onDemand)).response,
         );
         const expected = new Set(batch);
         for (const row of rows) {
@@ -239,7 +236,7 @@ export class ApiFootballService {
           throw error;
         this.singleFixtureUntil = Date.now() + 24 * 3600_000;
         this.logger.warn({ operation: "fixture_batch_restricted", status: error.status });
-        if (onDemandDetail) return [await this.getFixture(ids[0]!, true)];
+        if (onDemand) return [await this.getFixture(ids[0]!, true)];
         return output;
       }
     }
@@ -271,8 +268,8 @@ export class ApiFootballService {
       hasMore: false,
     };
   }
-  async getStandings(league: number, season: number) {
-    return (await this.request("standings", { league, season })).response;
+  async getStandings(league: number, season: number, onDemand = false) {
+    return (await this.request("standings", { league, season }, onDemand)).response;
   }
   async getLeagues() {
     return (await this.request("leagues", { current: "true" })).response;

@@ -1,12 +1,12 @@
 import { semanticColors } from "@goal-app/design-tokens";
 import { ApiRequestError, type FootballLeagueProfile } from "@goal-app/api-client";
-import { defaultTimeZone } from "@goal-app/config";
+import { defaultTimeZone, getLeagueForm, formResultLabel } from "@goal-app/config";
 import { Link, router, useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, Image, Pressable, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-import { teamHref } from "@/lib/football-links";
+import { teamHref, matchHref } from "@/lib/football-links";
 import { FootballFixtureList } from "@/components/football-fixture-list";
 import { IncompleteFixturesNotice } from "@/components/football-profile";
 import { FavoriteButton } from "@/components/favorite-button";
@@ -17,6 +17,14 @@ import { footballRouteId } from "@/lib/route-ids";
 function standingsNotice(profile: FootballLeagueProfile, en: boolean) {
   const state = profile.standingsStatus?.state;
   const hasRows = profile.standings.length > 0;
+  if (profile.standingsStatus?.refreshIssue === "quota") {
+    const message = en
+      ? "Standings updates are temporarily limited by the request quota."
+      : "โควตาอัปเดตตารางคะแนนไม่เพียงพอในขณะนี้";
+    return hasRows
+      ? message + (en ? " Showing saved standings." : " · กำลังแสดงตารางคะแนนที่บันทึกไว้")
+      : message;
+  }
   if ((state === "available" || state === undefined) && hasRows) return null;
   const message = (
     en
@@ -105,6 +113,10 @@ function LeagueDetails({
       active = false;
     };
   }, [id, seasonId, retry]);
+  const form =
+    profile && !profile.standings.length
+      ? getLeagueForm(profile.formFixtures ?? profile.fixtures)
+      : [];
   const notice = profile ? standingsNotice(profile, en) : null;
   const checkedAt = profile?.standingsStatus?.checkedAt;
   const showDefault = () => router.setParams({ seasonId: undefined });
@@ -257,6 +269,54 @@ function LeagueDetails({
                     timeStyle: "short",
                   })}
                 </Text>
+              )}
+              {form.length > 0 && (
+                <View className="mt-5">
+                  <Text className="font-headline-thai text-xl text-foreground">
+                    {en ? "Form from saved results" : "ฟอร์มจากผลที่บันทึกไว้"}
+                  </Text>
+                  <Text className="mt-1 font-body-thai text-sm text-muted">
+                    {en
+                      ? "Up to five games per team this season · Latest first · Tap a result for details"
+                      : "สูงสุด 5 นัดต่อทีมในฤดูกาลนี้ · นัดล่าสุดอยู่ซ้าย · แตะผลเพื่อดูเกม"}
+                  </Text>
+                  <Text className="mt-2 font-body-thai text-xs text-muted">
+                    {en ? "W Win · D Draw · L Loss" : "W ชนะ · D เสมอ · L แพ้"}
+                  </Text>
+                  {form.map(({ team, results }) => (
+                    <View key={team.id} className="mt-3 border-t border-border py-2">
+                      <Link
+                        href={teamHref(team.id, en)}
+                        className="py-2 font-body-thai text-foreground"
+                      >
+                        {team.name}
+                      </Link>
+                      <View className="flex-row flex-wrap gap-2">
+                        {results.map((game) => (
+                          <Link asChild key={game.fixtureId} href={matchHref(game.fixtureId, en)}>
+                            <Pressable
+                              accessibilityRole="link"
+                              accessibilityLabel={formResultLabel(team.name, game, en)}
+                              className="min-h-11 min-w-11 items-center justify-center border border-border bg-background"
+                            >
+                              <Text
+                                className={
+                                  game.result === "W"
+                                    ? "font-label text-primary"
+                                    : game.result === "L"
+                                      ? "font-label text-destructive"
+                                      : "font-label text-foreground"
+                                }
+                              >
+                                {game.result}
+                              </Text>
+                            </Pressable>
+                          </Link>
+                        ))}
+                      </View>
+                    </View>
+                  ))}
+                </View>
               )}
               {profile.standings.length > 0 && (
                 <View className="mt-4 gap-1">

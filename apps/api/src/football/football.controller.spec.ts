@@ -92,6 +92,32 @@ describe("FootballController standings", () => {
     expect(getStandings).not.toHaveBeenCalled();
   });
 
+  it("reports a temporary quota issue separately from the saved season status on both routes", async () => {
+    const { controller, getStandings, getLeague, refreshStandingsIfDue } = setup();
+    const status = { state: "available", checkedAt: "2026-12-31T12:00:00Z" };
+    refreshStandingsIfDue.mockResolvedValue("quota");
+    getStandings.mockResolvedValue({
+      leagueId: 39,
+      seasonId: 75,
+      data: [{ points: 0 }],
+      availability: status,
+    });
+    getLeague.mockResolvedValue({
+      season: { id: 75 },
+      standings: [{ points: 0 }],
+      standingsStatus: status,
+    });
+    const expected = { ...status, refreshIssue: "quota" };
+    await expect(controller.getLeague(39, 75)).resolves.toMatchObject({
+      standingsStatus: expected,
+      standings: [{ points: 0 }],
+    });
+    await expect(controller.getStandings(39, 75)).resolves.toMatchObject({
+      availability: expected,
+      data: [{ points: 0 }],
+    });
+  });
+
   it("reports an access denial with cached standings instead of implying a fresh table", async () => {
     const { controller, getStandings, refreshStandingsIfDue } = setup();
     refreshStandingsIfDue.mockResolvedValue("plan_limited");

@@ -8,6 +8,7 @@
 import type { FootballStandingsAvailabilityState } from "./footballStandingsAvailabilityState";
 
 export type FootballStandingsAvailability = {
+  refreshIssue?: "quota";
   state: FootballStandingsAvailabilityState;
   checkedAt: string | null;
 };

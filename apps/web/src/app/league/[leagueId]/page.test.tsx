@@ -69,6 +69,38 @@ describe("league standings", () => {
     expect(html).not.toContain("2026");
   });
 
+  it("offers recent results with team and match links without inventing official positions", async () => {
+    getFootballLeague.mockResolvedValue({
+      league: { id: 8, name: "League" },
+      season: { id: 94, name: "2026" },
+      standings: [],
+      fixtures: [],
+      standingsStatus: { state: "pending", checkedAt: null, refreshIssue: "quota" },
+      formFixtures: [
+        {
+          id: 72,
+          state: { code: "FT" },
+          startsAt: "2026-09-10T09:00:00Z",
+          homeScore: 0,
+          awayScore: 1,
+          participants: [
+            { location: "away", winner: true, team: { name: "City", id: 10 } },
+            { location: "home", winner: false, team: { name: "United", id: 11 } },
+          ],
+        },
+      ],
+    });
+    const html = renderToStaticMarkup(
+      await LeaguePage({ params: Promise.resolve({ leagueId: "8" }) }),
+    );
+    expect(html).toContain("โควตา");
+    expect(html).toContain("ฟอร์มจากผลที่บันทึกไว้");
+    expect(html).toContain('href="/match/72"');
+    expect(html).toContain('href="/team/11"');
+    expect(html).toContain("ชนะ");
+    expect(html).not.toContain("<table");
+  });
+
   it("marks cached standings when refresh fails, keeping zero values and the team link", async () => {
     getFootballLeague.mockResolvedValue({
       league: { id: 8, name: "Premier League" },
