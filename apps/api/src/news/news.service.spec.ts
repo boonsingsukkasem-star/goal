@@ -11,6 +11,7 @@ function setup(completed = false, fixtureAvailable = false) {
     error: null,
     eq: vi.fn().mockReturnThis(),
     gt: vi.fn().mockReturnThis(),
+    not: vi.fn().mockReturnThis(),
     or: vi.fn().mockReturnThis(),
     order: vi.fn().mockReturnThis(),
     limit: vi.fn().mockReturnThis(),
@@ -130,6 +131,11 @@ describe("NewsService", () => {
     expect(articles.eq).toHaveBeenCalledWith("id", id);
     expect(articles.eq).toHaveBeenCalledWith("status", "published");
     expect(articles.gt).toHaveBeenCalledWith("expires_at", expect.any(String));
+    expect(articles.not).toHaveBeenCalledWith(
+      "headline",
+      "imatch",
+      expect.stringContaining("ไม่พบ"),
+    );
     expect(articles.eq).not.toHaveBeenCalledWith("language", expect.anything());
   });
 

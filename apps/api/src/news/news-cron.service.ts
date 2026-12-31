@@ -15,6 +15,7 @@ import { FootballProviderEntityService } from "../football/football-provider-ent
 import { NotificationsService } from "../notifications/notifications.service";
 import { VercelQueuePublisher } from "../platform/queue/vercel-queue.publisher";
 import { writeStructuredLog } from "../common/http/structured-log";
+import { emptySearchHeadline } from "./news-headline";
 
 type DataRow = Record<string, unknown>;
 
@@ -241,6 +242,7 @@ export class NewsCronService {
       .from("news_articles")
       .select("id")
       .eq("status", "published")
+      .not("headline", "imatch", emptySearchHeadline)
       .gte("importance", 85)
       .gte("discovered_at", new Date(Date.now() - 24 * 60 * 60_000).toISOString())
       .order("discovered_at", { ascending: false })

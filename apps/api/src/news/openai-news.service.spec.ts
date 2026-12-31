@@ -91,6 +91,37 @@ function setup(urls: string[], languages?: string[]) {
 }
 
 describe("OpenAiNewsService", () => {
+  it.each([
+    "ไม่พบข่าวลีกเอิงใหม่ที่ยืนยันได้ในรอบ 24 ชั่วโมง",
+    "ไม่พบความเคลื่อนไหวใหม่ของ FKF Premier League ในช่วง 24 ชั่วโมง",
+    "ยังไม่มีข่าวทีมสำคัญจากแหล่งที่กำหนดในรอบ 24 ชั่วโมง",
+    "No verified Ligue 1 developments in latest 24-hour scan",
+  ])("does not translate or publish an empty search report: %s", async (headline) => {
+    const { service, parse } = setup([sky], ["th", "en"]);
+    parse.mockResolvedValueOnce({ output_parsed: { stories: [{ ...story, headline }] } });
+    await expect(service.research(job)).resolves.toEqual([]);
+    expect(parse).toHaveBeenCalledTimes(1);
+  });
+
+  it("discards a pair if the translation is a search report", async () => {
+    const { service, parse } = setup([sky], ["th", "en"]);
+    parse.mockResolvedValueOnce({ output_parsed: { stories: [story] } }).mockResolvedValueOnce({
+      output_parsed: {
+        stories: [{ ...translated, headline: "No verified updates in the latest scan" }],
+      },
+    });
+    await expect(service.research(job)).resolves.toEqual([]);
+  });
+
+  it.each([
+    "No new deal for Emery after talks",
+    "ยังไม่มีรายงานการบาดเจ็บเพิ่มเติมหลังตรวจร่างกาย",
+    "Club announces new signing in last 24 hours",
+  ])("keeps factual headlines about football: %s", async (headline) => {
+    const { service, parse } = setup([sky]);
+    parse.mockResolvedValueOnce({ output_parsed: { stories: [{ ...story, headline }] } });
+    await expect(service.research(job)).resolves.toMatchObject([{ headline }]);
+  });
   it("fails closed without a server-side OpenAI credential", async () => {
     await expect(new OpenAiNewsService(config()).research(job)).rejects.toBeInstanceOf(
       ServiceUnavailableException,

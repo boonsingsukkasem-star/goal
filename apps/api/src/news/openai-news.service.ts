@@ -9,6 +9,7 @@ import { zodTextFormat } from "openai/helpers/zod";
 import { z } from "zod";
 
 import type { Environment } from "../config/environment";
+import { isSearchReport } from "./news-headline";
 
 type NewsJob = QueueJobData["news-ingestion"];
 
@@ -138,7 +139,7 @@ export class OpenAiNewsService {
         "List the direct article reporting this specific development first in sourceIndexes. Reduce confidence for single-source or disputed claims.",
         "Set isBreaking only for major, time-sensitive and well-supported developments.",
         `Write reader-facing text in ${language === "th" ? "Thai" : "English"}.`,
-        "Return distinct stories, or an empty list if none qualify.",
+        "Return distinct stories, or an empty list if none qualify. Never publish search results, missing updates or a description of the research window as a story.",
       ].join(" "),
       model: this.model,
       reasoning: { effort: "low" },
@@ -151,6 +152,7 @@ export class OpenAiNewsService {
 
     const discoveredAt = new Date().toISOString();
     const articles = summary.output_parsed.stories.flatMap<IngestedNewsArticle>((story) => {
+      if (isSearchReport(story.headline)) return [];
       const indexes = [...new Set(story.sourceIndexes)];
       // Never promote another source when an index is missing or was filtered out.
       if (!indexes.length || indexes.some((index) => !sources.has(index))) return [];
@@ -219,6 +221,7 @@ export class OpenAiNewsService {
       const matches = translations.filter(({ storyIndex }) => storyIndex === index);
       if (matches.length !== 1) return false;
       const { headline, summary, summaryBullets } = matches[0]!;
+      if (isSearchReport(headline)) return false;
       localized.push({
         ...article,
         headline,

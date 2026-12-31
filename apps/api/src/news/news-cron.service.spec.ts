@@ -32,6 +32,7 @@ describe("NewsCronService", () => {
       return { data: true, error: null };
     });
     const newsQuery = {
+      not: vi.fn(() => newsQuery),
       eq: vi.fn(() => newsQuery),
       gte: vi.fn(() => newsQuery),
       limit: vi.fn().mockResolvedValue({ data: [], error: null }),
@@ -76,7 +77,7 @@ describe("NewsCronService", () => {
     } as unknown as NotificationsService;
 
     const service = new NewsCronService(config, supabase, footballEntities, queue, notifications);
-    return { service, footballEntities, queue, publish, history, rpc, from, values };
+    return { service, footballEntities, queue, publish, history, rpc, from, values, newsQuery };
   }
 
   const failed = {
@@ -87,8 +88,13 @@ describe("NewsCronService", () => {
   };
 
   it("resolves favorite topics and keeps the scheduled daily key unchanged", async () => {
-    const { service, footballEntities, queue, from } = setup([failed]);
+    const { service, footballEntities, queue, from, newsQuery } = setup([failed]);
     const result = await service.enqueue("Bearer cron-secret");
+    expect(newsQuery.not).toHaveBeenCalledWith(
+      "headline",
+      "imatch",
+      expect.stringContaining("ไม่พบ"),
+    );
 
     expect(footballEntities.getMany).toHaveBeenCalledWith([{ entityId: 8, entityType: "team" }]);
     expect(queue.publish).toHaveBeenCalledWith(
@@ -137,12 +143,10 @@ describe("NewsCronService", () => {
       if (reason === "unresolved")
         vi.mocked(footballEntities.getMany).mockResolvedValueOnce(new Map());
       else
-        rpc
-          .mockResolvedValueOnce({ data: true, error: null })
-          .mockResolvedValueOnce({
-            data: [],
-            error: reason === "none" ? null : { message: "offline" },
-          });
+        rpc.mockResolvedValueOnce({ data: true, error: null }).mockResolvedValueOnce({
+          data: [],
+          error: reason === "none" ? null : { message: "offline" },
+        });
       await expect(service.enqueue("Bearer cron-secret")).resolves.toMatchObject({ enqueued: 2 });
       expect(publish.mock.calls.map(([, topic]) => topic.query)).toEqual(values.NEWS_GLOBAL_TOPICS);
     },

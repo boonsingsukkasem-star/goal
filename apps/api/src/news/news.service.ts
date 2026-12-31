@@ -26,6 +26,7 @@ import { SupabaseUserService } from "../auth/supabase-user.service";
 import { assertPositiveId } from "../common/http/assert-positive-id";
 import { FootballReadService } from "../football/football-read.service";
 import { RuntimeCacheService } from "../platform/cache/runtime-cache.service";
+import { emptySearchHeadline } from "./news-headline";
 
 type DataRow = Record<string, unknown>;
 // PostgREST returns timestamptz with an offset and up to six fractional digits.
@@ -56,6 +57,7 @@ export class NewsService {
       .from("news_articles")
       .select("*")
       .eq("status", "published")
+      .not("headline", "imatch", emptySearchHeadline)
       .gt("expires_at", new Date().toISOString())
       .order("discovered_at", { ascending: false })
       .order("id", { ascending: false })
@@ -112,6 +114,7 @@ export class NewsService {
       .eq("category", article.category)
       .eq("primary_url", article.primaryUrl)
       .eq("source_count", article.sources.length)
+      .not("headline", "imatch", emptySearchHeadline)
       .eq("status", "published")
       .gt("expires_at", new Date().toISOString())
       .limit(2);
@@ -135,6 +138,7 @@ export class NewsService {
         .getClient()
         .from("news_articles")
         .select("discovered_at")
+        .not("headline", "imatch", emptySearchHeadline)
         .eq("status", "published")
         .eq("language", language)
         .gt("expires_at", new Date().toISOString())
@@ -171,7 +175,7 @@ export class NewsService {
   }
 
   async getTrending(language: NewsLanguage = "th", limit = 20) {
-    const key = `news:trending:v2:${language}:${limit}`;
+    const key = `news:trending:v3:${language}:${limit}`;
     const cached = await this.cache.get<unknown>(key).catch((cause: unknown) => {
       this.logger.warn({
         cache: "runtime",
@@ -274,6 +278,7 @@ export class NewsService {
       .from("news_articles")
       .select("*")
       .in("id", ids)
+      .not("headline", "imatch", emptySearchHeadline)
       .eq("status", "published")
       .gt("expires_at", new Date().toISOString());
     if (error) this.unavailable();
