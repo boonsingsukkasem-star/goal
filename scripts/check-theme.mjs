@@ -35,6 +35,16 @@ for (const attribute of ["viewBox", "transform"]) {
   expect("Logo " + attribute, mobileShell.match(pattern)?.[1], logo.match(pattern)?.[1]);
 }
 
+const logoFill = logo.match(/<g\s+[^>]*?fill="(#[\da-f]+)"/i)?.[1];
+const nativeFill = mobileShell.match(/<G\s+[^>]*?fill=\{semanticColors\.(\w+)\}/)?.[1];
+expect(
+  "Logo fill",
+  semantic[nativeFill],
+  logoFill
+    ?.toUpperCase()
+    .replace(/^#(...)$/, (_, rgb) => "#" + [...rgb].map((x) => x + x).join("")),
+);
+
 // Read the literal tab definitions without executing either app. Resolve local
 // aliases so CalendarDays on web can match Calendar from iconoir-react-native.
 function navigation(source, moduleName) {
@@ -116,6 +126,10 @@ for (const [role, cssName] of Object.entries(roles)) {
   expect("NativeWind " + role, native.colors[role === "muted" ? "muted" : cssName], value);
 }
 // Compare the colors actually selected by the navigation, not just the palette.
+function colorClass(classes, role) {
+  const item = classes?.split(/\s+/).find((value) => value.startsWith(role + "-"));
+  return item?.slice(role.length + 1).replace(/^muted-foreground$/, "muted");
+}
 function activeColors(source) {
   const file = ts.createSourceFile("shell.tsx", source, ts.ScriptTarget.Latest);
   const colors = new Map();
@@ -135,11 +149,17 @@ function activeColors(source) {
             expr.expression.getText(file) === "semanticColors"
           )
             return expr.name.text;
-          if (ts.isStringLiteral(expr))
-            return expr.text
-              .match(/(?:^|\s)text-([\w-]+)/)?.[1]
-              ?.replace(/^muted-foreground$/, "muted");
+          if (ts.isStringLiteral(expr)) return colorClass(expr.text, "text");
         };
+        if (ts.isStringLiteral(whenTrue) && ts.isStringLiteral(whenFalse)) {
+          for (const role of ["bg", "border"]) {
+            if (colorClass(whenTrue.text, role) || colorClass(whenFalse.text, role))
+              colors.set(section + " " + role, [
+                colorClass(whenTrue.text, role),
+                colorClass(whenFalse.text, role),
+              ]);
+          }
+        }
         const active = token(whenTrue);
         if (active) {
           const kind = ts.isPropertyAccessExpression(whenTrue) ? "icon" : "label";
@@ -163,6 +183,49 @@ for (const kind of ["icon", "label"]) {
   const expected = webNav.get("tabs label");
   expect("Inactive tab " + kind, actual?.[1], expected?.[1]);
   if (kind === "label") expect("Active tab label", actual?.[0], expected?.[0]);
+}
+// Inactive header icons inherit their color from the web Button variant.
+const buttonSource = read("apps/web/src/components/ui/button.tsx");
+const variants = new Map(
+  [...buttonSource.matchAll(/^\s+(\w+):\s*"([^"]+)"/gm)].map(([, name, classes]) => [
+    name,
+    classes,
+  ]),
+);
+const buttons = new Map(
+  [...webShell.matchAll(/<Button\s+([^>]+)>\s*<Link\s+href="\/(\w+)"/g)].map(([, attrs, route]) => [
+    route,
+    attrs,
+  ]),
+);
+for (const route of ["account", "explore"]) {
+  const variant = buttons.get(route)?.match(/variant="(\w+)"/)?.[1];
+  const style = variants.get(variant);
+  expect(
+    "Inactive " + route + " icon",
+    nativeNav.get(route + " icon")?.[1],
+    colorClass(style, "text"),
+  );
+  if (route === "account") {
+    const account = buttons.get(route)?.match(/\?\s*"([^"]+)"/)?.[1];
+    for (const role of ["bg", "border"]) {
+      const colors = nativeNav.get("account " + role);
+      expect("Inactive account " + role, colors?.[1], colorClass(style, role));
+      expect(
+        "Active account " + role,
+        colors?.[0],
+        colorClass(account, role) ?? colorClass(style, role),
+      );
+    }
+  }
+}
+const live = buttons
+  .get("live")
+  ?.match(/variant=\{active === "live"\s*\?\s*"(\w+)"\s*:\s*"(\w+)"\}/);
+for (const [index, state] of ["Active", "Inactive"].entries()) {
+  const style = variants.get(live?.[index + 1]);
+  expect(state + " LIVE background", nativeNav.get("live bg")?.[index], colorClass(style, "bg"));
+  expect(state + " LIVE text", nativeNav.get("live label")?.[index], colorClass(style, "text"));
 }
 const rootLayout = read("apps/mobile/app/_layout.tsx");
 const dark = luminance(semantic.background) < luminance(semantic.foreground);

@@ -87,7 +87,7 @@ export function ScoreShell({
             <Search
               width={22}
               height={22}
-              color={active === "/explore" ? semanticColors.primary : semanticColors.foreground}
+              color={active === "/explore" ? semanticColors.primary : semanticColors.muted}
             />
           </Pressable>
         </Link>
@@ -95,8 +95,8 @@ export function ScoreShell({
           <Pressable
             className={
               active === "/account"
-                ? "size-11 items-center justify-center border border-primary"
-                : "size-11 items-center justify-center border border-border"
+                ? "size-11 items-center justify-center border bg-surface border-primary"
+                : "size-11 items-center justify-center border bg-surface border-border"
             }
             accessibilityLabel={en ? "Account" : "บัญชีผู้ใช้"}
           >

@@ -27,9 +27,9 @@ and keep missing scores distinct from a recorded zero.
 
 Run `pnpm test:theme` after changing the web shell, shared tokens, fonts or mobile
 styles. It checks CSS and NativeWind values, registered typefaces, logo paths,
-viewBox and transform, tab order, icons, routes and Thai and English labels.
-It compares active account, search and bottom tab icon colors with the web
-navigation, including active and inactive tab labels. It checks Expo appearance,
+fill, viewBox and transform, tab order, icons, routes and Thai and English labels.
+It compares both states of the account, search and LIVE buttons with the web
+header and its button variants. Bottom tab icons and labels are checked in both states. It checks Expo appearance,
 status bar contrast, launch colors and selected text pairs at 4.5:1.
 For mobile headings from 2xl to 5xl, keep the Tailwind type scale and let the
 native font determine line height so Thai tone marks and capitals fit on iOS.
