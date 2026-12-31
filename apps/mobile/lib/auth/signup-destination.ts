@@ -1,7 +1,7 @@
 import type { Href } from "expo-router";
 
 import { secureSessionStorage } from "@/lib/auth/secure-storage";
-import { footballRouteId, isUuid } from "@/lib/route-ids";
+import { comparisonRouteIds, footballRouteId, isUuid } from "@/lib/route-ids";
 
 const key = "signup-destination";
 const recoveryKey = "recovery-destination";
@@ -17,6 +17,7 @@ function allowedDestination(pathname: unknown, params: Record<string, unknown> =
       return {
         pathname,
         params: {
+          ...comparisonRouteIds(params),
           entityType: params.entityType === "player" ? "player" : "team",
           language: params.language === "en" ? "en" : "th",
         },

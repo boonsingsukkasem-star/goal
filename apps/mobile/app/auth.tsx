@@ -35,7 +35,11 @@ export default function AuthScreen() {
   const navigation = useNavigation();
   const settings = useAuthSettings();
   const enabled = oauthProviders.filter(({ provider }) => settings.external?.[provider]);
-  const { next } = useLocalSearchParams<{ next?: string }>();
+  const { next, leftId, rightId } = useLocalSearchParams<{
+    next?: string;
+    leftId?: string;
+    rightId?: string;
+  }>();
   const configured = Boolean(getSupabaseClient());
   const [message, setMessage] = useState("");
   const [email, setEmail] = useState("");
@@ -46,7 +50,11 @@ export default function AuthScreen() {
 
   function previousRoute() {
     const stack = navigation.getState();
-    return stack?.routes[stack.index - 1];
+    const previous = stack?.routes[stack.index - 1];
+    if (previous?.name === "compare") {
+      return { name: previous.name, params: { ...previous.params, leftId, rightId } };
+    }
+    return previous;
   }
 
   async function run(action: () => Promise<boolean | void>) {

@@ -66,18 +66,23 @@ function recentMatches(profile: Profile, en: boolean) {
 }
 
 export function CompareRecentContext({
-  item,
+  id,
+  entityType,
+  name,
+  onRestore,
   side,
   en,
 }: {
-  item: FootballComparisonOptionsResponseDataItem;
+  id: number;
+  entityType: "player" | "team";
+  name: string | null;
+  onRestore: (item: FootballComparisonOptionsResponseDataItem) => void;
   side: "A" | "B";
   en: boolean;
 }) {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [attempt, setAttempt] = useState(0);
-  const { id, entityType } = item;
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
@@ -89,6 +94,15 @@ export function CompareRecentContext({
     void request
       .then((value) => {
         if (signal.aborted) return;
+        const item =
+          "player" in value
+            ? { ...value.player, entityType: "player" as const }
+            : { ...value.team, entityType: "team" as const };
+        if (item.id !== id || item.entityType !== entityType) {
+          setStatus("error");
+          return;
+        }
+        onRestore(item);
         setProfile(value);
         setStatus("ready");
       })
@@ -96,15 +110,15 @@ export function CompareRecentContext({
         if (!signal.aborted) setStatus("error");
       });
     return () => controller.abort();
-  }, [id, entityType, attempt]);
+  }, [id, entityType, attempt, onRestore]);
 
   const matches = profile ? recentMatches(profile, en) : [];
-  const name = item.entityType === "team" ? item.name : item.displayName;
   return (
     <View className="mt-5 rounded-md border border-border bg-surface p-5">
       <Text accessibilityRole="header" className="font-headline-thai text-xl text-foreground">
         {en ? "Side " : "ฝั่ง "}
-        {side} · {name}
+        {side}
+        {name ? " · " + name : ""}
       </Text>
       <Text className="mt-1 font-body-thai text-xs text-muted">
         {en ? "Recent matches · API-Football" : "การแข่งขันล่าสุด · API-Football"}
@@ -143,7 +157,10 @@ export function CompareRecentContext({
         <Link
           key={match.id}
           asChild
-          href={{ pathname: "/match/[fixtureId]", params: { fixtureId: match.id } }}
+          href={{
+            pathname: "/match/[fixtureId]",
+            params: { fixtureId: match.id, ...(en && { language: "en" }) },
+          }}
         >
           <Pressable className="mt-3 border-t border-border pt-3">
             <Text className="font-body-thai text-xs text-muted">

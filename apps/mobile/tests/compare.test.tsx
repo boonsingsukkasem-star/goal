@@ -11,6 +11,7 @@ import { AppState, Text } from "react-native";
 
 import { goalApi } from "@/lib/api";
 import { AuthProvider } from "@/lib/auth/auth-context";
+import { consumeSignupDestination } from "@/lib/auth/signup-destination";
 import AuthScreen from "../app/auth";
 import CompareScreen from "../app/compare";
 
@@ -40,6 +41,9 @@ jest.mock("@/lib/auth/supabase", () => {
       notify = listener;
       listener("INITIAL_SESSION", mockMember ? { user: { id: mockMember } } : null);
       return { data: { subscription: { unsubscribe: jest.fn() } } };
+    },
+    async signUp() {
+      return { data: { user: { id: "member" }, session: null }, error: null };
     },
     async signInWithPassword() {
       notify("SIGNED_IN", { user: { id: "member" } });
@@ -449,6 +453,57 @@ describe("AI Compare", () => {
     expect(screen.queryByText("United match 5")).toBeNull();
     expect(screen.getByText("City match 5")).toBeTruthy();
   });
+  it("restores a confirmed signup from public IDs after a cold start without requesting AI", async () => {
+    mockMember = null;
+    const screen = await start("/compare?entityType=player&language=en");
+    await fireEvent.press(screen.getAllByText("Alice")[0]!);
+    await fireEvent.press(screen.getByText("Bob"));
+    await fireEvent.press(screen.getByText("Sign in to use AI Compare"));
+    await fireEvent.press(screen.getByText("ยังไม่มีบัญชี? สร้างบัญชี"));
+    await fireEvent.changeText(screen.getByPlaceholderText("Email"), "test@example.org");
+    await fireEvent.changeText(
+      screen.getByPlaceholderText("Password (8+ characters)"),
+      "secure-test-password",
+    );
+    await fireEvent.press(screen.getByText("CREATE ACCOUNT"));
+    await screen.unmount();
+    const destination = await consumeSignupDestination("member");
+    const params = { entityType: "player", language: "en", leftId: "4", rightId: "5" };
+    expect(destination).toEqual({ pathname: "/compare", params });
+    mockMember = "member";
+    jest.clearAllMocks();
+    const reopened = await start("/compare?" + new URLSearchParams(params));
+    expect(reopened.getByText(/Selected.*Alice/)).toBeTruthy();
+    expect(reopened.getByText(/Selected.*Bob/)).toBeTruthy();
+    expect(goalApi.getFootballPlayer).toHaveBeenCalledTimes(2);
+    expect(goalApi.requestAiComparison).not.toHaveBeenCalled();
+    expect(goalApi.getAiComparison).not.toHaveBeenCalled();
+    await fireEvent.press(reopened.getByText("TEAM"));
+    expect(goalApi.getFootballTeam).not.toHaveBeenCalled();
+  });
+
+  it("can discard an unverified side while retaining a confirmed side", async () => {
+    jest.mocked(goalApi.getFootballTeam).mockResolvedValueOnce(teamProfile(99));
+    const screen = await start("/compare?language=en&leftId=1&rightId=2");
+    expect(screen.getByText(/Selected.*City/)).toBeTruthy();
+    expect(screen.queryByText(/No other options/)).toBeNull();
+    await fireEvent.press(screen.getByRole("button", { name: "Clear side A" }));
+    await advance();
+    await fireEvent.press(screen.getByText("United"));
+    expect(screen.getByText(/Selected.*United/)).toBeTruthy();
+    expect(screen.getByText(/Selected.*City/)).toBeTruthy();
+    expect(goalApi.requestAiComparison).not.toHaveBeenCalled();
+  });
+
+  it("rejects duplicate draft IDs and lets the user clear a restored selection", async () => {
+    const screen = await start("/compare?language=en&leftId=1&rightId=1");
+    expect(screen.getByText(/Selected.*United/)).toBeTruthy();
+    expect(goalApi.getFootballTeam).toHaveBeenCalledTimes(1);
+    await fireEvent.changeText(screen.getByLabelText("Search team A"), "");
+    expect(screen.queryByText(/Selected.*United/)).toBeNull();
+    expect(goalApi.requestAiComparison).not.toHaveBeenCalled();
+  });
+
   it("keeps public selections across email login and reads a cached result without resubmitting", async () => {
     mockMember = null;
     const screen = await chooseTeams();

@@ -52,12 +52,17 @@ const emptyCatalogItems: FootballComparisonOptionsResponseDataItem[] = [];
 const pendingComparisonKey = "goal.pending-comparison";
 const lastComparisonKey = "goal.last-comparison";
 
-// Store only the owner and a validated pointer. Results always come from the
+type OutputLanguage = AiComparisonResponse["language"];
+function outputLanguage(value: unknown): OutputLanguage {
+  return value === "en" ? "en" : "th";
+}
+
+// Store only the owner, language and a validated pointer. Results always come from the
 // authenticated API, even on a reload. Storage is optional in private browsers.
-function saveComparison(owner?: string, comparisonId?: string) {
+function saveComparison(owner?: string, comparisonId?: string, language?: OutputLanguage) {
   try {
     if (owner && comparisonId) {
-      sessionStorage.setItem(lastComparisonKey, JSON.stringify({ owner, comparisonId }));
+      sessionStorage.setItem(lastComparisonKey, JSON.stringify({ owner, comparisonId, language }));
     } else {
       sessionStorage.removeItem(lastComparisonKey);
     }
@@ -72,7 +77,12 @@ function savedComparison(owner: string) {
     if (!raw) return null;
     const saved = JSON.parse(raw);
     if (saved.owner === owner) {
-      return aiComparisonRequestResponseSchema.shape.comparisonId.parse(saved.comparisonId);
+      return {
+        comparisonId: aiComparisonRequestResponseSchema.shape.comparisonId.parse(
+          saved.comparisonId,
+        ),
+        language: outputLanguage(saved.language),
+      };
     }
   } catch {
     // Ignore malformed or unavailable session storage.
@@ -96,7 +106,7 @@ export function pendingComparison(raw: string | null, now: number) {
     if (!left && !right) return null;
     if (left && right && (left.entityType !== right.entityType || left.id === right.id))
       return null;
-    return { left, right };
+    return { left, right, language: outputLanguage(saved.language) };
   } catch {
     return null;
   }
@@ -141,6 +151,7 @@ export function AiComparePanel({
     () => initialItems.filter((item): item is ComparableItem => item.entityType === "player"),
     [initialItems],
   );
+  const [language, setLanguage] = useState<OutputLanguage>("th");
   const [entityType, setEntityType] = useState<EntityType>("player");
   const [left, setLeft] = useState<ComparableItem | null>(null);
   const [right, setRight] = useState<ComparableItem | null>(null);
@@ -169,6 +180,7 @@ export function AiComparePanel({
       setUserId(session?.user.id ?? null);
       if (!session || owner !== session.user.id) {
         if (owner || !session) {
+          setLanguage("th");
           saveComparison();
           current.left?.abort();
           current.right?.abort();
@@ -241,7 +253,7 @@ export function AiComparePanel({
         setComparisonId(null);
         if (
           value.comparisonId !== comparisonId ||
-          value.language !== "th" ||
+          value.language !== language ||
           (selection &&
             (value.leftId !== selection.leftId ||
               value.rightId !== selection.rightId ||
@@ -293,13 +305,13 @@ export function AiComparePanel({
         return true;
       },
     );
-  }, [comparisonId, timedOut, userId, left, right, entityType, loadProfile]);
+  }, [comparisonId, timedOut, userId, left, right, entityType, language, loadProfile]);
 
   const rememberSelection = () => {
     try {
       sessionStorage.setItem(
         pendingComparisonKey,
-        JSON.stringify({ left, right, savedAt: Date.now() }),
+        JSON.stringify({ left, right, language, savedAt: Date.now() }),
       );
     } catch {
       // Authentication still works if storage is unavailable.
@@ -318,11 +330,16 @@ export function AiComparePanel({
         );
         sessionStorage.removeItem(pendingComparisonKey);
         if (!selection) {
-          setComparisonId(savedComparison(userId));
+          const job = savedComparison(userId);
+          if (job) {
+            setLanguage(job.language);
+            setComparisonId(job.comparisonId);
+          }
           return;
         }
         saveComparison();
         setEntityType(selection.left?.entityType ?? selection.right!.entityType);
+        setLanguage(selection.language);
         setLeft(selection.left);
         setRight(selection.right);
         if (selection.left) void loadProfile("left", selection.left);
@@ -336,7 +353,7 @@ export function AiComparePanel({
     };
   }, [userId, left, right, loadProfile]);
 
-  const selectEntity = (side: "left" | "right", item: ComparableItem | null) => {
+  const resetRequest = () => {
     saveComparison();
     setQuota(null);
     setComparison(null);
@@ -345,6 +362,10 @@ export function AiComparePanel({
     selectionVersion.current += 1;
     cancel();
     setError(null);
+  };
+
+  const selectEntity = (side: "left" | "right", item: ComparableItem | null) => {
+    resetRequest();
     if (side === "left") {
       setLeft(item);
       setLeftProfile(null);
@@ -364,14 +385,7 @@ export function AiComparePanel({
     setRight(null);
     setLeftProfile(null);
     setRightProfile(null);
-    saveComparison();
-    setQuota(null);
-    setComparison(null);
-    setComparisonId(null);
-    setTimedOut(false);
-    selectionVersion.current += 1;
-    cancel();
-    setError(null);
+    resetRequest();
   };
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
@@ -402,7 +416,7 @@ export function AiComparePanel({
         return requestAiComparison(
           {
             entityType,
-            language: "th",
+            language,
             leftId: left.id,
             rightId: right.id,
           },
@@ -410,7 +424,7 @@ export function AiComparePanel({
         );
       },
       (queued) => {
-        saveComparison(userId, queued.comparisonId);
+        saveComparison(userId, queued.comparisonId, language);
         setQuota(queued.quotaRemaining);
         setComparisonId(queued.comparisonId);
       },
@@ -489,6 +503,28 @@ export function AiComparePanel({
             <ToggleGroupItem value="player">Player vs Player</ToggleGroupItem>
             <ToggleGroupItem value="team">Team vs Team</ToggleGroupItem>
           </ToggleGroup>
+          <div className="flex flex-wrap items-center gap-3 sm:ml-auto">
+            <span className="text-sm text-muted-foreground">ภาษาบทวิเคราะห์</span>
+            <ToggleGroup
+              aria-label="ภาษาบทวิเคราะห์"
+              onValueChange={(value) => {
+                if ((value === "en" || value === "th") && value !== language) {
+                  resetRequest();
+                  setLanguage(value);
+                }
+              }}
+              type="single"
+              value={language}
+              variant="outline"
+            >
+              <ToggleGroupItem aria-label="Thai analysis" value="th">
+                ไทย
+              </ToggleGroupItem>
+              <ToggleGroupItem aria-label="English analysis" value="en">
+                English
+              </ToggleGroupItem>
+            </ToggleGroup>
+          </div>
         </div>
 
         <section className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-[1fr_4rem_1fr]">

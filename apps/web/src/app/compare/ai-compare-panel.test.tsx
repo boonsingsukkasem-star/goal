@@ -28,6 +28,7 @@ describe("pending comparison", () => {
     expect(pendingComparison(JSON.stringify(saved), 1_500)).toEqual({
       left: saved.left,
       right: saved.right,
+      language: "th",
     });
   });
   it("ignores expired, invalid, or duplicate selections", () => {

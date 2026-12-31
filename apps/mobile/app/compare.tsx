@@ -5,7 +5,7 @@ import {
   type FootballComparisonOptionsResponseDataItem,
 } from "@goal-app/api-client";
 import { Link, router, useLocalSearchParams } from "expo-router";
-import { useMemo, useEffect, useRef, useState } from "react";
+import { useCallback, useMemo, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Image,
@@ -20,6 +20,7 @@ import { ScoreShell } from "@/components/score-shell";
 import { CompareRecentContext } from "@/components/compare-recent-context";
 import { NewsLanguagePicker as LanguagePicker } from "@/components/news-language-picker";
 import { goalApi } from "@/lib/api";
+import { comparisonRouteIds } from "@/lib/route-ids";
 import { useAuth } from "@/lib/auth/auth-context";
 
 import { AiFeedback } from "@/components/ai-feedback";
@@ -36,6 +37,7 @@ function EntitySearch({
   entityType,
   en,
   excludedId,
+  restoring,
   label,
   onSelect,
   selected,
@@ -43,6 +45,7 @@ function EntitySearch({
   entityType: "player" | "team";
   en: boolean;
   excludedId: number | null;
+  restoring: boolean;
   label: string;
   onSelect: (item: ComparableItem | null) => void;
   selected: ComparableItem | null;
@@ -61,7 +64,7 @@ function EntitySearch({
 
   useEffect(() => {
     const normalized = query.trim();
-    if (normalized.length === 1 || selected) {
+    if (normalized.length === 1 || selected || restoring) {
       setLoading(false);
       setOptions([]);
       setHasMore(false);
@@ -96,7 +99,7 @@ function EntitySearch({
       controller.abort();
       clearTimeout(timer);
     };
-  }, [entityType, query, selected, page, attempt]);
+  }, [entityType, query, selected, restoring, page, attempt]);
 
   return (
     <View>
@@ -109,7 +112,7 @@ function EntitySearch({
         className="border border-border bg-background px-4 py-4 font-body-thai text-foreground"
         maxLength={80}
         onChangeText={(value) => {
-          if (value === query) return;
+          if (value === (selected ? itemName(selected) : query)) return;
           source.current = undefined;
           setMessage(null);
           setQuery(value);
@@ -120,8 +123,20 @@ function EntitySearch({
         }}
         placeholder={(en ? "Search " : "ค้นหา") + kind + "..."}
         placeholderTextColor={semanticColors.muted}
-        value={query}
+        value={selected ? itemName(selected) : query}
       />
+      {restoring && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={(en ? "Clear side " : "ล้างฝั่ง ") + label}
+          className="self-start py-3"
+          onPress={() => onSelect(null)}
+        >
+          <Text className="font-body-thai text-primary">
+            {en ? "Choose another " + kind : "เลือก" + kind + "ใหม่"}
+          </Text>
+        </Pressable>
+      )}
       {loading ? <ActivityIndicator className="mt-3" color={semanticColors.primary} /> : null}
       {query.trim().length === 1 ? (
         <Text className="mt-2 font-body-thai text-xs text-muted">
@@ -163,17 +178,22 @@ function EntitySearch({
           {en && source.current === "saved" ? "Showing saved results" : message}
         </Text>
       ) : null}
-      {!loading && !selected && !error && query.trim().length !== 1 && !items.length && (
-        <Text className="mt-2 font-body-thai text-muted">
-          {query.trim()
-            ? en
-              ? "No matching results"
-              : "ไม่พบข้อมูลที่ตรงกับคำค้นหา"
-            : en
-              ? "No other options on this page"
-              : "ไม่มีตัวเลือกเพิ่มเติมในหน้านี้"}
-        </Text>
-      )}
+      {!restoring &&
+        !loading &&
+        !selected &&
+        !error &&
+        query.trim().length !== 1 &&
+        !items.length && (
+          <Text className="mt-2 font-body-thai text-muted">
+            {query.trim()
+              ? en
+                ? "No matching results"
+                : "ไม่พบข้อมูลที่ตรงกับคำค้นหา"
+              : en
+                ? "No other options on this page"
+                : "ไม่มีตัวเลือกเพิ่มเติมในหน้านี้"}
+          </Text>
+        )}
       {!selected && (page > 1 || hasMore) && (
         <View className="flex-row justify-between">
           <Pressable
@@ -220,10 +240,14 @@ function EntitySearch({
 }
 
 export default function CompareScreen() {
-  const { entityType, language } = useLocalSearchParams<{
+  const params = useLocalSearchParams<{
+    leftId?: string;
+    rightId?: string;
     entityType?: string;
     language?: string;
   }>();
+  const { entityType, language } = params;
+  const draft = comparisonRouteIds(params);
   const type = entityType === "player" ? "player" : "team";
   const { session, loading } = useAuth();
   const owner = session?.user.id;
@@ -246,7 +270,8 @@ export default function CompareScreen() {
     restored && restored.owner === owner && restored.left.entityType === type ? restored : null;
   return (
     <CompareForm
-      key={type + ":" + (active?.comparisonId ?? "")}
+      key={JSON.stringify([type, active?.comparisonId, draft.leftId, draft.rightId])}
+      draft={draft}
       entityType={type}
       en={language === "en"}
       restored={active}
@@ -260,7 +285,25 @@ export default function CompareScreen() {
   );
 }
 
+// Drafts contain only public IDs. Never overwrite an explicit choice or an active job
+// when its recent matches arrive or the profile is refreshed.
+function useComparisonSide(initial?: ComparableItem | string) {
+  const [selection, select] = useState<ComparableItem | string | null>(initial ?? null);
+  const restore = useCallback((item: ComparableItem) => {
+    select((current) => (current === String(item.id) ? item : current));
+  }, []);
+  const restoring = typeof selection === "string";
+  return {
+    item: restoring ? null : selection,
+    id: restoring ? Number(selection) : selection?.id,
+    restoring,
+    restore,
+    select,
+  };
+}
+
 function CompareForm({
+  draft,
   entityType,
   en,
   restored,
@@ -270,14 +313,17 @@ function CompareForm({
 }: {
   entityType: "team" | "player";
   en: boolean;
+  draft: ReturnType<typeof comparisonRouteIds>;
   restored: LastComparison | null;
   saved: LastComparison | null;
   onResume: (job: LastComparison) => void;
   onSave: (job: LastComparison | null) => void;
 }) {
   const { session, loading } = useAuth();
-  const [left, setLeft] = useState<ComparableItem | null>(restored?.left ?? null);
-  const [right, setRight] = useState<ComparableItem | null>(restored?.right ?? null);
+  const a = useComparisonSide(restored?.left ?? draft.leftId);
+  const b = useComparisonSide(restored?.right ?? draft.rightId);
+  const { item: left, id: leftId } = a;
+  const { item: right, id: rightId } = b;
   return (
     <ScoreShell active="/compare" en={en}>
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerClassName="px-4 pb-10 pt-5">
@@ -301,7 +347,7 @@ function CompareForm({
             ? "Compare teams or players using recent match data."
             : "เปรียบเทียบทีมกับทีมหรือนักเตะกับนักเตะจากข้อมูลการแข่งขันล่าสุด"}
         </Text>
-        {saved && !left && !right && (
+        {saved && !leftId && !rightId && (
           <Pressable
             accessibilityRole="button"
             className="mt-4 py-3"
@@ -326,7 +372,8 @@ function CompareForm({
                 accessibilityRole="tab"
                 accessibilityState={{ selected: entityType === type }}
                 onPress={() => {
-                  if (type !== entityType) router.setParams({ entityType: type });
+                  if (type !== entityType)
+                    router.setParams({ entityType: type, leftId: undefined, rightId: undefined });
                 }}
               >
                 <Text
@@ -345,17 +392,19 @@ function CompareForm({
             <EntitySearch
               entityType={entityType}
               en={en}
-              excludedId={right?.id ?? null}
+              excludedId={rightId ?? null}
+              restoring={a.restoring}
               label="A"
-              onSelect={setLeft}
+              onSelect={a.select}
               selected={left}
             />
             <EntitySearch
               entityType={entityType}
               en={en}
-              excludedId={left?.id ?? null}
+              excludedId={leftId ?? null}
+              restoring={b.restoring}
               label="B"
-              onSelect={setRight}
+              onSelect={b.select}
               selected={right}
             />
           </View>
@@ -381,7 +430,10 @@ function CompareForm({
             right={right}
           />
         ) : (
-          <Link asChild href="/auth">
+          <Link
+            asChild
+            href={{ pathname: "/auth", params: comparisonRouteIds({ leftId, rightId }) }}
+          >
             <Pressable className="mt-6 items-center bg-primary px-5 py-4">
               <Text className="font-label text-primary-foreground">
                 {en ? "Sign in to use AI Compare" : "เข้าสู่ระบบเพื่อใช้ AI Compare"}
@@ -389,8 +441,28 @@ function CompareForm({
             </Pressable>
           </Link>
         )}
-        {left && <CompareRecentContext key={"A:" + left.id} side="A" item={left} en={en} />}
-        {right && <CompareRecentContext key={"B:" + right.id} side="B" item={right} en={en} />}
+        {leftId != null && (
+          <CompareRecentContext
+            key={"A:" + leftId}
+            side="A"
+            id={leftId}
+            entityType={entityType}
+            name={left ? itemName(left) : null}
+            onRestore={a.restore}
+            en={en}
+          />
+        )}
+        {rightId != null && (
+          <CompareRecentContext
+            key={"B:" + rightId}
+            side="B"
+            id={rightId}
+            entityType={entityType}
+            name={right ? itemName(right) : null}
+            onRestore={b.restore}
+            en={en}
+          />
+        )}
       </ScrollView>
     </ScoreShell>
   );

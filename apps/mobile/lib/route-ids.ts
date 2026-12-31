@@ -4,6 +4,15 @@ export function footballRouteId(value: unknown): number | null {
   return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : null;
 }
 
+export function comparisonRouteIds(params: { leftId?: unknown; rightId?: unknown }) {
+  const leftId = footballRouteId(params.leftId);
+  const rightId = footballRouteId(params.rightId);
+  return {
+    ...(leftId && { leftId: String(leftId) }),
+    ...(rightId && rightId !== leftId && { rightId: String(rightId) }),
+  };
+}
+
 export function isUuid(value: unknown): value is string {
   return (
     typeof value === "string" &&

@@ -109,6 +109,47 @@ async function submit() {
 }
 
 describe("comparison interactions", () => {
+  it("requests English analysis and reloads it without spending quota twice", async () => {
+    await mount();
+    api.read.mockResolvedValue({ ...done, language: "en" });
+    await act(async () =>
+      document.querySelector<HTMLButtonElement>('[aria-label="English analysis"]')!.click(),
+    );
+    expect(api.request).not.toHaveBeenCalled();
+    await submit();
+    expect(api.request.mock.calls[0]?.[0]).toMatchObject({ language: "en" });
+    expect(document.body.textContent).toContain("Private verdict");
+    act(() => root.unmount());
+    root = createRoot(document.getElementById("root")!);
+    await mount(false);
+    expect(api.read).toHaveBeenCalledTimes(2);
+    expect(api.request).toHaveBeenCalledOnce();
+    expect(document.body.textContent).toContain("Private verdict");
+    await act(async () =>
+      document.querySelector<HTMLButtonElement>('[aria-label="Thai analysis"]')!.click(),
+    );
+    expect(document.body.textContent).not.toContain("Private verdict");
+    expect(document.body.textContent).toContain("Second Player");
+    expect(api.request).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the login draft language and rejects results in a different language", async () => {
+    sessionStorage.setItem(
+      "goal.pending-comparison",
+      JSON.stringify({
+        left: players[0],
+        right: players[1],
+        language: "en",
+        savedAt: Date.now(),
+      }),
+    );
+    await mount(false);
+    expect(api.request).not.toHaveBeenCalled();
+    await submit();
+    expect(api.request.mock.calls[0]?.[0]).toMatchObject({ language: "en" });
+    expect(document.body.textContent).not.toContain("Private verdict");
+    expect(document.querySelector('[role="alert"]')).not.toBeNull();
+  });
   it("releases a comparison POST after 30 seconds without automatically posting again", async () => {
     await mount();
     let accept!: (value: unknown) => void;
@@ -133,26 +174,29 @@ describe("comparison interactions", () => {
     expect(document.body.textContent).toContain("Private verdict");
   });
 
-  it("aborts an in-flight POST when switching comparison type and ignores late results", async () => {
-    await mount();
-    let accept!: (value: unknown) => void;
-    api.request.mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          accept = resolve;
-        }),
-    );
-    await submit();
-    const team = [...document.querySelectorAll("button")].find(
-      (button) => button.textContent === "Team vs Team",
-    );
-    await act(async () => team!.click());
-    expect(api.request.mock.calls[0]![1].signal.aborted).toBe(true);
-    await act(async () => accept({ comparisonId, quotaRemaining: 99 }));
-    expect(api.read).not.toHaveBeenCalled();
-    expect(JSON.stringify(sessionStorage)).not.toContain(comparisonId);
-    expect(document.querySelector('[role="alert"]')).toBeNull();
-  });
+  it.each(["Team vs Team", "English"])(
+    "aborts an in-flight POST when switching to %s and ignores late results",
+    async (label) => {
+      await mount();
+      let accept!: (value: unknown) => void;
+      api.request.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            accept = resolve;
+          }),
+      );
+      await submit();
+      const toggle = [...document.querySelectorAll("button")].find(
+        (button) => button.textContent === label,
+      );
+      await act(async () => toggle!.click());
+      expect(api.request.mock.calls[0]![1].signal.aborted).toBe(true);
+      await act(async () => accept({ comparisonId, quotaRemaining: 99 }));
+      expect(api.read).not.toHaveBeenCalled();
+      expect(JSON.stringify(sessionStorage)).not.toContain(comparisonId);
+      expect(document.querySelector('[role="alert"]')).toBeNull();
+    },
+  );
 
   it("rechecks a timed-out reservation by ID without creating another request", async () => {
     await mount();
