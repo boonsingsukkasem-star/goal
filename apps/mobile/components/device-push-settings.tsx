@@ -84,7 +84,7 @@ export function DevicePushSettings({ userId, en }: { userId: string; en: boolean
     }
   }
 
-  if (status === "signing-out") return null;
+  if (status === "signing-out" || status === "inbox-only") return null;
   if (status === "unsupported") {
     return (
       <Text className="mt-4 font-body-thai text-sm text-muted">

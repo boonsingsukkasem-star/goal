@@ -160,9 +160,33 @@ async function enterNewPassword(code: string, en = false) {
     ),
     "new-password",
   );
+  await fireEvent.changeText(
+    screen.getByPlaceholderText(en ? "Confirm new password" : "ยืนยันรหัสผ่านใหม่"),
+    "new-password",
+  );
   return screen;
 }
 describe("mobile auth callback", () => {
+  it("requires a nonblank display name before signing up by email", async () => {
+    const screen = await renderRouter(routes, { initialUrl: "/auth?language=en" });
+    await fireEvent.press(screen.getByText("New here? Create an account"));
+    await fireEvent.changeText(screen.getByPlaceholderText("Display name"), "   ");
+    await fireEvent.changeText(screen.getByPlaceholderText("Email"), "member@example.com");
+    await fireEvent.changeText(
+      screen.getByPlaceholderText("Password (8+ characters)"),
+      "password123",
+    );
+    await fireEvent.press(screen.getByText("CREATE ACCOUNT"));
+    expect(mockSignup).not.toHaveBeenCalled();
+    expect(screen.getByText("Enter a display name.")).toBeTruthy();
+  });
+  it("rejects email callbacks containing an empty error parameter", async () => {
+    const screen = await renderRouter(routes, {
+      initialUrl: "/auth/callback?code=bad-link&error=",
+    });
+    expect(await screen.findByText(/ลิงก์ไม่ถูกต้อง/)).toBeTruthy();
+    expect(mockExchange).not.toHaveBeenCalled();
+  });
   it("shows a clear unavailable state when email and social sign-in are disabled", async () => {
     mockSettings.mockReturnValueOnce({ external: { email: false, google: false } });
     const screen = await renderRouter(routes, { initialUrl: "/auth?language=en" });
@@ -474,6 +498,12 @@ describe("mobile auth callback", () => {
       await screen.findByPlaceholderText("รหัสผ่านใหม่อย่างน้อย 8 ตัวอักษร"),
       "new-password",
     );
+    const confirm = screen.getByPlaceholderText("ยืนยันรหัสผ่านใหม่");
+    await fireEvent.changeText(confirm, "different");
+    await fireEvent.press(screen.getByText("บันทึกรหัสผ่าน"));
+    expect(mockUpdate).not.toHaveBeenCalled();
+    expect(screen.getByText("รหัสผ่านไม่ตรงกัน")).toBeTruthy();
+    await fireEvent.changeText(confirm, "new-password");
     await fireEvent.press(screen.getByText("บันทึกรหัสผ่าน"));
     await waitFor(() => expect(mockUpdate).toHaveBeenCalledWith({ password: "new-password" }));
     expect(await screen.findByText("MY PROFILE")).toBeTruthy();

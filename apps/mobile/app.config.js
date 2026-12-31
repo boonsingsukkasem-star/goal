@@ -5,6 +5,14 @@ module.exports = ({ config }) => {
   const prod = process.env.EAS_BUILD_PROFILE === "prod";
   return {
     ...config,
+    extra: {
+      ...config.extra,
+      // Only expose capabilities to the app. EAS file paths stay on the build machine.
+      pushEnabled: {
+        android: Boolean(googleServicesFile),
+        ios: process.env.GOAL_IOS_PUSH_ENABLED === "true",
+      },
+    },
     ...(googleServicesFile && { android: { ...config.android, googleServicesFile } }),
     // expo-notifications defaults to development. Keep local simulator builds on that setting.
     plugins: config.plugins.map((entry) =>

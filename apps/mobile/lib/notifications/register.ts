@@ -24,6 +24,7 @@ class PushDeactivationError extends PushRemovalError {}
 type PushRegistrationResult =
   | "registered"
   | "delivery-unavailable"
+  | "inbox-only"
   | "denied"
   | "disabled"
   | "unsupported"
@@ -35,6 +36,7 @@ type PushStatus = PushRegistrationResult | "checking" | "failed" | "removal-fail
 type RegistrationIntent = "refresh" | "resume" | "follow" | "enable";
 
 interface PushRegistrarDependencies {
+  pushEnabled: boolean;
   registrationId: () => string;
   cancelRegistration: (
     registrationId: string,
@@ -164,6 +166,7 @@ export function createPushRegistrar(dependencies: PushRegistrarDependencies) {
     intent: RegistrationIntent,
   ): Promise<PushRegistrationResult> {
     const platform = dependencies.platform;
+    if (!dependencies.pushEnabled) return "inbox-only";
     if (
       (platform !== "ios" && platform !== "android") ||
       (platform === "android" && dependencies.expoGo)
@@ -373,6 +376,7 @@ async function requestOptions(userId: string, signal: AbortSignal) {
 }
 
 const registrar = createPushRegistrar({
+  pushEnabled: Constants.expoConfig?.extra?.pushEnabled?.[Platform.OS] === true,
   registrationId: randomUUID,
   cancelRegistration: async (registrationId, userId, signal) =>
     goalApi.disableMyPushToken({ registrationId }, await requestOptions(userId, signal)),

@@ -8,7 +8,7 @@ const cli = require.resolve("expo/bin/cli");
 
 // Check the effective native manifests after config plugins, without building
 // the projects, loading developer credentials or contacting EAS.
-function inspect(profile) {
+function inspect(profile, variables = {}) {
   const output = execFileSync(process.execPath, [cli, "config", "--type", "introspect", "--json"], {
     cwd: mobile,
     env: {
@@ -19,13 +19,18 @@ function inspect(profile) {
       EXPO_NO_TELEMETRY: "1",
       EXPO_NO_DOTENV: "1",
       EAS_BUILD_PROFILE: profile,
+      ...variables,
     },
     encoding: "utf8",
   });
-  return JSON.parse(output)._internal.modResults;
+  const config = JSON.parse(output);
+  assert.equal(config.extra.eas.projectId, require("./app.json").expo.extra.eas.projectId);
+  return config;
 }
 
-const { android, ios } = inspect("prod");
+const prod = inspect("prod");
+assert.deepEqual(prod.extra.pushEnabled, { android: false, ios: false });
+const { android, ios } = prod._internal.modResults;
 const app = android.manifest.manifest.application[0];
 assert.equal(app.$["android:fullBackupContent"], "@xml/secure_store_backup_rules");
 assert.equal(app.$["android:dataExtractionRules"], "@xml/secure_store_data_extraction_rules");
@@ -45,5 +50,9 @@ assert.ok(
 );
 assert.ok(ios.infoPlist.CFBundleURLTypes.some((type) => type.CFBundleURLSchemes.includes("goal")));
 assert.equal(ios.entitlements["aps-environment"], "production");
-assert.equal(inspect("development").ios.entitlements["aps-environment"], "development");
+const development = inspect("development", { GOAL_IOS_PUSH_ENABLED: "true" });
+assert.deepEqual(development.extra.pushEnabled, { android: false, ios: true });
+assert.equal(development._internal.modResults.ios.entitlements["aps-environment"], "development");
+const firebase = inspect("prod", { GOOGLE_SERVICES_JSON: "./google-services.json" });
+assert.deepEqual(firebase.extra.pushEnabled, { android: true, ios: false });
 console.log("Native backup rules, push configuration and GOAL callback schemes passed.");

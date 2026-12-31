@@ -190,7 +190,13 @@ function FanPanel({
     }
     try {
       const push = await registerPushAfterFollow(userId);
-      if (push === "delivery-unavailable")
+      if (push === "inbox-only")
+        setMessage(
+          en
+            ? "Following match. Open Community to see alerts in your inbox."
+            : "ติดตามแมตช์แล้ว ดูการแจ้งเตือนได้ในชุมชน",
+        );
+      else if (push === "delivery-unavailable")
         setMessage(
           en
             ? "Following match. The server cannot send notifications yet."

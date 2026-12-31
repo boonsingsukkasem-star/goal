@@ -170,6 +170,8 @@ function CommunityDashboard({
       data: current.data.map((row) => (row.id === id ? { ...row, readAt } : row)),
     }));
   });
+  const scroll = useRef<ScrollView>(null);
+  const inboxY = useRef(0);
   const pageRequest = useRef<AbortController | null>(null);
   const [saved, setSaved] = useState<NotificationPreferences | null>(null);
   const [draft, setDraft] = useState<UpdateNotificationPreferencesDto>({});
@@ -406,9 +408,28 @@ function CommunityDashboard({
 
   return (
     <ScoreShell active="/community" en={en}>
-      <ScrollView contentContainerClassName="px-4 pb-10 pt-5">
+      <ScrollView ref={scroll} contentContainerClassName="px-4 pb-10 pt-5">
         <Text className="font-label text-xs tracking-[2px] text-primary">GOAL FOR YOU</Text>
         <Text className="mt-2 font-headline text-4xl text-foreground">Community &amp; alerts</Text>
+        {!loading && (
+          <Pressable
+            accessibilityRole="button"
+            className="mt-4 min-h-12 flex-row flex-wrap items-center justify-between gap-2 border border-border bg-surface px-4 py-3"
+            onPress={() => scroll.current?.scrollTo({ y: inboxY.current, animated: true })}
+          >
+            <Text className="font-headline-thai text-base text-foreground">
+              {en ? "Open inbox" : "เปิดกล่องแจ้งเตือน"}
+            </Text>
+            {history.some((item) => !item.readAt) && (
+              <Text
+                className="font-body-thai text-sm text-primary"
+                accessibilityLiveRegion="polite"
+              >
+                {en ? "Unread" : "ยังไม่ได้อ่าน"}
+              </Text>
+            )}
+          </Pressable>
+        )}
         {scoreFailed && showScores && (
           <Text accessibilityLiveRegion="polite" className="mt-4 font-body-thai text-sm text-muted">
             {en
@@ -713,12 +734,29 @@ function CommunityDashboard({
               </View>
             )}
 
-            <View className="mt-4 rounded-lg border border-border bg-surface p-6">
+            <View
+              className="mt-4 rounded-lg border border-border bg-surface p-6"
+              onLayout={(event) => {
+                inboxY.current = event.nativeEvent.layout.y;
+              }}
+            >
               <Text className="font-headline-thai text-3xl text-foreground">
                 {en ? "Notification history" : "ประวัติการแจ้งเตือน"}
               </Text>
               <View className="mt-4 gap-4">
-                {history.length === 0 && !failures.includes("history") ? (
+                {history.length === 0 && failures.includes("history") ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    className="min-h-12 justify-center"
+                    onPress={() => setRetry((value) => value + 1)}
+                  >
+                    <Text className="font-body-thai text-primary">
+                      {en
+                        ? "Could not load inbox. Try again"
+                        : "โหลดกล่องแจ้งเตือนไม่ได้ ลองอีกครั้ง"}
+                    </Text>
+                  </Pressable>
+                ) : history.length === 0 ? (
                   <Text className="font-body-thai text-sm text-muted">
                     {en ? "No notifications yet" : "ยังไม่มีการแจ้งเตือน"}
                   </Text>

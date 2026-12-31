@@ -255,9 +255,12 @@ The `prod` profile uses EAS environment `production` and update channel `prod`. 
 site URL, Supabase URL and Supabase publishable key in the project's public Expo variables.
 The app reads the project ID from its native config.
 
-For device delivery, configure APNs and FCM v1 in EAS Credentials, supply the Android
-`google-services.json` as `GOOGLE_SERVICES_JSON`, and configure protected push delivery with
-`EXPO_PUSH_ACCESS_TOKEN` on the API only. A successful device registration confirms that the
+Community includes an in-app inbox without any push credentials. A build with neither platform
+configured skips the system permission prompt and token registration. To enable push, configure
+protected delivery with `EXPO_PUSH_ACCESS_TOKEN` on the API only. For Android, configure FCM v1
+in EAS Credentials and supply `google-services.json` as `GOOGLE_SERVICES_JSON`. For iOS, configure
+APNs in EAS Credentials and set `GOAL_IOS_PUSH_ENABLED=true` on EAS. Rebuild each enabled
+platform. A successful device registration confirms that the
 device was saved. The response field `deliveryConfigured` checks for the API's delivery token.
 Verify delivery with an Expo ticket and receipt on a signed build.
 

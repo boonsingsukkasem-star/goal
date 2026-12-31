@@ -20,7 +20,10 @@ jest.mock("@/lib/auth/secure-storage", () => ({
     },
   },
 }));
-jest.mock("expo-constants", () => ({ easConfig: { projectId: "test" } }));
+jest.mock("expo-constants", () => ({
+  easConfig: { projectId: "test" },
+  expoConfig: { extra: { pushEnabled: { ios: true, android: true } } },
+}));
 jest.mock("expo-crypto", () => ({ randomUUID: () => "925ef6ea-7631-4f2f-89a9-690215be550d" }));
 jest.mock("expo-notifications", () => ({
   getPermissionsAsync: async () => ({ granted: true }),

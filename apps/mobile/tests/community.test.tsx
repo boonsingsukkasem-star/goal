@@ -7,7 +7,7 @@ import type {
   MatchFollowsResponse,
 } from "@goal-app/api-client";
 import { Stack, router, useLocalSearchParams } from "expo-router";
-import { Alert, Linking, Pressable, Text } from "react-native";
+import { Alert, Linking, Pressable, ScrollView, Text } from "react-native";
 
 import { goalApi } from "@/lib/api";
 import CommunityScreen from "../app/community";
@@ -458,6 +458,34 @@ describe("CommunityScreen", () => {
     await fireEvent.press(screen.getByText(/อ่านข่าว/));
     expect(screen.getByText("NEWS FEED")).toBeTruthy();
   });
+  it("keeps the inbox and alerts usable without any push configuration", async () => {
+    mockStatus = "inbox-only";
+    jest.mocked(goalApi.listMyNotifications).mockResolvedValueOnce({
+      data: [{ ...historyItem, status: "suppressed" }],
+      nextCursor: "older",
+    });
+    const screen = await renderRouter(routes, { initialUrl: "/?language=en" });
+    const scroll = jest.spyOn(ScrollView.prototype, "scrollTo").mockImplementation(() => {});
+    await fireEvent(screen.getByText("Notification history"), "layout", {
+      nativeEvent: { layout: { y: 680 } },
+    });
+    await fireEvent.press(screen.getByText("Open inbox"));
+    expect(scroll).toHaveBeenCalledWith({ y: 680, animated: true });
+    expect(screen.getByText("Unread")).toBeTruthy();
+    expect(screen.getByText(/In-app only/)).toBeTruthy();
+    expect(screen.queryByText(/Turn on notifications on this device/)).toBeNull();
+    expect(screen.getByLabelText("Goals")).toBeTruthy();
+    expect(mockEnable).not.toHaveBeenCalled();
+  });
+  it("retries a failed inbox from the notification history section", async () => {
+    jest
+      .mocked(goalApi.listMyNotifications)
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce({ data: [historyItem], nextCursor: null });
+    const screen = await renderRouter(routes, { initialUrl: "/?language=en" });
+    await fireEvent.press(await screen.findByText("Could not load inbox. Try again"));
+    expect(await screen.findByText(historyItem.title)).toBeTruthy();
+  });
   it("persists an inbox read and replaces the action with a read label", async () => {
     const id = "0198b135-d9d0-7000-8000-000000000003";
     jest.mocked(goalApi.listMyNotifications).mockResolvedValueOnce({
@@ -479,12 +507,15 @@ describe("CommunityScreen", () => {
       .mocked(goalApi.markMyNotificationRead)
       .mockResolvedValueOnce({ id, readAt: "2026-12-31T10:00:00Z" });
     const screen = await renderRouter(routes);
+    expect(screen.getByText("เปิดกล่องแจ้งเตือน")).toBeTruthy();
+    expect(screen.getByText("ยังไม่ได้อ่าน")).toBeTruthy();
     await fireEvent.press(await screen.findByText("ทำเครื่องหมายว่าอ่านแล้ว"));
     expect(goalApi.markMyNotificationRead).toHaveBeenCalledWith(
       id,
       expect.objectContaining({ signal: expect.anything() }),
     );
     expect(await screen.findByText("อ่านแล้ว")).toBeTruthy();
+    expect(screen.queryByText("ยังไม่ได้อ่าน")).toBeNull();
     expect(screen.queryByText("ทำเครื่องหมายว่าอ่านแล้ว")).toBeNull();
   });
   beforeEach(() => {

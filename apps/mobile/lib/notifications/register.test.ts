@@ -8,6 +8,7 @@ jest.mock("expo-notifications", () => ({ AndroidImportance: { NONE: 2 } }));
 function setup(
   options: {
     deliveryConfigured?: boolean;
+    pushEnabled?: boolean;
     enabled?: boolean;
     expoGo?: boolean;
     granted?: boolean;
@@ -63,6 +64,7 @@ function setup(
   const getUserId = jest.fn(async () => "member");
   const dependencies = {
     getUserId,
+    pushEnabled: options.pushEnabled ?? true,
     cancelRegistration,
     registrationId,
     expoGo: options.expoGo,
@@ -96,6 +98,25 @@ function setup(
 }
 
 describe("mobile push registration", () => {
+  it.each(["ios", "android"])(
+    "uses the inbox alone on %s until push is configured",
+    async (platform) => {
+      const { registrar, dependencies, requestPermission, registerDevice } = setup({
+        pushEnabled: false,
+        granted: false,
+      });
+      dependencies.platform = platform;
+      for (const intent of ["refresh", "follow", "resume", "enable"] as const) {
+        await expect(registrar.register("member", intent)).resolves.toBe("inbox-only");
+      }
+      expect(dependencies.getPermission).not.toHaveBeenCalled();
+      expect(dependencies.createAndroidChannel).not.toHaveBeenCalled();
+      expect(requestPermission).not.toHaveBeenCalled();
+      expect(dependencies.getToken).not.toHaveBeenCalled();
+      expect(registerDevice).not.toHaveBeenCalled();
+    },
+  );
+
   it("distinguishes a first launch from a permission denial without prompting", async () => {
     const { dependencies, registrar, requestPermission, registerDevice } = setup();
     dependencies.getPermission.mockResolvedValue({ granted: false, status: "undetermined" });

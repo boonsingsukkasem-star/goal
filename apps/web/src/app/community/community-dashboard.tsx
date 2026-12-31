@@ -278,6 +278,17 @@ function PersonalDashboard() {
   if (!loaded) return <Loading />;
   return (
     <div className="mt-8 grid gap-5 lg:grid-cols-2">
+      <a
+        className="flex min-h-12 items-center justify-between gap-2 border border-border bg-card px-4 py-3 font-semibold hover:border-primary focus-visible:outline-primary lg:col-span-2"
+        href="#notification-history"
+      >
+        เปิดกล่องแจ้งเตือน
+        {history.data.some((item) => !item.readAt) && (
+          <span className="text-sm text-primary" aria-live="polite">
+            ยังไม่ได้อ่าน
+          </span>
+        )}
+      </a>
       {scoreFailed && showScores && (
         <p className="lg:col-span-2 text-sm text-muted-foreground" role="status">
           อัปเดตสกอร์ไม่ได้ กำลังแสดงข้อมูลที่บันทึกไว้และจะลองใหม่อัตโนมัติ
@@ -567,7 +578,7 @@ function PersonalDashboard() {
         </Card>
       )}
 
-      <Card>
+      <Card id="notification-history" tabIndex={-1} className="scroll-mt-24">
         <CardHeader>
           <CardTitle>ประวัติการแจ้งเตือน</CardTitle>
         </CardHeader>

@@ -88,6 +88,10 @@ export default function AuthScreen() {
     const supabase = getSupabaseClient();
     if (!supabase) throw new Error("Authentication is not configured");
     if (signUp) {
+      if (!displayName.trim()) {
+        setMessage(en ? "Enter a display name." : "กรุณากรอกชื่อที่แสดง");
+        return false;
+      }
       const destination = authDestination(next, previousRoute(), language);
       await clearAuthDestinations();
       const { data, error } = await supabase.auth.signUp({

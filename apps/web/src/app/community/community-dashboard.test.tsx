@@ -139,12 +139,17 @@ it("refreshes only the inbox, keeping loaded pages and confirmed reads", async (
     .mockResolvedValueOnce({ data: [older], nextCursor: null });
   api.markRead.mockResolvedValueOnce({ id: first.id, readAt: "2026-12-31T09:15:00Z" });
   await act(async () => root.render(<CommunityDashboard />));
+  const inbox = document.querySelector('a[href="#notification-history"]');
+  expect(document.getElementById("notification-history")?.textContent).toContain(first.title);
+  expect(inbox?.textContent).toContain("ยังไม่ได้อ่าน");
   await act(async () => button("ทำเครื่องหมายว่าอ่านแล้ว").click());
+  expect(inbox?.textContent).not.toContain("ยังไม่ได้อ่าน");
   await act(async () => button("โหลดการแจ้งเตือนเพิ่มเติม").click());
   await act(async () => {
     await vi.advanceTimersByTimeAsync(30000);
   });
   expect(document.body.textContent).toContain(next.title);
+  expect(inbox?.textContent).toContain("ยังไม่ได้อ่าน");
   expect(document.body.textContent).toContain("เฉพาะในแอป");
   expect(document.body.textContent).toContain("อ่านแล้ว");
   await act(async () => button("โหลดการแจ้งเตือนเพิ่มเติม").click());

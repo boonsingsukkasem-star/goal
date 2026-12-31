@@ -460,6 +460,7 @@ describe("AI Compare", () => {
     await fireEvent.press(screen.getByText("Bob"));
     await fireEvent.press(screen.getByText("Sign in to use AI Compare"));
     await fireEvent.press(screen.getByText("New here? Create an account"));
+    await fireEvent.changeText(screen.getByPlaceholderText("Display name"), "Tester");
     await fireEvent.changeText(screen.getByPlaceholderText("Email"), "test@example.org");
     await fireEvent.changeText(
       screen.getByPlaceholderText("Password (8+ characters)"),
