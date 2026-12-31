@@ -89,6 +89,11 @@ const notificationActions = {
   analysis: { en: "View analysis →", th: "ดูบทวิเคราะห์ →" },
   match: { en: "View match →", th: "ดูการแข่งขัน →" },
 };
+const communityScoreClass = {
+  live: "text-primary",
+  confirmed: "text-foreground",
+  saved: "text-muted",
+};
 function MatchInfo({
   fixture,
   en,
@@ -98,14 +103,18 @@ function MatchInfo({
   fixture: PersonalizedFeedResponse["data"][number]["fixture"];
   en: boolean;
 }) {
-  const { status, score } = communityMatchInfo(fixture, en, offline);
+  const { status, score, scoreTone } = communityMatchInfo(fixture, en, offline);
   return (
     <>
       <Text className="font-label text-xs text-accent">
         {leagueLabel(fixture.league).toUpperCase()}
       </Text>
       <Text className="mt-1 font-body-thai text-foreground">{communityMatchName(fixture)}</Text>
-      {score && <Text className="mt-1 font-headline text-lg text-primary">{score}</Text>}
+      {score && (
+        <Text className={`mt-1 font-headline text-lg ${communityScoreClass[scoreTone]}`}>
+          {score}
+        </Text>
+      )}
       <Text className="mt-1 font-body-thai text-sm text-muted">{status}</Text>
     </>
   );

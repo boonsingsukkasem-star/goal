@@ -284,7 +284,8 @@ describe("CommunityScreen", () => {
     const screen = await renderRouter(routes, { initialUrl: "/?language=en" });
     expect(await screen.findByText(/Full-time.*1 Jan 2027.*00:00/)).toBeTruthy();
     expect(screen.getByText(/Saved score.*00:39/)).toBeTruthy();
-    expect(screen.getByText("0 : 0")).toBeTruthy();
+    expect(screen.getByText("0 : 0").props.className).toContain("text-muted");
+    expect(screen.getByText("0 : 1").props.className).toContain("text-foreground");
     expect(screen.queryByText(/LIVE ·/)).toBeNull();
   });
 
@@ -371,6 +372,7 @@ describe("CommunityScreen", () => {
     jest
       .mocked(goalApi.listMyNotifications)
       .mockResolvedValueOnce({ data: [], nextCursor: null })
+      .mockResolvedValueOnce({ data: [historyItem], nextCursor: null })
       .mockResolvedValueOnce({ data: [historyItem], nextCursor: null });
     const live = {
       ...fixture,
@@ -383,19 +385,27 @@ describe("CommunityScreen", () => {
         data: [{ fixture: live, reasons: ["favorite_team"] }],
         generatedAt: stamp,
       })
+      .mockRejectedValueOnce(new Error("offline"))
       .mockResolvedValueOnce({
         data: [{ fixture, reasons: ["favorite_team"] }],
         generatedAt: stamp,
       });
     const screen = await renderRouter(routes, { initialUrl: "/?language=en" });
     expect(screen.getByText(/LIVE · Second half/)).toBeTruthy();
+    expect(screen.getByText("0 : 0").props.className).toContain("text-primary");
     const initial = read.mock.calls.length;
+    await act(async () => {
+      mockReceive?.();
+    });
+    expect(screen.queryByText(/LIVE · Second half/)).toBeNull();
+    expect(screen.getByText("Saved score")).toBeTruthy();
+    expect(screen.getByText("0 : 0").props.className).toContain("text-muted");
     await act(async () => {
       mockReceive?.();
     });
     expect(screen.getByText(/Full-time/)).toBeTruthy();
     expect(screen.getByText(historyItem.title)).toBeTruthy();
-    expect(screen.getByText("0 : 1")).toBeTruthy();
+    expect(screen.getByText("0 : 1").props.className).toContain("text-foreground");
     expect(read).toHaveBeenCalledTimes(initial);
     await screen.unmount();
   });

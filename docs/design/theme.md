@@ -31,6 +31,11 @@ both clients and verify live, saved and refreshed rows. Match detail keeps the
 numeric score in the foreground color and uses primary for confirmed match
 status. Saved and unconfirmed status labels use the muted color until refreshed.
 
+Community and followed matches use primary for live scores, foreground for
+confirmed results and muted text for saved scores. A failed refresh removes the
+live label and changes the cached live score to muted. A confirmed final keeps
+its normal color. CI renders both clients and checks the score classes.
+
 ## Native brand assets
 
 The wordmark in `apps/web/public/brand/goal-logo.svg` is the source for the

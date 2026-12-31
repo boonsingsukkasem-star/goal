@@ -39,7 +39,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "
 import { matchAiHref, matchAlertHref } from "@/app/match/match-ai-link";
 import { newsHref, storyHref } from "@/components/news/news-links";
 import { FavoriteChip } from "@/components/community/favorite-chip";
-import { FollowedMatchRow } from "@/components/community/followed-match-row";
+import { communityScoreClass, FollowedMatchRow } from "@/components/community/followed-match-row";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -532,7 +532,7 @@ function PersonalDashboard() {
             </p>
           ) : (
             feed.map(({ fixture, reasons }) => {
-              const { status, score } = communityMatchInfo(
+              const { status, score, scoreTone } = communityMatchInfo(
                 fixture,
                 false,
                 failed.includes("Feed") || scoreFailures.feed,
@@ -547,7 +547,11 @@ function PersonalDashboard() {
                   <div className="mt-2 flex items-center justify-between gap-2">
                     <p className="min-w-0 font-semibold">{communityMatchName(fixture)}</p>
                     {score && (
-                      <span className="shrink-0 font-headline text-lg text-primary">{score}</span>
+                      <span
+                        className={`shrink-0 font-headline text-lg ${communityScoreClass[scoreTone]}`}
+                      >
+                        {score}
+                      </span>
                     )}
                   </div>
                   <p className="mt-1 text-xs text-muted-foreground">{status}</p>

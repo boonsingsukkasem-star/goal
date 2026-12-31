@@ -475,7 +475,7 @@ export function communityMatchInfo(
   },
   en = false,
   offline = false,
-) {
+): { status: string; score: string | null; scoreTone: "live" | "saved" | "confirmed" } {
   const code = fixture.state?.code ?? null;
   const saved = !fixture.isLive && !code && fixture.scoreObservedAt;
   const label = saved
@@ -490,10 +490,12 @@ export function communityMatchInfo(
     fixture.homeScore != null && fixture.awayScore != null && canShowMatchScore(code);
   if (fixture.isLive && offline)
     return {
+      scoreTone: "saved",
       status: hasScore ? (en ? "Saved score" : "สกอร์ที่บันทึกไว้") : matchStateName(null, en),
       score: hasScore ? fixture.homeScore + " : " + fixture.awayScore : null,
     };
   return {
+    scoreTone: fixture.isLive ? "live" : code ? "confirmed" : "saved",
     status:
       showTime && Number.isFinite(Date.parse(time))
         ? label + " · " + matchTime(time, en) + (en ? " ICT" : " เวลาไทย")

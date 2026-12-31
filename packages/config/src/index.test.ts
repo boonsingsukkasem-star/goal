@@ -153,10 +153,17 @@ describe("followed match status", () => {
   it("removes the live indication from a cached match on network failure", () => {
     const live = { ...match, isLive: true, state: { code: "HT" } };
     expect(communityMatchInfo(live, true).status).toContain("LIVE · Half-time");
-    expect(communityMatchInfo(live, true, true)).toEqual({ status: "Saved score", score: "0 : 0" });
+    expect(communityMatchInfo(live, true, true)).toEqual({
+      status: "Saved score",
+      score: "0 : 0",
+      scoreTone: "saved",
+    });
+    expect(communityMatchInfo(match, true, true).scoreTone).toBe("confirmed");
+    expect(communityMatchInfo(live, true).scoreTone).toBe("live");
     expect(communityMatchInfo({ ...live, awayScore: null }, false, true)).toEqual({
       status: "รออัปเดตผล",
       score: null,
+      scoreTone: "saved",
     });
   });
 });

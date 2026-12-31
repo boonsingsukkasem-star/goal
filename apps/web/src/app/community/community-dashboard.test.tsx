@@ -125,20 +125,34 @@ it("updates scores without touching preferences and cancels reads before an unfo
   const final = { ...fixture, isLive: false, state: { code: "FT" }, awayScore: 1 };
   api.feed
     .mockResolvedValueOnce({ data: [{ fixture, reasons: ["followed_match"] }] })
+    .mockRejectedValueOnce(new Error("offline"))
     .mockResolvedValueOnce({ data: [{ fixture: final, reasons: ["followed_match"] }] });
   api.listFollows
     .mockResolvedValueOnce({ data: [{ fixtureId: 42, fixture }] })
+    .mockRejectedValueOnce(new Error("offline"))
     .mockResolvedValueOnce({ data: [{ fixtureId: 42, fixture: final }] });
   await act(async () => root.render(<CommunityDashboard />));
   expect(document.body.textContent).toContain("LIVE · ครึ่งหลัง");
+  const scores = () =>
+    Array.from(document.querySelectorAll('a[href="/match/42"] span.font-headline'));
+  expect(scores()).toHaveLength(2);
+  for (const score of scores()) expect(score.classList.contains("text-primary")).toBe(true);
+  await act(async () => vi.advanceTimersByTimeAsync(60_000));
+  expect(document.body.textContent).not.toContain("LIVE · ครึ่งหลัง");
+  expect(document.body.textContent?.match(/สกอร์ที่บันทึกไว้/g)).toHaveLength(2);
+  expect(scores()).toHaveLength(2);
+  for (const score of scores())
+    expect(score.classList.contains("text-muted-foreground")).toBe(true);
   await act(async () => vi.advanceTimersByTimeAsync(60_000));
   expect(document.body.textContent?.match(/1 : 1/g)).toHaveLength(2);
+  for (const score of scores()) expect(score.classList.contains("text-foreground")).toBe(true);
   expect(api.read).toHaveBeenCalledTimes(1);
   api.listFollows.mockRejectedValueOnce(new Error("offline"));
   api.feed.mockRejectedValueOnce(new Error("offline"));
   await act(async () => vi.advanceTimersByTimeAsync(60_000));
   expect(document.body.textContent).toContain("อัปเดตสกอร์ไม่ได้");
   expect(document.body.textContent?.match(/1 : 1/g)).toHaveLength(2);
+  for (const score of scores()) expect(score.classList.contains("text-foreground")).toBe(true);
   let finish!: (data: unknown) => void;
   api.listFollows.mockReturnValueOnce(
     new Promise((resolve) => {
@@ -422,6 +436,16 @@ it("distinguishes scheduled fixtures, saved updates and final scores across Comm
   expect(row(43)).not.toContain("– : –");
   expect(row(44)).toMatch(/สกอร์ที่บันทึกไว้.*00:39/);
   expect(row(44)).toContain("0 : 0");
+  expect(
+    document
+      .querySelector('a[href="/match/42"] span.font-headline')
+      ?.classList.contains("text-foreground"),
+  ).toBe(true);
+  expect(
+    document
+      .querySelector('a[href="/match/44"] span.font-headline')
+      ?.classList.contains("text-muted-foreground"),
+  ).toBe(true);
 });
 
 it("patches one match switch and adopts the other switch changed by a second device", async () => {
