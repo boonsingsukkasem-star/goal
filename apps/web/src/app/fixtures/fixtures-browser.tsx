@@ -5,7 +5,12 @@ import {
   type FootballFixturePage,
   type FootballFixturePageDataItem,
 } from "@goal-app/api-client";
-import { getBangkokDayWindow, getDateKey, getFixtureRange } from "@goal-app/config";
+import {
+  calendarLiveExpiry,
+  getBangkokDayWindow,
+  getDateKey,
+  getFixtureRange,
+} from "@goal-app/config";
 import {
   Calendar as CalendarDays,
   NavArrowDown,
@@ -73,7 +78,18 @@ export function FixturesBrowser({
   }));
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(initialError);
-  const [feedIssue, setFeedIssue] = useState(() => calendarWarning(initial.feed));
+  const [scheduleIssue, setFeedIssue] = useState(() => calendarWarning(initial.feed));
+  const [liveUntil, setLiveUntil] = useState(() => calendarLiveExpiry(initial));
+  const expired = liveUntil === 0;
+  const feedIssue = scheduleIssue ?? (expired ? "ผลสดอาจล่าช้า" : null);
+  useEffect(() => {
+    if (liveUntil == null || expired) return;
+    const timer = window.setTimeout(
+      () => setLiveUntil((current) => (current === liveUntil ? 0 : current)),
+      Math.max(0, liveUntil - Date.now()),
+    );
+    return () => window.clearTimeout(timer);
+  }, [liveUntil, expired]);
   const pending = useRef<AbortController | null>(null);
   const { findLatest, finding, notice, resetLatest } = useLatestResultDate(pending);
 
@@ -88,6 +104,7 @@ export function FixturesBrowser({
       if (!nextCursor) {
         setView(target);
         setFixtures([]);
+        setLiveUntil(null);
         setCursor(null);
         if (!target.saved) setFeedIssue(null);
       }
@@ -111,6 +128,7 @@ export function FixturesBrowser({
         if (request.signal.aborted) return;
         setFixtures((current) => (nextCursor ? [...current, ...result.data] : result.data));
         setCursor(result.nextCursor);
+        setLiveUntil((previous) => calendarLiveExpiry(result, nextCursor ? previous : null));
         if (!target.saved || result.feed?.issueCode) setFeedIssue(calendarWarning(result.feed));
       } catch {
         if (!request.signal.aborted) setError(true);
@@ -247,7 +265,11 @@ export function FixturesBrowser({
                   </h2>
                   <div className="divide-y divide-border border border-border bg-surface shadow-lg">
                     {rows.map((fixture) => (
-                      <FixtureCalendarRow fixture={fixture} key={fixture.id} />
+                      <FixtureCalendarRow
+                        fixture={fixture}
+                        key={fixture.id}
+                        saved={expired || error}
+                      />
                     ))}
                   </div>
                 </section>

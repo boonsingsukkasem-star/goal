@@ -64,6 +64,52 @@ function hourly(liveUpdatedAt: string | null): FootballFixturePage {
   };
 }
 describe("Historical scores", () => {
+  it("expires a live calendar row and restores its live colors only after an updated response", async () => {
+    const data = [{ ...match, isLive: true, state: { id: 2, code: "1H", name: "First half" } }];
+    list.mockResolvedValueOnce({ ...hourly(new Date(Date.now() - 599000).toISOString()), data });
+    const screen = await renderRouter(routes, { initialUrl: "/fixtures?language=en" });
+    expect(screen.getByText("1H")).toBeTruthy();
+    await act(async () => jest.advanceTimersByTimeAsync(1100));
+    expect(screen.getByText("Saved score")).toBeTruthy();
+    expect(screen.getByText("2").props.className).toContain("text-foreground");
+    list.mockResolvedValue({ ...hourly(new Date().toISOString()), data });
+    await fireEvent.press(screen.getByText("Refresh fixtures"));
+    expect(screen.getByText("1H").props.className).toContain("text-destructive");
+  });
+  it.each(["/fixtures?language=en", "/?language=en"])(
+    "uses the web live badge and score colors on %s",
+    async (initialUrl) => {
+      list.mockResolvedValue({
+        ...hourly(new Date().toISOString()),
+        data: [{ ...match, isLive: true, state: { id: 2, code: "1H", name: "First half" } }],
+      });
+      const screen = await renderRouter(routes, { initialUrl });
+      const calendar = initialUrl.startsWith("/fixtures");
+      expect(screen.getByText("1H").props.className).toContain(
+        calendar ? "text-destructive" : "text-primary",
+      );
+      if (calendar) expect(screen.getByText("1H").props.className).toContain("border-destructive");
+      expect(screen.getByText("2").props.className).toContain(
+        calendar ? "text-primary" : "text-foreground",
+      );
+    },
+  );
+  it.each(["/fixtures?language=en", "/fixtures"])(
+    "stops highlighting the live score when updates fail on %s",
+    async (initialUrl) => {
+      list.mockResolvedValue({
+        ...empty,
+        data: [{ ...match, isLive: true, state: { id: 2, code: "1H", name: "First half" } }],
+      });
+      const screen = await renderRouter(routes, { initialUrl });
+      expect(screen.queryByText("1H")).toBeNull();
+      expect(
+        screen.getByText(initialUrl.endsWith("en") ? "Saved score" : "สกอร์ที่บันทึกไว้").props
+          .className,
+      ).toContain("text-muted");
+      expect(screen.getByText("2").props.className).toContain("text-foreground");
+    },
+  );
   it.each([
     ["/fixtures?language=en", "Penalties 0–3"],
     ["/", "จุดโทษ 0–3"],

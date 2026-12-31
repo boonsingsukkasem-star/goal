@@ -83,6 +83,85 @@ async function click(label: string) {
 }
 
 describe("match calendar interactions", () => {
+  it.each(["Home", "Fixtures"])(
+    "matches mobile live status and score colors in %s",
+    async (page) => {
+      const initial = { ...empty, data: [live] };
+      await render(
+        page === "Home" ? (
+          <HomeFixtureBoard initial={initial} todayKey="2026-12-31" />
+        ) : (
+          <FixturesBrowser
+            initial={initial}
+            initialError={false}
+            initialRange={getFixtureRange("today")}
+          />
+        ),
+      );
+      const link = document.querySelector('a[href="/match/42"]')!;
+      const status = Array.from(link.querySelectorAll("span")).find(
+        (el) => el.textContent === "ครึ่งแรก",
+      );
+      expect(
+        status?.classList.contains(page === "Home" ? "text-primary" : "text-destructive"),
+      ).toBe(true);
+      if (page === "Fixtures") {
+        expect(status?.classList.contains("border-destructive")).toBe(true);
+        const score = link.querySelector("div.font-headline");
+        expect(score?.textContent).toBe("2:1");
+        expect(score?.classList.contains("text-primary")).toBe(true);
+      }
+    },
+  );
+  it("expires a live calendar row without losing the score or treating the daily schedule as stale", async () => {
+    vi.setSystemTime(new Date("2026-12-31T16:39:59Z"));
+    await render(
+      <FixturesBrowser
+        initial={{ ...empty, data: [live], feed: hourly }}
+        initialError={false}
+        initialRange={getFixtureRange("today")}
+      />,
+    );
+    const link = () => document.querySelector('a[href="/match/42"]')!;
+    expect(link().querySelector(".animate-pulse")).toBeTruthy();
+    await act(async () => vi.advanceTimersByTimeAsync(1100));
+    expect(link().textContent).toContain("สกอร์ที่บันทึกไว้");
+    expect(link().querySelector(".animate-pulse")).toBeNull();
+    expect(document.body.textContent).not.toContain("24 ชั่วโมง");
+    list.mockResolvedValue({
+      ...empty,
+      data: [live],
+      feed: { ...hourly, liveUpdatedAt: new Date().toISOString() },
+    });
+    await click("โหลดตารางอีกครั้ง");
+    expect(link().querySelector(".animate-pulse")).toBeTruthy();
+  });
+  it.each(["Home", "Fixtures"])(
+    "retains the score without live indicators during outages in %s",
+    async (page) => {
+      const initial = { ...noFeed, data: [live] };
+      await render(
+        page === "Home" ? (
+          <HomeFixtureBoard initial={initial} todayKey="2026-12-31" />
+        ) : (
+          <FixturesBrowser
+            initial={initial}
+            initialError={false}
+            initialRange={getFixtureRange("today")}
+          />
+        ),
+      );
+      const link = document.querySelector('a[href="/match/42"]')!;
+      expect(link.textContent).toContain("สกอร์ที่บันทึกไว้");
+      expect(link.getAttribute("aria-label")).toContain("2–1");
+      expect(link.textContent).not.toContain("ครึ่งแรก");
+      expect(
+        link.querySelector(
+          ":scope > .text-primary,.text-destructive,.animate-pulse,.border-primary",
+        ),
+      ).toBeNull();
+    },
+  );
   it("displays separate shootout scores on Home and Fixtures, including the accessible result", async () => {
     const final = {
       ...live,

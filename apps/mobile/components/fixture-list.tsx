@@ -91,9 +91,13 @@ function FixtureRow({
     : saved && fixture.isLive
       ? en
         ? "Saved score"
-        : "ข้อมูลที่บันทึกไว้"
+        : calendar
+          ? "สกอร์ที่บันทึกไว้"
+          : "ข้อมูลที่บันทึกไว้"
       : fixtureLabel(fixture, en);
   const penalties = shootoutLabel(fixture, en);
+  const live = fixture.isLive && !saved && !fixture.scoreObservedAt;
+  const calendarLive = calendar && live;
   const league = [leagueLabel(fixture.league), fixture.stage?.name, fixture.round?.name]
     .filter(Boolean)
     .join(" · ");
@@ -125,11 +129,15 @@ function FixtureRow({
               )}
               <Text
                 className={
-                  fixture.scoreObservedAt
+                  fixture.scoreObservedAt || (fixture.isLive && saved)
                     ? "text-center font-body-thai text-xs text-muted"
-                    : fixture.isLive && !saved
-                      ? "text-center font-label text-sm text-primary"
-                      : "text-center font-label text-xs text-foreground"
+                    : calendarLive
+                      ? "border border-destructive px-1 py-0.5 text-center font-label text-xs text-destructive"
+                      : live
+                        ? "text-center font-label text-sm text-primary"
+                        : calendar
+                          ? "text-center font-label text-xs text-foreground"
+                          : "text-center font-label text-xs text-muted"
                 }
               >
                 {status ?? time}
@@ -150,7 +158,13 @@ function FixtureRow({
                       {name}
                     </Text>
                     {score != null && canShowMatchScore(fixture.state.code) && (
-                      <Text className="min-w-6 text-right font-headline text-xl text-foreground">
+                      <Text
+                        className={
+                          calendarLive
+                            ? "min-w-6 text-right font-headline text-xl text-primary"
+                            : "min-w-6 text-right font-headline text-xl text-foreground"
+                        }
+                      >
                         {score}
                       </Text>
                     )}
@@ -158,7 +172,15 @@ function FixtureRow({
                 );
               })}
               {penalties && (
-                <Text className="font-body-thai text-sm text-primary">{penalties}</Text>
+                <Text
+                  className={
+                    calendar
+                      ? "font-body-thai text-sm text-foreground"
+                      : "font-body-thai text-sm text-muted"
+                  }
+                >
+                  {penalties}
+                </Text>
               )}
             </View>
           </View>

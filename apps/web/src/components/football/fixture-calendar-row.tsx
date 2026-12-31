@@ -12,8 +12,16 @@ function fixtureTeams(fixture: CalendarFixture) {
   };
 }
 
-export function FixtureCalendarRow({ fixture }: { fixture: CalendarFixture }) {
+export function FixtureCalendarRow({
+  fixture,
+  saved = false,
+}: {
+  fixture: CalendarFixture;
+  saved?: boolean;
+}) {
   const { away, home } = fixtureTeams(fixture);
+  const live = fixture.isLive && !saved;
+  const status = saved && fixture.isLive ? "สกอร์ที่บันทึกไว้" : fixtureStatus(fixture);
   const hideScore = !canShowMatchScore(fixture.state.code);
   const score =
     !hideScore && fixture.homeScore != null && fixture.awayScore != null
@@ -22,11 +30,10 @@ export function FixtureCalendarRow({ fixture }: { fixture: CalendarFixture }) {
 
   return (
     <Link
-      aria-label={`${home} พบ ${away} · ${fixtureStatus(fixture)}${score}`}
+      aria-label={`${home} พบ ${away} · ${status}${score}`}
       className={cn(
         "group relative flex min-h-24 flex-col bg-surface transition-colors hover:bg-surface-elevated focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary sm:min-h-20 sm:flex-row",
-        fixture.isLive &&
-          "z-10 ring-1 ring-inset ring-primary shadow-[0_0_16px_rgb(234_234_0_/_0.14)]",
+        live && "z-10 ring-1 ring-inset ring-primary shadow-[0_0_16px_rgb(234_234_0_/_0.14)]",
       )}
       href={`/match/${fixture.id}`}
     >
@@ -34,17 +41,17 @@ export function FixtureCalendarRow({ fixture }: { fixture: CalendarFixture }) {
         <span className="max-w-full truncate font-label text-[0.65rem] font-bold tracking-[0.08em] text-muted-foreground uppercase">
           {leagueLabel(fixture.league)}
         </span>
-        {fixture.isLive ? (
+        {live ? (
           <span className="inline-flex items-center gap-1.5 border border-destructive px-2 py-0.5 font-label text-[0.65rem] font-bold text-destructive uppercase">
             <span aria-hidden="true" className="size-1.5 animate-pulse bg-destructive" />
-            {fixtureStatus(fixture)}
+            {status}
           </span>
         ) : (
           <time
             className="font-label text-xs font-bold text-foreground [overflow-wrap:anywhere]"
             dateTime={fixture.startsAt}
           >
-            {fixtureStatus(fixture)}
+            {status}
           </time>
         )}
       </div>
@@ -54,7 +61,7 @@ export function FixtureCalendarRow({ fixture }: { fixture: CalendarFixture }) {
         <div
           className={cn(
             "flex h-11 items-center justify-center border border-border bg-background font-headline text-2xl font-bold tracking-wider text-foreground transition-colors group-hover:border-primary/60",
-            fixture.isLive && "border-primary text-primary",
+            live && "border-primary text-primary",
           )}
         >
           <span>{hideScore ? "–" : (fixture.homeScore ?? "–")}</span>

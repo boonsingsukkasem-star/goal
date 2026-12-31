@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  calendarLiveExpiry,
   communityMatchInfo,
   favoriteLabel,
   teamContext,
@@ -14,6 +15,30 @@ import {
   recentMatchScore,
   shootoutLabel,
 } from "./index";
+
+it("never extends the previous live window when appending fixtures", () => {
+  const now = Date.parse("2026-12-31T10:00:00Z");
+  const page = { data: [{ isLive: true }], feed: { liveUpdatedAt: "2026-12-31T09:53:00Z" } };
+  const first = calendarLiveExpiry(page, null, now);
+  expect(first).toBe(now + 180000);
+  expect(
+    calendarLiveExpiry(
+      { ...page, feed: { liveUpdatedAt: new Date(now).toISOString() } },
+      first,
+      now,
+    ),
+  ).toBe(first);
+  expect(calendarLiveExpiry({ data: [{ isLive: false }] }, first, now)).toBe(first);
+  expect(calendarLiveExpiry(page, 0, now)).toBe(0);
+  expect(calendarLiveExpiry({ data: [] }, null, now)).toBeNull();
+  expect(calendarLiveExpiry({ ...page, feed: null }, null, now)).toBe(0);
+  expect(calendarLiveExpiry(page, null, now + 180000)).toBe(0);
+  expect(calendarLiveExpiry({ ...page, feed: { liveUpdatedAt: null } }, null, now)).toBe(0);
+  expect(calendarLiveExpiry({ ...page, feed: { liveUpdatedAt: "invalid" } }, null, now)).toBe(0);
+  expect(
+    calendarLiveExpiry({ ...page, feed: { ...page.feed, issueCode: "quota" } }, null, now),
+  ).toBe(0);
+});
 
 it("keeps older favorites readable and identifies missing entries without a live profile", () => {
   const player = { entityType: "player" as const, entityId: 44, name: "Alex" };

@@ -371,7 +371,15 @@ for (const platform of ["ios", "android"]) {
   }
   check(".active\\:bg-surface-elevated:active", "background-color", semantic.surfaceElevated);
   check(".border-border", "border-color", semantic.border);
-  for (const name of ["foreground", "muted", "primary", "accent", "primary-foreground"]) {
+  check(".border-destructive", "border-color", semantic.danger);
+  for (const name of [
+    "foreground",
+    "muted",
+    "primary",
+    "accent",
+    "primary-foreground",
+    "destructive",
+  ]) {
     check(".text-" + name, "color", resolved.colors[name]);
   }
   for (const [name, [font]] of Object.entries(native.fontFamily)) {
@@ -419,6 +427,9 @@ for (const [fg, bg] of [
   ["onPrimary", "primary"],
   ["onAccent", "accent"],
   ["onAccent", "danger"],
+  ["danger", "surface"],
+  ["danger", "surfaceElevated"],
+  ["danger", "navigation"],
   ...["foreground", "foregroundWarm", "muted", "primary", "accent"].flatMap((fg) =>
     ["background", "surface", "surfaceElevated", "navigation", "league"].map((bg) => [fg, bg]),
   ),

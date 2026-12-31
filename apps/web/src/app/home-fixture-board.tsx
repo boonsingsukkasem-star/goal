@@ -204,6 +204,9 @@ export function HomeFixtureBoard({
   const feedIssue = liveOnly ? feedIssueMessage(page.feed?.issueCode) : calendarWarning(page.feed);
   const recorded = liveOnly && page.data.some((fixture) => fixture.scoreObservedAt);
   const waitingForLive = liveOnly && !feedIssue && isLiveScanStale(page.feed);
+  const savedLive = Boolean(
+    failure || page.feed === null || page.feed?.issueCode || isLiveScanStale(page.feed),
+  );
   const groups = groupHomeFixtures(page.data, selection.saved ? "desc" : "asc");
   const tomorrow = shiftHomeDate(selection.date, 1);
 
@@ -405,9 +408,7 @@ export function HomeFixtureBoard({
               {group.fixtures.map((fixture) => {
                 const { home, away } = getFixtureTeams(fixture);
                 const status =
-                  liveOnly && fixture.isLive && (failure || waitingForLive || feedIssue)
-                    ? "สกอร์ที่บันทึกไว้"
-                    : fixtureStatus(fixture);
+                  fixture.isLive && savedLive ? "สกอร์ที่บันทึกไว้" : fixtureStatus(fixture);
                 const showScore = canShowMatchScore(fixture.state.code);
                 const score =
                   showScore && fixture.homeScore != null && fixture.awayScore != null
@@ -421,7 +422,7 @@ export function HomeFixtureBoard({
                     key={fixture.id}
                   >
                     <span
-                      className={`border-r border-border pr-3 text-center text-xs font-bold [overflow-wrap:anywhere] ${fixture.isLive && !failure && !waitingForLive && !feedIssue ? "text-primary" : "text-muted-foreground"}`}
+                      className={`border-r border-border pr-3 text-center text-xs font-bold [overflow-wrap:anywhere] ${fixture.isLive && !savedLive ? "text-primary" : "text-muted-foreground"}`}
                     >
                       {status}
                     </span>

@@ -23,6 +23,12 @@ Use square tabs and score rows. Keep a single heading for consecutive fixtures
 in the same competition, season, stage and round. Show kickoff in Bangkok time
 and keep missing scores distinct from a recorded zero.
 
+Home uses a primary live label with ordinary score text. Fixtures uses a
+destructive label and border with primary live scores. After an update failure
+or ten minutes without a fresh observation, retain the score and remove live
+emphasis. The Mobile theme workflow runs `pnpm test:theme:fixtures` to render
+both clients and verify live, saved and refreshed rows.
+
 ## Native brand assets
 
 The wordmark in `apps/web/public/brand/goal-logo.svg` is the source for the

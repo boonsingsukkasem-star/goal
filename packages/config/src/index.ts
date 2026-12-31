@@ -9,6 +9,25 @@ export const appConfig = {
 
 export const defaultTimeZone = "Asia/Bangkok";
 
+// A page of fixtures can stay on screen much longer than the API live window.
+// Loading another page must not extend the first page's freshness.
+export function calendarLiveExpiry(
+  page: {
+    data: readonly { isLive: boolean }[];
+    feed?: { liveUpdatedAt: string | null; issueCode?: string | null } | null;
+  },
+  previous: number | null = null,
+  now = Date.now(),
+) {
+  if (!page.data.some((row) => row.isLive)) return previous;
+  const checked = page.feed === undefined ? now : Date.parse(page.feed?.liveUpdatedAt ?? "");
+  const expiry =
+    page.feed?.issueCode || !Number.isFinite(checked) || now - checked >= 600_000
+      ? 0
+      : Math.min(now, checked) + 600_000;
+  return previous === null ? expiry : Math.min(previous, expiry);
+}
+
 export function catalogEmptyMessage(query: string, en = false) {
   if (/[ก-๛]/.test(query))
     return en ? "No results. Try the English name." : "ไม่พบข้อมูล ลองใช้ชื่อภาษาอังกฤษ";

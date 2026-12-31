@@ -2,6 +2,7 @@ import { semanticColors } from "@goal-app/design-tokens";
 import type { FootballFixturePageDataItem } from "@goal-app/api-client";
 import {
   defaultTimeZone,
+  calendarLiveExpiry,
   getDateKey,
   getBangkokDayWindow,
   getFixtureRange,
@@ -42,7 +43,19 @@ function Calendar({ historyDate, en }: { historyDate?: string; en: boolean }) {
   const locale = en ? "en-GB" : "th-TH";
   const [mode, setMode] = useState<RangeMode>(historyDate ? "history" : "today");
   const [dateKey, setDateKey] = useState(() => historyDate ?? getDateKey());
-  const [warning, setWarning] = useState<string | null>(null);
+  const [calendarWarning, setWarning] = useState<string | null>(null);
+  const [liveUntil, setLiveUntil] = useState<number | null>(null);
+  const expired = liveUntil === 0;
+  const warning =
+    calendarWarning ?? (expired ? (en ? "Live scores may be delayed." : "ผลสดอาจล่าช้า") : null);
+  useEffect(() => {
+    if (liveUntil == null || expired) return;
+    const timer = setTimeout(
+      () => setLiveUntil((current) => (current === liveUntil ? 0 : current)),
+      Math.max(0, liveUntil - Date.now()),
+    );
+    return () => clearTimeout(timer);
+  }, [liveUntil, expired]);
   const [fixtures, setFixtures] = useState<FootballFixturePageDataItem[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -66,6 +79,7 @@ function Calendar({ historyDate, en }: { historyDate?: string; en: boolean }) {
       setFixtures([]);
       setCursor(null);
       setWarning(null);
+      setLiveUntil(null);
     }
     try {
       const finished = selectedMode === "results" || selectedMode === "history";
@@ -93,6 +107,7 @@ function Calendar({ historyDate, en }: { historyDate?: string; en: boolean }) {
       setFixtures((current) => (nextCursor ? [...current, ...result.data] : result.data));
       setCursor(result.nextCursor);
       setWarning(feedWarning(result.feed, false, en));
+      setLiveUntil((previous) => calendarLiveExpiry(result, nextCursor ? previous : null));
     } catch {
       if (!request.signal.aborted) setError(true);
     } finally {
@@ -215,7 +230,7 @@ function Calendar({ historyDate, en }: { historyDate?: string; en: boolean }) {
           </Text>
         ) : (
           <View className="mt-7 gap-3">
-            <FixtureList fixtures={fixtures} en={en} calendar />
+            <FixtureList fixtures={fixtures} en={en} calendar saved={expired || error} />
           </View>
         )}
         {!loading && fixtures.length === 0 && (
