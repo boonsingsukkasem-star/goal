@@ -27,10 +27,14 @@ physical-device evidence remain external promotion gates.
   reconciliation Cron.
 - Expo push tickets and receipt processing, automatic `DeviceNotRegistered` invalidation, a maximum
   of ten active devices per account, and 30-day history/delivery retention.
-- Permission is requested only after a native user follows a match. Native device registration is
+- Permission is requested after a native user follows a match with alerts enabled or explicitly
+  turns on device notifications in Community. Native device registration is
   refreshed without prompting on authenticated app startup/foreground, rotated tokens disable the
   previous device, Android creates its notification channel before prompting, notification taps
   deep-link to the match, and denial does not block core football features.
+- A muted Android Match updates channel takes precedence over the app-wide permission. Open
+  Android settings from Community to enable it again. When Expo delivery is unconfigured, new
+  alerts remain in the in-app inbox. Enabling delivery later does not replay these alerts.
 - Next.js and Expo community dashboards, favorite/follow management, personalized feed,
   notification history/preferences, and match-page Follow/Fan Heatmap controls. Both clients use
   the Orval-generated Fetch client; there are no handwritten endpoint calls.

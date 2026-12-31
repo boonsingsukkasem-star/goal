@@ -10,6 +10,7 @@ on:
       - "packages/design-tokens/**"
       - "scripts/check-theme.mjs"
       - "scripts/mobile-brand.mjs"
+      - "scripts/check-mobile-native.mjs"
       - "package.json"
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
@@ -34,3 +35,4 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - run: pnpm test:theme
+      - run: pnpm test:mobile-native

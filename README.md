@@ -353,6 +353,10 @@ pnpm audit:prod
 
 `pnpm test:theme` checks [mobile and web brand consistency](docs/design/theme.md). It runs on pushes to `main` and as the first step of `pnpm check`.
 
+`pnpm test:mobile-native` checks Expo's resolved Android backup rules, notification channel,
+iOS push environment and callback schemes offline. It runs in the same workflow and in
+`pnpm test:security`. Delivery still needs a signed device build and real provider credentials.
+
 `pnpm check` also runs security regression checks, secret scanning, Orval drift detection, lint, type checking,
 tests, production builds, and the API production-artifact smoke test across the monorepo.
 

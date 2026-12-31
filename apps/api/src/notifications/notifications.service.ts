@@ -545,17 +545,27 @@ export class NotificationsService {
       const devices = (eligible ?? []).filter(
         (device) => !previous?.length || retryIds.has(device.id),
       );
-      if (devices.length === 0) {
+      // A missing delivery credential is an inbox-only installation. Do not
+      // retry new alerts until they are stale or rewrite earlier Expo attempts.
+      const inboxOnly =
+        !previous?.length && !this.config.get("EXPO_PUSH_ACCESS_TOKEN", { infer: true });
+      if (devices.length === 0 || inboxOnly) {
         if (accepted.length) {
           await this.markAccepted(job, pendingIds);
           return;
         }
         const { error: suppressError } = await client
           .from("notifications")
-          .update({ status: "suppressed", error_code: "NO_DEVICE" })
+          .update({
+            status: "suppressed",
+            error_code: devices.length ? "PUSH_NOT_CONFIGURED" : "NO_DEVICE",
+          })
           .eq("id", job.notificationId)
-          .eq("generation_id", job.generationId);
+          .eq("generation_id", job.generationId)
+          .eq("status", "sending");
         if (suppressError) this.unavailable();
+        if (devices.length)
+          this.logger.warn({ status: "push_not_configured", notificationId: job.notificationId });
         return;
       }
 

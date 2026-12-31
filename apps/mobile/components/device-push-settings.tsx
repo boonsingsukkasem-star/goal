@@ -5,6 +5,14 @@ import { pushDevice } from "@/lib/notifications/register";
 
 const pushStatus = {
   checking: { en: "Checking notification settings…", th: "กำลังตรวจสอบการแจ้งเตือน…" },
+  "not-requested": {
+    en: "Turn on notifications to get match alerts on this device.",
+    th: "เปิดการแจ้งเตือนเพื่อรับผลการแข่งขันบนอุปกรณ์นี้",
+  },
+  "channel-blocked": {
+    en: "The Match updates channel is off. Turn it on in Android notification settings.",
+    th: "ช่องแจ้งเตือนการแข่งขัน (Match updates) ปิดอยู่ เปิดได้ในการตั้งค่าการแจ้งเตือนของ Android",
+  },
   "delivery-unavailable": {
     en: "Device registered. The server cannot send push notifications yet. Your inbox is available below.",
     th: "ลงทะเบียนอุปกรณ์แล้ว แต่เซิร์ฟเวอร์ยังส่งการแจ้งเตือนไม่ได้ ดูประวัติด้านล่างได้",
@@ -34,6 +42,12 @@ export function DevicePushSettings({ userId, en }: { userId: string; en: boolean
   const registered = status === "registered" || status === "delivery-unavailable";
   const removing = status === "removal-failed";
 
+  function openSettings() {
+    void Linking.openSettings().catch(() =>
+      Alert.alert(en ? "Could not open settings" : "เปิดการตั้งค่าไม่ได้"),
+    );
+  }
+
   async function change(enabled: boolean) {
     setBusy(true);
     try {
@@ -50,10 +64,7 @@ export function DevicePushSettings({ userId, en }: { userId: string; en: boolean
             { text: en ? "Cancel" : "ยกเลิก", style: "cancel" },
             {
               text: en ? "Open settings" : "เปิดการตั้งค่า",
-              onPress: () =>
-                void Linking.openSettings().catch(() =>
-                  Alert.alert(en ? "Could not open settings" : "เปิดการตั้งค่าไม่ได้"),
-                ),
+              onPress: openSettings,
             },
           ],
         );
@@ -91,17 +102,27 @@ export function DevicePushSettings({ userId, en }: { userId: string; en: boolean
       <Text className="mt-2 font-body-thai text-sm text-muted" accessibilityLiveRegion="polite">
         {pushStatus[status][en ? "en" : "th"]}
       </Text>
-      {!registered && !removing && status !== "checking" && (
-        <Pressable
-          accessibilityRole="button"
-          disabled={busy}
-          className="mt-2 py-2"
-          onPress={() => void change(true)}
-        >
+      {status === "channel-blocked" ? (
+        <Pressable accessibilityRole="button" className="mt-2 py-2" onPress={openSettings}>
           <Text className="font-body-thai text-primary">
-            {en ? "Turn on notifications on this device" : "เปิดการแจ้งเตือนบนอุปกรณ์นี้"}
+            {en ? "Open settings" : "เปิดการตั้งค่า"}
           </Text>
         </Pressable>
+      ) : (
+        !registered &&
+        !removing &&
+        status !== "checking" && (
+          <Pressable
+            accessibilityRole="button"
+            disabled={busy}
+            className="mt-2 py-2"
+            onPress={() => void change(true)}
+          >
+            <Text className="font-body-thai text-primary">
+              {en ? "Turn on notifications on this device" : "เปิดการแจ้งเตือนบนอุปกรณ์นี้"}
+            </Text>
+          </Pressable>
+        )
       )}
       {(registered || removing || status === "failed") && (
         <Pressable

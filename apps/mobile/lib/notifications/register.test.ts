@@ -3,7 +3,7 @@ import { describe, expect, it, jest } from "@jest/globals";
 
 import { createPushRegistrar, PushRemovalError } from "./register";
 
-jest.mock("expo-notifications", () => ({}));
+jest.mock("expo-notifications", () => ({ AndroidImportance: { NONE: 2 } }));
 
 function setup(
   options: {
@@ -66,11 +66,15 @@ function setup(
     cancelRegistration,
     registrationId,
     expoGo: options.expoGo,
-    createAndroidChannel: jest.fn(async () => {
+    createAndroidChannel: jest.fn(async (): Promise<{ importance: number } | null> => {
       order.push("channel");
       return null;
     }),
-    getPermission: jest.fn(async () => ({ granted: options.granted ?? true })),
+    getPermission: jest.fn(
+      async (): Promise<{ granted: boolean; status?: string; canAskAgain?: boolean }> => ({
+        granted: options.granted ?? true,
+      }),
+    ),
     getToken: jest.fn(async () => "ExpoPushToken[current]"),
     platform: "android",
     registerDevice,
@@ -92,6 +96,38 @@ function setup(
 }
 
 describe("mobile push registration", () => {
+  it("distinguishes a first launch from a permission denial without prompting", async () => {
+    const { dependencies, registrar, requestPermission, registerDevice } = setup();
+    dependencies.getPermission.mockResolvedValue({ granted: false, status: "undetermined" });
+    await expect(registrar.register("member", "refresh")).resolves.toBe("not-requested");
+    expect(requestPermission).not.toHaveBeenCalled();
+    expect(registerDevice).not.toHaveBeenCalled();
+    await expect(registrar.register("member", "enable")).resolves.toBe("registered");
+    expect(requestPermission).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not keep asking for a permission the OS can no longer prompt for", async () => {
+    const { dependencies, registrar, requestPermission, registerDevice } = setup();
+    dependencies.getPermission.mockResolvedValue({ granted: false, canAskAgain: false });
+    await expect(registrar.register("member", "enable")).resolves.toBe("denied");
+    expect(requestPermission).not.toHaveBeenCalled();
+    expect(registerDevice).not.toHaveBeenCalled();
+  });
+
+  it("retires a blocked Android match channel and restores delivery after Settings", async () => {
+    const { dependencies, registrar, requestPermission, registerDevice, removeDevice } = setup({
+      previousDeviceId: "old",
+    });
+    dependencies.createAndroidChannel.mockResolvedValueOnce({ importance: 2 });
+    await expect(registrar.register("member", "refresh")).resolves.toBe("channel-blocked");
+    expect(removeDevice).toHaveBeenCalledWith("old", "member", expect.anything());
+    expect(requestPermission).not.toHaveBeenCalled();
+    expect(registerDevice).not.toHaveBeenCalled();
+    expect(dependencies.getToken).not.toHaveBeenCalled();
+    await expect(registrar.register("member", "resume")).resolves.toBe("registered");
+    expect(registerDevice).toHaveBeenCalledTimes(1);
+  });
+
   it("does not require a cancellation after an older API rejects the registration DTO", async () => {
     const { dependencies, registrar, registerDevice, storage } = setup();
     registerDevice.mockRejectedValueOnce(

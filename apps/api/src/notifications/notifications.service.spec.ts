@@ -505,7 +505,7 @@ describe("NotificationsService outbox", () => {
     );
   });
 
-  function deliverySetup() {
+  function deliverySetup(accessToken = "expo-access-token") {
     const upsert = vi.fn().mockResolvedValue({ error: null });
     const updateNotification = vi.fn(() => notificationUpdate);
     const existing = {
@@ -585,7 +585,7 @@ describe("NotificationsService outbox", () => {
     const config = {
       get: (key: string) =>
         ({
-          EXPO_PUSH_ACCESS_TOKEN: "expo-access-token",
+          EXPO_PUSH_ACCESS_TOKEN: accessToken,
           EXPO_PUSH_BASE_URL: "https://exp.host/--/api/v2",
           EXPO_PUSH_TIMEOUT_MS: 5_000,
         })[key],
@@ -624,6 +624,22 @@ describe("NotificationsService outbox", () => {
       rpc,
     };
   }
+
+  it("keeps new alerts in the inbox without retrying an unconfigured Expo sender", async () => {
+    const { service, fetchMock, updateNotification, publish, upsert } = deliverySetup("");
+    try {
+      await service.process(payload);
+      expect(updateNotification).toHaveBeenCalledExactlyOnceWith({
+        status: "suppressed",
+        error_code: "PUSH_NOT_CONFIGURED",
+      });
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(publish).not.toHaveBeenCalled();
+      expect(upsert).not.toHaveBeenCalled();
+    } finally {
+      fetchMock.mockRestore();
+    }
+  });
 
   it.each([true, false, "offline"] as const)(
     "rechecks a delayed news alert before Expo delivery (%s)",

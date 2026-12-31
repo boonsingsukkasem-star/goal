@@ -22,7 +22,15 @@ export class PushRemovalError extends Error {}
 class PushDeactivationError extends PushRemovalError {}
 
 type PushRegistrationResult =
-  "registered" | "delivery-unavailable" | "denied" | "disabled" | "unsupported" | "signing-out";
+  | "registered"
+  | "delivery-unavailable"
+  | "denied"
+  | "disabled"
+  | "unsupported"
+  | "signing-out"
+  | "not-requested"
+  | "channel-blocked";
+type DevicePermission = { granted: boolean; status?: string; canAskAgain?: boolean };
 type PushStatus = PushRegistrationResult | "checking" | "failed" | "removal-failed";
 type RegistrationIntent = "refresh" | "resume" | "follow" | "enable";
 
@@ -33,8 +41,8 @@ interface PushRegistrarDependencies {
     userId: string,
     signal: AbortSignal,
   ) => Promise<unknown>;
-  createAndroidChannel: () => Promise<unknown>;
-  getPermission: () => Promise<{ granted: boolean }>;
+  createAndroidChannel: () => Promise<{ importance: number } | null>;
+  getPermission: () => Promise<DevicePermission>;
   getToken: () => Promise<string>;
   getUserId: () => Promise<string | undefined>;
   expoGo?: boolean;
@@ -50,7 +58,7 @@ interface PushRegistrarDependencies {
     signal: AbortSignal,
   ) => Promise<{ device: { id: string; enabled?: boolean }; deliveryConfigured?: boolean }>;
   removeDevice: (deviceId: string, userId: string, signal: AbortSignal) => Promise<unknown>;
-  requestPermission: () => Promise<{ granted: boolean }>;
+  requestPermission: () => Promise<DevicePermission>;
   storage: Pick<typeof secureSessionStorage, "getItem" | "setItem" | "removeItem">;
   timezone: () => string;
 }
@@ -170,14 +178,23 @@ export function createPushRegistrar(dependencies: PushRegistrarDependencies) {
       }
       await dependencies.storage.removeItem(disabledKey(userId));
     }
-    if (dependencies.platform === "android") await dependencies.createAndroidChannel();
+    const channel = platform === "android" ? await dependencies.createAndroidChannel() : null;
     const current = await dependencies.getPermission();
     const permission =
-      current.granted || !promptRequested ? current : await dependencies.requestPermission();
+      current.granted || !promptRequested || current.canAskAgain === false
+        ? current
+        : await dependencies.requestPermission();
     if ((await dependencies.getUserId()) !== userId) return "signing-out";
     if (!permission.granted) {
       await removeTrackedDevices(userId);
-      return "denied";
+      return permission.status === "undetermined" && permission.canAskAgain !== false
+        ? "not-requested"
+        : "denied";
+    }
+    // Android lets the user mute match-updates independently of the app permission.
+    if (channel && channel.importance === Notifications.AndroidImportance.NONE) {
+      await removeTrackedDevices(userId);
+      return "channel-blocked";
     }
     const keys = deviceKeys(userId);
     await cancelUnconfirmed(userId);
@@ -235,9 +252,21 @@ export function createPushRegistrar(dependencies: PushRegistrarDependencies) {
       // but don't submit a second registration if the running request saw the same decision.
       return registration.result.then(
         async (state) => {
-          if (state === "registered" || state === "delivery-unavailable" || state === "denied") {
-            if ((await dependencies.getPermission()).granted !== (state !== "denied"))
-              return register(userId, "refresh");
+          if (state === "channel-blocked") return register(userId, "refresh");
+          if (
+            state === "registered" ||
+            state === "delivery-unavailable" ||
+            state === "denied" ||
+            state === "not-requested"
+          ) {
+            const permission = await dependencies.getPermission();
+            const authorized = state === "registered" || state === "delivery-unavailable";
+            if (permission.granted !== authorized) return register(userId, "refresh");
+            if (authorized && dependencies.platform === "android") {
+              const channel = await dependencies.createAndroidChannel();
+              if (channel && channel.importance === Notifications.AndroidImportance.NONE)
+                return register(userId, "refresh");
+            }
           }
           return state;
         },

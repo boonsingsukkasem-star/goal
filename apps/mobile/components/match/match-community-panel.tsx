@@ -196,7 +196,13 @@ function FanPanel({
             ? "Following match. The server cannot send notifications yet."
             : "ติดตามแมตช์แล้ว เซิร์ฟเวอร์ยังส่งการแจ้งเตือนมายังอุปกรณ์ไม่ได้",
         );
-      else if (push === "denied")
+      else if (push === "channel-blocked")
+        setMessage(
+          en
+            ? "Following match. Turn on Match updates in Android notification settings."
+            : "ติดตามแมตช์แล้ว เปิดช่อง Match updates ในการตั้งค่าการแจ้งเตือนของ Android เพื่อรับข้อความ",
+        );
+      else if (push === "denied" || push === "not-requested")
         setMessage(
           en
             ? "Following match. Allow notifications on your device."

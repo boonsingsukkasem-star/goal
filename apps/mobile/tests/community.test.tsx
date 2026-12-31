@@ -7,7 +7,7 @@ import type {
   MatchFollowsResponse,
 } from "@goal-app/api-client";
 import { Stack, router, useLocalSearchParams } from "expo-router";
-import { Alert, Pressable, Text } from "react-native";
+import { Alert, Linking, Pressable, Text } from "react-native";
 
 import { goalApi } from "@/lib/api";
 import CommunityScreen from "../app/community";
@@ -491,6 +491,8 @@ describe("CommunityScreen", () => {
     favorites.mockReset().mockRejectedValue(new Error("offline"));
     feed.mockReset().mockResolvedValue({ data: [], generatedAt: stamp });
     jest.mocked(goalApi.removeMyFavorite).mockReset();
+    mockEnable.mockClear();
+    mockDisable.mockClear();
     mockStatus = "registered";
     jest
       .mocked(goalApi.listMyNotifications)
@@ -517,6 +519,23 @@ describe("CommunityScreen", () => {
     await fireEvent.press(screen.getByText("เปิดการแจ้งเตือนบนอุปกรณ์นี้"));
     expect(mockEnable).toHaveBeenCalledWith("member");
     expect(save).not.toHaveBeenCalled();
+  });
+  it("offers the first permission prompt without telling the user they blocked it", async () => {
+    mockStatus = "not-requested";
+    const screen = await renderRouter(routes);
+    expect(screen.getByText(/เปิดการแจ้งเตือนเพื่อรับ/)).toBeTruthy();
+    expect(screen.queryByText(/ยังไม่ได้อนุญาต/)).toBeNull();
+    await fireEvent.press(screen.getByText("เปิดการแจ้งเตือนบนอุปกรณ์นี้"));
+    expect(mockEnable).toHaveBeenCalledWith("member");
+  });
+  it("opens system settings for a blocked match channel without requesting another token", async () => {
+    mockStatus = "channel-blocked";
+    const settings = jest.spyOn(Linking, "openSettings").mockResolvedValue(undefined);
+    const screen = await renderRouter(routes);
+    expect(screen.getByText(/ช่องแจ้งเตือนการแข่งขัน/)).toBeTruthy();
+    await fireEvent.press(screen.getByText("เปิดการตั้งค่า"));
+    expect(settings).toHaveBeenCalledTimes(1);
+    expect(mockEnable).not.toHaveBeenCalled();
   });
   it("explains an unsupported runtime without offering a broken permission button", async () => {
     mockStatus = "unsupported";

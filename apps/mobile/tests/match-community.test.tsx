@@ -63,7 +63,7 @@ describe("match fan presence", () => {
     jest.useRealTimers();
   });
 
-  it.each([null, "disabled", "unsupported"] as const)(
+  it.each([null, "disabled", "unsupported", "channel-blocked"] as const)(
     "follows without claiming unavailable notifications are enabled (%s)",
     async (status) => {
       const enabled = status !== null;
@@ -89,7 +89,9 @@ describe("match fan presence", () => {
           screen.getByText(
             status === "disabled"
               ? /คุณปิดการแจ้งเตือนบนอุปกรณ์นี้ไว้/
-              : /ติดตามแมตช์แล้ว.*ไม่รองรับ/,
+              : status === "channel-blocked"
+                ? /เปิดช่อง Match updates/
+                : /ติดตามแมตช์แล้ว.*ไม่รองรับ/,
           ),
         ).toBeTruthy();
       } else expect(registerPushAfterFollow).not.toHaveBeenCalled();
