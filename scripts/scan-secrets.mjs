@@ -18,7 +18,7 @@ const rules = [
   ["Supabase secret key", /\bsb_secret_[A-Za-z0-9_-]{20,}\b/g],
   [
     "committed environment secret",
-    /^(?:SUPABASE_SECRET_KEY|SUPABASE_SERVICE_ROLE_KEY|SPORTMONKS_API_TOKEN|APPLE_PRIVATE_KEY_BASE64|CRON_SECRET)=(?!\s*$|<|\$\{|replace-)[^\s#]{12,}$/gm,
+    /^(?:SUPABASE_SECRET_KEY|SUPABASE_SERVICE_ROLE_KEY|API_FOOTBALL_API_KEY|OPENAI_API_KEY|SPORTMONKS_API_TOKEN|APPLE_PRIVATE_KEY_BASE64|CRON_SECRET)=(?!\s*$|<|\$\{|replace-)[^\s#]{12,}$/gm,
   ],
 ];
 

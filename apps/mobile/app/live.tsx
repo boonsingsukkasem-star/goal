@@ -1,15 +1,17 @@
-import type { FootballFixturePageDataItem } from "@goal-app/api-client";
+import type { FootballFixturePage, FootballFixturePageDataItem } from "@goal-app/api-client";
 import { StatusBar } from "expo-status-bar";
-import { Link, useIsFocused } from "expo-router";
+import { Link, useIsFocused, useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { LatestResultsButton } from "@/components/latest-results-button";
 import { goalApi } from "@/lib/api";
-import { feedWarning } from "@/lib/fixture-status";
+import { feedWarning, liveCheckInfo } from "@/lib/fixture-status";
 
 export default function LiveScreen() {
+  const { language } = useLocalSearchParams<{ language?: string }>();
+  const en = language === "en";
   const [fixtures, setFixtures] = useState<FootballFixturePageDataItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -18,7 +20,9 @@ export default function LiveScreen() {
   const focused = useIsFocused();
   const [pages, setPages] = useState(1);
   const [more, setMore] = useState(false);
-  const [warning, setWarning] = useState<string | null>(null);
+  const [feed, setFeed] = useState<FootballFixturePage["feed"]>();
+  const warning = feedWarning(feed, true, en);
+  const timing = liveCheckInfo(feed, en);
   const [refreshing, setRefreshing] = useState(false);
 
   useEffect(() => {
@@ -38,7 +42,7 @@ export default function LiveScreen() {
             order: "asc",
           });
           if (!active) return;
-          if (i === 0) setWarning(feedWarning(page.feed, true));
+          if (i === 0) setFeed(page.feed);
           for (const fixture of page.data) rows.set(fixture.id, fixture);
           cursor = page.nextCursor ?? undefined;
           if (!cursor) break;
@@ -68,25 +72,37 @@ export default function LiveScreen() {
       <StatusBar style="light" />
       <ScrollView contentContainerClassName="px-5 pb-10 pt-4">
         <View className="flex-row items-center justify-between border-b border-border pb-4">
-          <Link href="/" className="font-headline text-2xl text-foreground">
+          <Link
+            href={en ? "/?language=en" : "/"}
+            className="font-headline text-2xl text-foreground"
+          >
             GOAL
           </Link>
           <View className="rounded-full bg-primary px-3 py-1.5">
-            <Text className="font-label text-xs text-black">● LIVE</Text>
+            <Text className="font-label text-xs text-black">
+              {error || warning ? "LIVE SCORES" : "● LIVE"}
+            </Text>
           </View>
         </View>
         <Text className="mt-8 font-label text-xs tracking-[3px] text-accent">MATCH CENTRE</Text>
-        <Text className="mt-2 font-headline-thai text-5xl text-foreground">ฟุตบอลวันนี้</Text>
-        <Text className="mt-2 font-body-thai text-[#D9CFAC]">ผลสด โปรแกรม และเหตุการณ์สำคัญ</Text>
+        <Text className="mt-2 font-headline-thai text-5xl text-foreground">
+          {en ? "Football today" : "ฟุตบอลวันนี้"}
+        </Text>
+        <Text className="mt-2 font-body-thai text-[#D9CFAC]">
+          {en ? "Live scores, fixtures and key events" : "ผลสด โปรแกรม และเหตุการณ์สำคัญ"}
+        </Text>
 
+        {timing && <Text className="mt-5 font-body-thai text-sm text-muted">{timing}</Text>}
         {warning && <Text className="mt-5 font-body-thai text-primary">{warning}</Text>}
         {error && fixtures.length > 0 && (
           <View className="mt-6 flex-row items-center justify-between rounded-2xl border border-primary/40 bg-surface px-4 py-3">
             <Text className="flex-1 font-body-thai text-sm text-foreground">
-              ข้อมูลล่าสุดอาจล่าช้า กำลังเชื่อมต่อใหม่
+              {en
+                ? "Scores may be delayed. Reconnecting…"
+                : "ข้อมูลล่าสุดอาจล่าช้า กำลังเชื่อมต่อใหม่"}
             </Text>
             <Pressable accessibilityRole="button" onPress={() => setRetryKey((value) => value + 1)}>
-              <Text className="font-label text-sm text-primary">ลองใหม่</Text>
+              <Text className="font-label text-sm text-primary">{en ? "Retry" : "ลองใหม่"}</Text>
             </Pressable>
           </View>
         )}
@@ -96,10 +112,12 @@ export default function LiveScreen() {
         ) : error && fixtures.length === 0 ? (
           <View className="mt-8 rounded-[28px] border border-primary/50 bg-surface p-7">
             <Text className="text-center font-headline-thai text-2xl text-foreground">
-              โหลดข้อมูลการแข่งขันไม่ได้
+              {en ? "Could not load matches" : "โหลดข้อมูลการแข่งขันไม่ได้"}
             </Text>
             <Text className="mt-2 text-center font-body-thai text-sm leading-6 text-muted">
-              กรุณาตรวจสอบอินเทอร์เน็ตแล้วลองอีกครั้ง
+              {en
+                ? "Check your connection and try again."
+                : "กรุณาตรวจสอบอินเทอร์เน็ตแล้วลองอีกครั้ง"}
             </Text>
             <Pressable
               accessibilityRole="button"
@@ -109,16 +127,13 @@ export default function LiveScreen() {
                 setRetryKey((value) => value + 1);
               }}
             >
-              <Text className="font-label text-sm text-black">ลองใหม่</Text>
+              <Text className="font-label text-sm text-black">{en ? "Retry" : "ลองใหม่"}</Text>
             </Pressable>
           </View>
         ) : fixtures.length === 0 && !warning ? (
           <View className="mt-8 rounded-[28px] border border-border bg-surface p-7">
             <Text className="text-center font-headline-thai text-2xl text-foreground">
-              ยังไม่มีการแข่งขันสด
-            </Text>
-            <Text className="mt-2 text-center font-body-thai text-sm leading-6 text-muted">
-              หน้านี้จะแสดงเฉพาะแมตช์ที่กำลังแข่งขันและอัปเดตอัตโนมัติทุก 10 วินาที
+              {en ? "No live matches at the last check" : "ไม่พบการแข่งขันสดในการตรวจครั้งล่าสุด"}
             </Text>
           </View>
         ) : (
@@ -137,17 +152,21 @@ export default function LiveScreen() {
                       <Text className="font-label text-xs text-muted">{fixture.league.name}</Text>
                       <Text
                         className={
-                          fixture.isLive
+                          fixture.isLive && !warning && !error
                             ? "font-label text-xs text-accent"
                             : "font-label text-xs text-muted"
                         }
                       >
-                        {fixture.isLive
-                          ? fixture.state.name || "LIVE"
-                          : new Date(fixture.startsAt).toLocaleTimeString("th-TH", {
-                              hour: "2-digit",
-                              minute: "2-digit",
-                            })}
+                        {error || warning
+                          ? en
+                            ? "Saved score"
+                            : "ข้อมูลที่บันทึกไว้"
+                          : fixture.isLive
+                            ? fixture.state.name || "LIVE"
+                            : new Date(fixture.startsAt).toLocaleTimeString("th-TH", {
+                                hour: "2-digit",
+                                minute: "2-digit",
+                              })}
                       </Text>
                     </View>
                     <View className="gap-3">
@@ -174,7 +193,17 @@ export default function LiveScreen() {
             })}
           </View>
         )}
-        {!loading && fixtures.length === 0 && <LatestResultsButton />}
+        {!loading && fixtures.length === 0 && (
+          <>
+            <Link
+              href={en ? "/fixtures?language=en" : "/fixtures"}
+              className="mt-4 py-3 text-center font-body-thai text-primary"
+            >
+              {en ? "View today's fixtures" : "ดูโปรแกรมวันนี้"}
+            </Link>
+            <LatestResultsButton en={en} />
+          </>
+        )}
         {more && !error && (
           <Pressable
             className="mt-6 items-center rounded-full border border-primary p-3"
@@ -182,7 +211,7 @@ export default function LiveScreen() {
             onPress={() => setPages((n) => n + 1)}
           >
             <Text className="font-body-thai text-primary">
-              {refreshing ? "กำลังโหลด…" : "ดูเพิ่มเติม"}
+              {refreshing ? (en ? "Loading…" : "กำลังโหลด…") : en ? "Load more" : "ดูเพิ่มเติม"}
             </Text>
           </Pressable>
         )}

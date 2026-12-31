@@ -19,7 +19,7 @@ import { UnderlineTabs, type UnderlineTabItem } from "@/components/shared/underl
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { feedIssueMessage } from "@/lib/fixture-status";
+import { calendarWarning } from "@/lib/fixture-status";
 import { configureGoalBrowserApi } from "@/lib/api-browser";
 import { LatestResultsButton, SavedResultsDate, useLatestResultDate } from "../home-latest-results";
 
@@ -73,7 +73,7 @@ export function FixturesBrowser({
   }));
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(initialError);
-  const [feedIssue, setFeedIssue] = useState(feedIssueMessage(initial.feed?.issueCode));
+  const [feedIssue, setFeedIssue] = useState(() => calendarWarning(initial.feed));
   const pending = useRef<AbortController | null>(null);
   const { findLatest, finding, notice, resetLatest } = useLatestResultDate(pending);
 
@@ -111,8 +111,7 @@ export function FixturesBrowser({
         if (request.signal.aborted) return;
         setFixtures((current) => (nextCursor ? [...current, ...result.data] : result.data));
         setCursor(result.nextCursor);
-        if (!target.saved || result.feed?.issueCode)
-          setFeedIssue(feedIssueMessage(result.feed?.issueCode));
+        if (!target.saved || result.feed?.issueCode) setFeedIssue(calendarWarning(result.feed));
       } catch {
         if (!request.signal.aborted) setError(true);
       } finally {

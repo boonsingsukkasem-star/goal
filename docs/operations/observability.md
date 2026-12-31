@@ -16,7 +16,7 @@ dashboards.
 
 - API 5xx rate above 2% for five minutes
 - API p95 latency above 1,000 ms for five minutes
-- Live fixture freshness older than 60 seconds during an active match
+- Last successful live scan older than the readiness threshold during an active match
 - Queue oldest-job age above 60 seconds or failed jobs above zero for notification/live queues
 - Unpublished AI outbox age above 60 seconds or repeated outbox publish attempts above three
 - Unpublished notification outbox age above 60 seconds or repeated publish attempts above three
@@ -38,7 +38,7 @@ requires a documented legal hold.
   status, and duration for success, duplicate, retry, and dead-letter outcomes.
 - API-Football calls log only endpoint operation, HTTP status, duration, and quota unit. Query strings
   and API tokens are never logged.
-- `/v1/health/ready` rejects traffic when an active fixture has not refreshed in 60 seconds.
+- `/v1/health/ready` checks the latest successful live scan while matches are active. Paid feeds use the configured interval bounded to 60–300 seconds. Free feeds have a one-hour quota lease plus 60 seconds to complete the next scan. The public live list still excludes observations older than ten minutes.
 - Alert rules and retention are configured during nonprod promotion and require platform evidence;
   they are not simulated as application tests.
 

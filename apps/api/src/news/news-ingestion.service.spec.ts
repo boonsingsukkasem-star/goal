@@ -116,7 +116,18 @@ describe("NewsIngestionService", () => {
       expect.objectContaining({ p_result: { articleCount: 0, outcome: "budget_exhausted" } }),
     );
   });
-  it("records a sanitized terminal failure when the provider runs out of credits", async () => {
+  it.each([
+    {
+      code: "OPENAI_QUOTA_EXHAUSTED",
+      cause: new Error(
+        "429 You have no credits remaining. Add credits to continue using the API at sk-private",
+      ),
+    },
+    {
+      code: "OPENAI_KEY_EXPIRED",
+      cause: { status: 401, error: { code: "expired_secret_key", message: "Expired sk-private" } },
+    },
+  ])("records a sanitized terminal failure for $code", async ({ code, cause }) => {
     const rpc = vi.fn(async (name: string) =>
       name === "is_news_ingestion_processed"
         ? { data: false, error: null }
@@ -124,13 +135,7 @@ describe("NewsIngestionService", () => {
           ? { data: [{ outcome: "claimed", should_process: true }], error: null }
           : { data: true, error: null },
     );
-    const research = vi
-      .fn()
-      .mockRejectedValue(
-        new Error(
-          "429 You have no credits remaining. Add credits to continue using the API at sk-private",
-        ),
-      );
+    const research = vi.fn().mockRejectedValue(cause);
     const service = new NewsIngestionService(
       { get: () => 100 } as unknown as ConfigService<Environment, true>,
       { getClient: () => ({ rpc }) } as unknown as SupabaseAdminService,
@@ -138,17 +143,22 @@ describe("NewsIngestionService", () => {
       {} as NotificationsService,
       {} as RuntimeCacheService,
     );
-    const metadata = { deliveryCount: 1, messageId: "quota-error" };
+    const metadata = { deliveryCount: 1, messageId: "provider-error" };
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
     const failure = await service.process(job, metadata).catch((error: unknown) => error);
-    expect(failure).toMatchObject({ message: "OPENAI_QUOTA_EXHAUSTED", retryable: false });
+    const messages = JSON.stringify(log.mock.calls);
+    log.mockRestore();
+    expect(messages).toContain(code);
+    expect(messages).not.toContain("sk-private");
+    expect(failure).toMatchObject({ message: code, retryable: false });
     await service.recordDeadLetter(job, metadata, failure);
     expect(rpc).toHaveBeenCalledWith(
       "fail_news_ingestion",
-      expect.objectContaining({ p_error_code: "OPENAI_QUOTA_EXHAUSTED" }),
+      expect.objectContaining({ p_error_code: code }),
     );
     expect(rpc).toHaveBeenCalledWith(
       "record_news_ingestion_dead_letter",
-      expect.objectContaining({ p_error_message: "OPENAI_QUOTA_EXHAUSTED" }),
+      expect.objectContaining({ p_error_message: code }),
     );
     expect(JSON.stringify(rpc.mock.calls)).not.toContain("sk-private");
   });

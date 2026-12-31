@@ -45,10 +45,12 @@ function teamCode(name: string, shortCode?: string | null) {
 export function LiveMatchCard({
   fixture,
   featured = false,
+  saved = false,
   insight,
 }: {
   fixture: FootballFixturePageDataItem;
   featured?: boolean;
+  saved?: boolean;
   insight?: MatchCardInsight;
 }) {
   const { away, home } = getFixtureTeams(fixture);
@@ -65,8 +67,8 @@ export function LiveMatchCard({
       <Card
         className={`relative flex h-[15.5rem] w-[19rem] flex-col justify-between p-4 transition-colors sm:w-[24rem] ${featured ? "border-primary shadow-[inset_0_0_18px_rgba(255,215,0,0.06)]" : "hover:border-muted-foreground"}`}
       >
-        <Badge className="absolute right-0 top-0" variant="destructive">
-          {fixtureStatus(fixture)}
+        <Badge className="absolute right-0 top-0" variant={saved ? "outline" : "destructive"}>
+          {saved ? "สกอร์ที่บันทึกไว้" : fixtureStatus(fixture)}
         </Badge>
         <div className="mt-4 grid grid-cols-[1fr_auto_1fr] items-end gap-3">
           <div className="min-w-0">

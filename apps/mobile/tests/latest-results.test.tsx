@@ -49,9 +49,107 @@ const empty: FootballFixturePage = {
 };
 const history: FootballFixturePage = { data: [match], nextCursor: null };
 const list = jest.mocked(goalApi.listFootballFixtures);
+function hourly(liveUpdatedAt: string | null): FootballFixturePage {
+  return {
+    ...empty,
+    feed: {
+      ...empty.feed!,
+      issueCode: null,
+      plan: "free",
+      refreshSeconds: 3600,
+      calendarUpdatedAt: new Date().toISOString(),
+      liveUpdatedAt,
+    },
+  };
+}
 describe("Historical scores", () => {
   beforeEach(() => {
     list.mockReset().mockResolvedValue(empty);
+  });
+  it("keeps an expired hourly live check on Home when the calendar has fresh upcoming games", async () => {
+    list.mockResolvedValueOnce(hourly("2025-12-30T20:15:00Z")).mockResolvedValueOnce({
+      ...hourly(new Date().toISOString()),
+      data: [
+        {
+          ...match,
+          state: { id: 1, name: "Not started", code: "NS" },
+          homeScore: null,
+          awayScore: null,
+        },
+      ],
+    });
+    const screen = await renderRouter(routes, { initialUrl: "/" });
+    expect(screen.getByText("TODAY")).toBeTruthy();
+    expect(screen.getByText("Historical League")).toBeTruthy();
+    expect(screen.getByText(/ผลสดอาจล่าช้า/)).toBeTruthy();
+    expect(screen.getByText(/ทุก 1 ชั่วโมง.*ตรวจผลสดล่าสุด.*31 ธ.ค. 2568.*03:15/)).toBeTruthy();
+    expect(screen.queryByText("LIVE NOW")).toBeNull();
+    expect(screen.queryByText("ยังไม่มีการแข่งขันวันนี้")).toBeNull();
+  });
+  it("avoids a false no-live claim and offers both today's fixtures and dated results while waiting for a new hourly observation", async () => {
+    list.mockResolvedValue(hourly(new Date(Date.now() - 20 * 60000).toISOString()));
+    const screen = await renderRouter(routes, { initialUrl: "/live" });
+    expect(screen.getByText(/ตรวจผลสดล่าสุด/)).toBeTruthy();
+    expect(screen.getByText(/ผลสดอาจล่าช้า/)).toBeTruthy();
+    expect(screen.queryByText(/ยังไม่มีการแข่งขันสด|ทุก 10 วินาที/)).toBeNull();
+    expect(screen.getByText("ดูผลย้อนหลังล่าสุด")).toBeTruthy();
+    await fireEvent.press(screen.getByText("ดูโปรแกรมวันนี้"));
+    expect(screen.getByText("MATCH CALENDAR")).toBeTruthy();
+  });
+  it("shows the actual hourly source cadence after a fresh check instead of promising ten-second updates", async () => {
+    list.mockResolvedValue(hourly(new Date().toISOString()));
+    const screen = await renderRouter(routes, { initialUrl: "/live" });
+    expect(screen.getByText(/ทุก 1 ชั่วโมง.*ตรวจผลสดล่าสุด/)).toBeTruthy();
+    expect(screen.queryByText(/ผลสดอาจล่าช้า|ทุก 10 วินาที/)).toBeNull();
+    expect(screen.getByText(/ไม่พบการแข่งขันสดในการตรวจครั้งล่าสุด/)).toBeTruthy();
+  });
+  it.each(["/?language=en", "/live?language=en"])(
+    "gives English visitors a dated status and recovery action at %s",
+    async (initialUrl) => {
+      list.mockResolvedValue(hourly("2025-12-30T20:15:00Z"));
+      const screen = await renderRouter(routes, { initialUrl });
+      expect(screen.getByText(/Live scores may be delayed/)).toBeTruthy();
+      expect(screen.getByText(/hourly.*Last checked.*31 Dec 2025.*03:15/)).toBeTruthy();
+      expect(screen.queryByText(/ยังไม่มีการแข่งขันวันนี้|ยังไม่มีการแข่งขันสด/)).toBeNull();
+      await fireEvent.press(screen.getByText("View latest results"));
+      expect(screen.getByText(/No results found in the past 365 days/)).toBeTruthy();
+    },
+  );
+  it("keeps the hourly explanation without making up a timestamp on a yet-to-sync feed", async () => {
+    list.mockResolvedValue(hourly(null));
+    const screen = await renderRouter(routes, { initialUrl: "/live" });
+    expect(screen.getByText(/ทุก 1 ชั่วโมง/)).toBeTruthy();
+    expect(screen.getByText(/กำลังรอข้อมูล/)).toBeTruthy();
+    expect(screen.queryByText(/ตรวจผลสดล่าสุด|Invalid Date|ยังไม่มีการแข่งขันสด/)).toBeNull();
+  });
+  it("keeps the selected language when opening saved results from a stale live feed", async () => {
+    list
+      .mockResolvedValueOnce(hourly(null))
+      .mockResolvedValueOnce(history)
+      .mockResolvedValueOnce(history);
+    const screen = await renderRouter(routes, { initialUrl: "/live?language=en" });
+    await fireEvent.press(screen.getByText("View latest results"));
+    expect(screen.getByText("Previous results · 17 September 2026")).toBeTruthy();
+    expect(screen.getByText("Historical League")).toBeTruthy();
+  });
+  it.each<[string, number]>([
+    ["/live", 10000],
+    ["/", 30000],
+  ])("labels retained scores after a failed refresh on %s", async (initialUrl, interval) => {
+    list
+      .mockResolvedValueOnce({
+        ...hourly(new Date().toISOString()),
+        data: [{ ...match, isLive: true, state: { id: 2, code: "1H", name: "First half" } }],
+      })
+      .mockRejectedValueOnce(new Error("offline"));
+    const screen = await renderRouter(routes, { initialUrl });
+    expect(screen.getByText("Historical League")).toBeTruthy();
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(interval);
+    });
+    expect(screen.queryByText(/^(● LIVE|LIVE NOW|First half|1H)$/)).toBeNull();
+    expect(screen.getByText("Historical League")).toBeTruthy();
+    expect(screen.getByText("ข้อมูลที่บันทึกไว้")).toBeTruthy();
   });
   it.each(["/", "/live", "/fixtures"])(
     "opens the latest finished Bangkok day from %s only on request",

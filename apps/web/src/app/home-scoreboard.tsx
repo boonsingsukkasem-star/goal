@@ -16,7 +16,12 @@ import { SectionHeading } from "@/components/shared/section-heading";
 import { StatePanel } from "@/components/shared/state-panel";
 import { Button } from "@/components/ui/button";
 import { configureGoalBrowserApi } from "@/lib/api-browser";
-import { feedIssueMessage, isFixtureUpcoming } from "@/lib/fixture-status";
+import {
+  feedIssueMessage,
+  isFixtureUpcoming,
+  isLiveScanStale,
+  liveScanLabel,
+} from "@/lib/fixture-status";
 import { HomeFixtureBoard, type FixtureBoardActions } from "./home-fixture-board";
 import { LatestResultsButton } from "./home-latest-results";
 import { liveHomeQuery } from "./home-fixture-model";
@@ -27,6 +32,7 @@ type HomeScoreboardProps = {
   initialFixtures: FootballFixturePageDataItem[];
   initialNextCursor?: string | null;
   initialFeed?: FootballFixturePage["feed"];
+  initialLiveFeed?: FootballFixturePage["feed"];
   initialLiveFixtures?: FootballFixturePageDataItem[];
   initialLiveError?: boolean;
   news: NewsArticlePageDataItem[];
@@ -41,6 +47,7 @@ export function HomeScoreboard({
   initialFixtures,
   initialNextCursor = null,
   initialFeed,
+  initialLiveFeed,
   initialLiveFixtures,
   initialLiveError = false,
   news,
@@ -52,7 +59,9 @@ export function HomeScoreboard({
     initialLiveFixtures ?? initialFixtures.filter((fixture) => fixture.isLive),
   );
   const [error, setError] = useState(initialLiveError);
-  const [feedIssue, setFeedIssue] = useState(feedIssueMessage(initialFeed?.issueCode));
+  const [liveFeed, setLiveFeed] = useState(initialLiveFeed ?? initialFeed);
+  const feedIssue = feedIssueMessage(liveFeed?.issueCode);
+  const stale = isLiveScanStale(liveFeed);
   const [loading, setLoading] = useState(false);
   const pending = useRef<AbortController | null>(null);
   const board = useRef<FixtureBoardActions | null>(null);
@@ -68,7 +77,7 @@ export function HomeScoreboard({
       });
       if (request.signal.aborted) return;
       setLiveFixtures(result.data);
-      setFeedIssue(feedIssueMessage(result.feed?.issueCode));
+      setLiveFeed(result.feed);
       setError(false);
     } catch {
       if (!request.signal.aborted) setError(true);
@@ -84,7 +93,7 @@ export function HomeScoreboard({
     const refresh = () => {
       if (document.visibilityState !== "hidden") void loadLive();
     };
-    const timer = window.setInterval(refresh, 15_000);
+    const timer = window.setInterval(refresh, liveFeed?.plan === "free" ? 60_000 : 15_000);
     document.addEventListener("visibilitychange", refresh);
     return () => {
       pending.current?.abort();
@@ -92,7 +101,7 @@ export function HomeScoreboard({
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", refresh);
     };
-  }, [loadLive]);
+  }, [loadLive, liveFeed?.plan]);
 
   const featuredFixture =
     liveFixtures[0] ?? initialFixtures.find(isFixtureUpcoming) ?? initialFixtures[0];
@@ -102,7 +111,7 @@ export function HomeScoreboard({
       <h1 className="sr-only">ฟุตบอลวันนี้</h1>
       <section aria-labelledby="live-now-title" className="flex flex-col gap-4">
         <SectionHeading
-          live
+          live={!error && !feedIssue && !stale && liveFixtures.length > 0}
           action={
             <Link className="text-sm font-semibold text-primary hover:underline" href="/live">
               ดูผลบอลสดทั้งหมด
@@ -111,6 +120,9 @@ export function HomeScoreboard({
         >
           <span id="live-now-title">Live Now</span>
         </SectionHeading>
+        {liveFeed && !feedIssue && (liveFeed.plan === "free" || stale) && (
+          <p className="text-sm text-muted-foreground">{liveScanLabel(liveFeed)}</p>
+        )}
         {(error || feedIssue) && liveFixtures.length > 0 && (
           <div className="flex items-center justify-between gap-3 text-sm" role="alert">
             <span>{feedIssue ?? "อัปเดต Live ไม่สำเร็จ"} · ข้อมูลอาจไม่ใช่สถานะล่าสุด</span>
@@ -126,6 +138,7 @@ export function HomeScoreboard({
               .map((fixture, index) => (
                 <LiveMatchCard
                   featured={index === 0}
+                  saved={error || Boolean(feedIssue) || stale}
                   fixture={fixture}
                   insight={aiInsights[fixture.id]}
                   key={fixture.id}
@@ -146,10 +159,18 @@ export function HomeScoreboard({
               icon={Radio}
               title="เชื่อมต่อ Live Score ไม่สำเร็จ"
             />
+          ) : stale ? (
+            <StatePanel
+              action={<LatestResultsButton onClick={() => board.current?.showLatest()} />}
+              className="w-full"
+              description="ดูโปรแกรมวันนี้ด้านล่าง หรือเปิดผลการแข่งขันล่าสุดที่บันทึกไว้"
+              icon={Radio}
+              title="กำลังรอผลสดรอบถัดไป"
+            />
           ) : (
             <StatePanel
               className="w-full"
-              description="ดูผลและโปรแกรมด้านล่าง เมื่อเกมเริ่มสกอร์จะอัปเดตอัตโนมัติ"
+              description="ดูผลและโปรแกรมด้านล่าง สกอร์จะอัปเดตเมื่อได้รับข้อมูลรอบถัดไป"
               icon={Radio}
               title="ยังไม่มีการแข่งขันสด"
             />

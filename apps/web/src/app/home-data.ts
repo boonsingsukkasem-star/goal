@@ -16,6 +16,7 @@ export type HomeScoreData = {
   fixtures: FootballFixturePageDataItem[];
   fixturesError: boolean;
   feed: FootballFixturePage["feed"];
+  liveFeed: FootballFixturePage["feed"];
   nextCursor: string | null;
   liveFixtures: FootballFixturePageDataItem[];
   liveError: boolean;
@@ -74,6 +75,7 @@ export async function getHomeScoreData(): Promise<HomeScoreData> {
   return {
     aiInsights,
     feed: fixturesResult.status === "fulfilled" ? fixturesResult.value.feed : null,
+    liveFeed: liveResult.status === "fulfilled" ? liveResult.value.feed : null,
     fixtures,
     nextCursor: fixturesResult.status === "fulfilled" ? fixturesResult.value.nextCursor : null,
     liveFixtures,

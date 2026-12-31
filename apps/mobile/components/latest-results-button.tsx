@@ -5,7 +5,13 @@ import { Pressable, Text, View } from "react-native";
 
 import { goalApi } from "@/lib/api";
 
-export function LatestResultsButton({ onOpen }: { onOpen?: (date: string) => void }) {
+export function LatestResultsButton({
+  onOpen,
+  en = false,
+}: {
+  onOpen?: (date: string) => void;
+  en?: boolean;
+}) {
   const request = useRef<AbortController | null>(null);
   const [status, setStatus] = useState<"idle" | "loading" | "empty" | "failed">("idle");
 
@@ -37,7 +43,11 @@ export function LatestResultsButton({ onOpen }: { onOpen?: (date: string) => voi
       const date = getDateKey(new Date(latest.startsAt));
       setStatus("idle");
       if (onOpen) onOpen(date);
-      else router.push({ pathname: "/fixtures", params: { date, status: "finished" } });
+      else
+        router.push({
+          pathname: "/fixtures",
+          params: { date, status: "finished", ...(en ? { language: "en" } : {}) },
+        });
     } catch {
       if (!controller.signal.aborted) setStatus("failed");
     } finally {
@@ -54,17 +64,25 @@ export function LatestResultsButton({ onOpen }: { onOpen?: (date: string) => voi
         className="items-center rounded-full border border-primary px-4 py-3"
       >
         <Text className="font-body-thai text-primary">
-          {status === "loading" ? "กำลังค้นหาผลย้อนหลัง…" : "ดูผลย้อนหลังล่าสุด"}
+          {status === "loading"
+            ? en
+              ? "Finding recent results…"
+              : "กำลังค้นหาผลย้อนหลัง…"
+            : en
+              ? "View latest results"
+              : "ดูผลย้อนหลังล่าสุด"}
         </Text>
       </Pressable>
       {status === "empty" && (
         <Text className="text-center font-body-thai text-muted">
-          ไม่พบผลการแข่งขันย้อนหลังในช่วง 365 วัน
+          {en ? "No results found in the past 365 days" : "ไม่พบผลการแข่งขันย้อนหลังในช่วง 365 วัน"}
         </Text>
       )}
       {status === "failed" && (
         <Text className="text-center font-body-thai text-primary">
-          โหลดผลย้อนหลังไม่ได้ กรุณาลองใหม่
+          {en
+            ? "Could not load previous results. Please retry."
+            : "โหลดผลย้อนหลังไม่ได้ กรุณาลองใหม่"}
         </Text>
       )}
     </View>

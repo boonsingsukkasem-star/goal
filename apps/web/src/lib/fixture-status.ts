@@ -1,4 +1,4 @@
-import type { FootballFixturePageDataItem } from "@goal-app/api-client";
+import type { FootballFixturePage, FootballFixturePageDataItem } from "@goal-app/api-client";
 type Fixture = Pick<FootballFixturePageDataItem, "state" | "startsAt" | "isLive">;
 export function isFixtureFinished(fixture: Fixture) {
   return ["FT", "AET", "PEN", "AWD", "WO"].includes(fixture.state.code ?? "");
@@ -48,4 +48,36 @@ export function feedIssueMessage(code?: string | null) {
     default:
       return code ? "ระบบอัปเดตผลฟุตบอลขัดข้องชั่วคราว" : null;
   }
+}
+
+type Feed = FootballFixturePage["feed"];
+
+export function isLiveScanStale(feed: Feed, now = Date.now()) {
+  if (!feed) return false;
+  const checked = Date.parse(feed.liveUpdatedAt ?? "");
+  // The API excludes observations older than ten minutes, even on the hourly plan.
+  return !Number.isFinite(checked) || now - checked > 10 * 60_000;
+}
+
+export function calendarWarning(feed: Feed, now = Date.now()) {
+  const issue = feedIssueMessage(feed?.issueCode);
+  if (!feed || issue) return issue;
+  const checked = Date.parse(feed.calendarUpdatedAt ?? "");
+  if (!Number.isFinite(checked) || now - checked > 24 * 60 * 60_000)
+    return "โปรแกรมการแข่งขันยังไม่ได้รับการอัปเดตในรอบ 24 ชั่วโมง";
+  return null;
+}
+
+export function liveScanLabel(feed: Feed) {
+  if (!feed) return null;
+  const checked = Date.parse(feed.liveUpdatedAt ?? "");
+  const interval = feed.plan === "free" ? "1 ชั่วโมง" : `${feed.refreshSeconds} วินาที`;
+  const stamp = Number.isFinite(checked)
+    ? new Intl.DateTimeFormat("th-TH", {
+        dateStyle: "short",
+        timeStyle: "short",
+        timeZone: "Asia/Bangkok",
+      }).format(checked)
+    : null;
+  return `ตรวจผลประมาณทุก ${interval}${stamp ? ` · ตรวจล่าสุด ${stamp} น.` : ""}`;
 }

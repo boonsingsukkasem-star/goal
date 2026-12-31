@@ -2,6 +2,34 @@ import { describe, expect, it } from "vitest";
 import { sanitizeAiJobError } from "./ai-job-error";
 
 describe("AI job errors", () => {
+  it("identifies an invalid API key separately from an expired one", () => {
+    const failure = sanitizeAiJobError({
+      status: 401,
+      code: "invalid_api_key",
+      message: "Bad sk-private",
+    });
+    expect(failure).toMatchObject({ message: "OPENAI_KEY_INVALID", retryable: false });
+    expect(failure.stack).not.toContain("sk-private");
+  });
+  it.each([
+    { status: 401, code: "expired_secret_key", message: "Secret sk-private expired" },
+    { status: 401, error: { code: "expired_secret_key", message: "Secret sk-private expired" } },
+    { error: { code: "expired_secret_key" } },
+  ])("reports expired keys without retrying or retaining the provider payload", (input) => {
+    const failure = sanitizeAiJobError(input);
+    expect(failure).toMatchObject({ message: "OPENAI_KEY_EXPIRED", retryable: false });
+    expect(sanitizeAiJobError(failure)).toBe(failure);
+    expect(failure.stack).not.toContain("sk-private");
+    expect(JSON.stringify(failure)).not.toContain("sk-private");
+  });
+
+  it.each([401, 403])("keeps other access failures generic for HTTP %i", (status) => {
+    expect(sanitizeAiJobError({ status, code: "access_denied" })).toMatchObject({
+      message: "OPENAI_ACCESS_DENIED",
+      retryable: false,
+    });
+  });
+
   it.each([
     { status: 429, code: "insufficient_quota" },
     { status: 429, error: { type: "insufficient_quota" } },

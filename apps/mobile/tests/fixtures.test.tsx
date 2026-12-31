@@ -37,6 +37,13 @@ describe("FixturesScreen", () => {
     };
     expect(feedWarning(feed, true)).toMatch(/ผลสดอาจล่าช้า/);
     expect(feedWarning({ ...feed, liveUpdatedAt: new Date().toISOString() }, true)).toBeNull();
+    const missed = {
+      ...feed,
+      calendarUpdatedAt: new Date(Date.now() - 25 * 3600_000).toISOString(),
+    };
+    expect(feedWarning(missed)).toContain("24 ชั่วโมง");
+    expect(feedWarning(missed, false, true)).toContain("24 hours");
+    expect(feedWarning({ ...feed, calendarUpdatedAt: new Date().toISOString() })).toBeNull();
   });
 
   it("distinguishes provider outages from empty days and filters by match state", async () => {

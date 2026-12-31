@@ -7,10 +7,11 @@ import { defaultTimeZone } from "@goal-app/config";
 
 type FixtureState = Pick<FootballFixturePageDataItem, "state" | "isLive">;
 
-export function fixtureLabel({ state, isLive }: FixtureState) {
+export function fixtureLabel({ state, isLive }: FixtureState, en = false) {
   if (isLive) return state.code || state.name || "LIVE";
   if (state.code === "NS") return null;
-  if (state.code === "TBD") return "รอยืนยันเวลา";
+  if (state.code === "TBD") return en ? "Time to be confirmed" : "รอยืนยันเวลา";
+  if (en && !state.code) return "Awaiting result";
   return state.code || state.name || "รออัปเดตผล";
 }
 
@@ -25,26 +26,70 @@ export function fixtureRefreshMs({
   return null;
 }
 
-export function feedWarning(feed: FootballFixturePage["feed"], live = false) {
+type Feed = FootballFixturePage["feed"];
+
+export function liveCheckInfo(feed: Feed, en = false) {
+  if (!feed) return null;
+  const hourly = feed.plan === "free" && feed.refreshSeconds === 3600;
+  const checked = feed.liveUpdatedAt;
+  const stale = checked && Date.now() - Date.parse(checked) >= 10 * 60_000;
+  if (!hourly && (!stale || feed.issueCode)) return null;
+  const cadence = hourly
+    ? en
+      ? "Live scores update about hourly"
+      : "ผลสดอัปเดตประมาณทุก 1 ชั่วโมง"
+    : null;
+  const when =
+    checked && Number.isFinite(Date.parse(checked))
+      ? (en ? "Last checked " : "ตรวจผลสดล่าสุด ") +
+        new Date(checked).toLocaleString(en ? "en-GB" : "th-TH", {
+          timeZone: defaultTimeZone,
+          dateStyle: "medium",
+          timeStyle: "short",
+        }) +
+        (en ? " (Bangkok)" : " น. (เวลาไทย)")
+      : null;
+  return [cadence, when].filter(Boolean).join(" · ");
+}
+
+export function feedWarning(feed: Feed, live = false, en = false) {
   if (feed === undefined) return null;
-  if (!feed) return "ยังไม่ทราบสถานะการอัปเดตผลฟุตบอล ข้อมูลอาจไม่ครบ";
+  if (!feed)
+    return en
+      ? "Update status is unknown. Some matches may be missing."
+      : "ยังไม่ทราบสถานะการอัปเดตผลฟุตบอล ข้อมูลอาจไม่ครบ";
   const updatedAt = live ? feed.liveUpdatedAt : feed.calendarUpdatedAt;
   if (!feed.issueCode) {
-    if (!updatedAt) return "กำลังรอข้อมูลจากผู้ให้บริการผลฟุตบอล";
-    if (!live || Date.now() - Date.parse(updatedAt) < 10 * 60_000) return null;
-    return "ผลสดอาจล่าช้า กำลังรอข้อมูลล่าสุดจากผู้ให้บริการ";
+    if (!updatedAt)
+      return en
+        ? "Waiting for data from the football provider."
+        : "กำลังรอข้อมูลจากผู้ให้บริการผลฟุตบอล";
+    if (Date.now() - Date.parse(updatedAt) < (live ? 10 * 60_000 : 24 * 3600_000)) return null;
+    if (!live)
+      return en
+        ? "The schedule has not been updated in the last 24 hours."
+        : "โปรแกรมการแข่งขันยังไม่ได้รับการอัปเดตในรอบ 24 ชั่วโมง";
+    return en
+      ? "Live scores may be delayed. Waiting for the next update."
+      : "ผลสดอาจล่าช้า กำลังรอข้อมูลล่าสุดจากผู้ให้บริการ";
   }
   const warning =
     feed.issueCode === "plan"
-      ? "API-Football ยังไม่อนุญาตให้ดึงข้อมูล ข้อมูลอาจไม่ครบ"
+      ? en
+        ? "API-Football access is limited. Some matches may be missing."
+        : "API-Football ยังไม่อนุญาตให้ดึงข้อมูล ข้อมูลอาจไม่ครบ"
       : feed.issueCode === "quota"
-        ? "โควตาอัปเดตผลฟุตบอลหมด ข้อมูลอาจล่าช้า"
-        : "ระบบอัปเดตผลฟุตบอลขัดข้องชั่วคราว ข้อมูลอาจล่าช้า";
-  if (!updatedAt) return warning;
+        ? en
+          ? "The update quota has been reached. Scores may be delayed."
+          : "โควตาอัปเดตผลฟุตบอลหมด ข้อมูลอาจล่าช้า"
+        : en
+          ? "Updates are temporarily unavailable. Scores may be delayed."
+          : "ระบบอัปเดตผลฟุตบอลขัดข้องชั่วคราว ข้อมูลอาจล่าช้า";
+  if (!updatedAt || (live && liveCheckInfo(feed, en))) return warning;
   return (
     warning +
-    " · อัปเดตล่าสุด " +
-    new Date(updatedAt).toLocaleString("th-TH", {
+    (en ? " · Last updated " : " · อัปเดตล่าสุด ") +
+    new Date(updatedAt).toLocaleString(en ? "en-GB" : "th-TH", {
       timeZone: defaultTimeZone,
       dateStyle: "short",
       timeStyle: "short",

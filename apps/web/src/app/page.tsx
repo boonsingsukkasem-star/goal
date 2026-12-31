@@ -13,6 +13,7 @@ export default async function HomePage() {
       initialError={data.fixturesError}
       initialFixtures={data.fixtures}
       initialFeed={data.feed}
+      initialLiveFeed={data.liveFeed}
       initialNextCursor={data.nextCursor}
       initialLiveFixtures={data.liveFixtures}
       initialLiveError={data.liveError}

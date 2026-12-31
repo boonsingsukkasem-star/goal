@@ -43,6 +43,14 @@ const archived = {
   state: { id: 5, code: "FT", name: "Full Time" },
 };
 const noFeed = { ...empty, feed: outage };
+const hourly = {
+  ...outage,
+  plan: "free" as const,
+  refreshSeconds: 3600,
+  issueCode: null,
+  liveUpdatedAt: "2026-12-31T16:30:00Z",
+  calendarUpdatedAt: "2026-12-31T16:30:00Z",
+};
 const historical = { data: [archived], nextCursor: null };
 let root: Root;
 
@@ -75,6 +83,60 @@ async function click(label: string) {
 }
 
 describe("match calendar interactions", () => {
+  it("shows the time of the last hourly scan and a way to results until the next fresh poll", async () => {
+    vi.setSystemTime(new Date("2026-12-31T16:45:00Z"));
+    await render(
+      <HomeScoreboard
+        initialFeed={{ ...hourly, liveUpdatedAt: "2026-12-31T16:44:00Z" }}
+        initialLiveFeed={hourly}
+        initialFixtures={[]}
+        initialLiveFixtures={[]}
+        news={[]}
+        todayKey="2026-12-31"
+      />,
+    );
+    const carousel = document.querySelector('section[aria-labelledby="live-now-title"]')!;
+    expect(carousel.textContent).toContain("23:30");
+    expect(carousel.textContent).toContain("ทุก 1 ชั่วโมง");
+    expect(carousel.textContent).not.toContain("ยังไม่มีการแข่งขันสด");
+    expect(carousel.textContent).toContain("ดูผลการแข่งขันล่าสุดที่บันทึกไว้");
+    list.mockResolvedValue({
+      ...empty,
+      feed: { ...hourly, liveUpdatedAt: "2026-12-31T16:45:00Z" },
+    });
+    await act(async () => vi.advanceTimersByTimeAsync(60_000));
+    expect(carousel.textContent).toContain("ยังไม่มีการแข่งขันสด");
+    expect(carousel.textContent).not.toContain("ดูผลการแข่งขันล่าสุดที่บันทึกไว้");
+  });
+
+  it("distinguishes a stale live scan from a healthy daily calendar", async () => {
+    await render(
+      <HomeFixtureBoard
+        initial={{ ...empty, feed: hourly }}
+        initialFilter="live"
+        todayKey="2026-12-31"
+      />,
+    );
+    expect(document.body.textContent).not.toContain("ไม่มีการแข่งขันสดในช่วงนี้");
+    expect(document.body.textContent).toContain("ดูผลการแข่งขันล่าสุดที่บันทึกไว้");
+    list.mockResolvedValue({ ...empty, feed: hourly });
+    await click("ทั้งหมด");
+    expect(document.body.textContent).not.toContain("ดูผลการแข่งขันล่าสุดที่บันทึกไว้");
+  });
+
+  it("offers saved results if a calendar has missed its daily sync without reporting a provider error", async () => {
+    const feed = { ...hourly, calendarUpdatedAt: "2026-12-28T16:30:00Z" };
+    await render(
+      <FixturesBrowser
+        initial={{ ...empty, feed }}
+        initialError={false}
+        initialRange={getFixtureRange("today")}
+      />,
+    );
+    expect(document.body.textContent).toContain("ดูผลการแข่งขันล่าสุดที่บันทึกไว้");
+    expect(document.body.textContent).not.toContain("ไม่มีการแข่งขันในช่วงนี้");
+  });
+
   it.each(["live", "all"] as const)(
     "opens saved results from %s on the correct Bangkok day, once",
     async (filter) => {
@@ -227,6 +289,9 @@ describe("match calendar interactions", () => {
       />,
     );
     expect(document.querySelector('a[href="/match/42"]')).not.toBeNull();
+    expect(document.querySelector('a[href="/match/42"]')?.textContent).toContain(
+      "สกอร์ที่บันทึกไว้",
+    );
     expect(document.querySelector('a[href="/live"]')).not.toBeNull();
     await click("ลองอีกครั้ง");
     expect(list.mock.lastCall?.[0]).toMatchObject({ liveOnly: true, limit: 6 });

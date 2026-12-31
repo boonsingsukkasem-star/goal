@@ -23,6 +23,8 @@ export function sanitizeAiJobError(cause: unknown): AiJobError {
   const message = typeof error.message === "string" ? error.message : "";
   const rateLimited = error.status === 429 || message.startsWith("429 ");
   const codes = [error.code, error.type, error.error?.code, error.error?.type];
+  if (codes.includes("expired_secret_key")) return new AiJobError("OPENAI_KEY_EXPIRED", false);
+  if (codes.includes("invalid_api_key")) return new AiJobError("OPENAI_KEY_INVALID", false);
   if (
     codes.some(
       (code) =>

@@ -11,7 +11,14 @@ import { getFixtureTeams } from "@/components/score/score-components";
 import { Button } from "@/components/ui/button";
 import { StatePanel } from "@/components/shared/state-panel";
 import { configureGoalBrowserApi } from "@/lib/api-browser";
-import { feedIssueMessage, fixtureStatus, isFixtureUpcoming } from "@/lib/fixture-status";
+import {
+  calendarWarning,
+  feedIssueMessage,
+  fixtureStatus,
+  isFixtureUpcoming,
+  isLiveScanStale,
+  liveScanLabel,
+} from "@/lib/fixture-status";
 import { LatestResultsButton, SavedResultsDate, useLatestResultDate } from "./home-latest-results";
 import {
   groupHomeFixtures,
@@ -194,7 +201,9 @@ export function HomeFixtureBoard({
     [],
   );
 
-  const feedIssue = feedIssueMessage(page.feed?.issueCode);
+  const liveOnly = selection.filter === "live";
+  const feedIssue = liveOnly ? feedIssueMessage(page.feed?.issueCode) : calendarWarning(page.feed);
+  const waitingForLive = liveOnly && !feedIssue && isLiveScanStale(page.feed);
   const groups = groupHomeFixtures(page.data, selection.saved ? "desc" : "asc");
   const tomorrow = shiftHomeDate(selection.date, 1);
 
@@ -283,13 +292,10 @@ export function HomeFixtureBoard({
             <span className="font-semibold text-foreground">
               {feedIssue} · แสดงเฉพาะข้อมูลที่บันทึกไว้
             </span>
-          ) : page.feed.plan === "free" ? (
-            "แพ็กเกจ Free ดึงโปรแกรมได้ตั้งแต่เมื่อวานถึงพรุ่งนี้ อัปเดตประมาณทุก 1 ชั่วโมง"
           ) : (
-            `อัปเดตประมาณทุก ${page.feed.refreshSeconds} วินาที`
+            liveScanLabel(page.feed)
           )}
-          {page.feed.liveUpdatedAt &&
-            ` · ตรวจผลล่าสุด ${new Intl.DateTimeFormat("th-TH", { dateStyle: "short", timeStyle: "short", timeZone: "Asia/Bangkok" }).format(new Date(page.feed.liveUpdatedAt))}`}
+          {!liveOnly && page.feed.plan === "free" && " · โปรแกรมใหม่ครอบคลุมเมื่อวานถึงพรุ่งนี้"}
         </p>
       )}
       {failure && (
@@ -330,22 +336,28 @@ export function HomeFixtureBoard({
           </p>
         ) : !failure && groups.length === 0 ? (
           <StatePanel
-            action={feedIssue ? <LatestResultsButton onClick={showLatest} /> : undefined}
+            action={
+              feedIssue || waitingForLive ? <LatestResultsButton onClick={showLatest} /> : undefined
+            }
             title={
               feedIssue
                 ? "ยังยืนยันข้อมูลการแข่งขันไม่ได้"
-                : selection.filter === "live"
-                  ? "ไม่มีการแข่งขันสดในช่วงนี้"
-                  : selection.filter === "finished"
-                    ? "ยังไม่มีผลการแข่งขันในช่วงนี้"
-                    : "ยังไม่มีโปรแกรมในช่วงนี้"
+                : waitingForLive
+                  ? "กำลังรอผลสดรอบถัดไป"
+                  : liveOnly
+                    ? "ไม่มีการแข่งขันสดในช่วงนี้"
+                    : selection.filter === "finished"
+                      ? "ยังไม่มีผลการแข่งขันในช่วงนี้"
+                      : "ยังไม่มีโปรแกรมในช่วงนี้"
             }
             description={
               feedIssue
                 ? "ขณะนี้ไม่มีข้อมูลที่บันทึกไว้สำหรับช่วงนี้"
-                : page.feed?.plan === "free"
-                  ? "แพ็กเกจปัจจุบันดึงข้อมูลใหม่ได้เฉพาะเมื่อวาน วันนี้ และพรุ่งนี้ วันที่อื่นอาจยังไม่เคยถูกบันทึก"
-                  : "อาจไม่มีคู่แข่งในช่วงที่เลือก หรือข้อมูลยังไม่ถูกซิงก์ ลองเลือกวันอื่นหรือเปลี่ยนตัวกรอง"
+                : waitingForLive
+                  ? "เลือกทั้งหมดเพื่อดูโปรแกรมวันนี้ หรือเปิดผลการแข่งขันล่าสุดที่บันทึกไว้"
+                  : page.feed?.plan === "free"
+                    ? "แพ็กเกจปัจจุบันดึงข้อมูลใหม่ได้เฉพาะเมื่อวาน วันนี้ และพรุ่งนี้ วันที่อื่นอาจยังไม่เคยถูกบันทึก"
+                    : "อาจไม่มีคู่แข่งในช่วงที่เลือก หรือข้อมูลยังไม่ถูกซิงก์ ลองเลือกวันอื่นหรือเปลี่ยนตัวกรอง"
             }
           />
         ) : null}
