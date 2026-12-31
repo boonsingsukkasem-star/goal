@@ -1,20 +1,38 @@
-# Theme foundation
+# GOAL theme
 
-The UI is dark-first and uses color semantically:
+The reference is the web score shell in `apps/web/src/app/globals.css`. Apply the
+`.goal-score-shell` overrides after the root defaults. The web header and league
+heading also set their own surface colors. Mobile reads the corresponding semantic
+values from `packages/design-tokens/src/tokens.json` through NativeWind and
+`semanticColors`. Keep the palette ramps separate from these UI roles.
 
-- Gold is the primary action color and highlights live or important football moments.
-- Cyan identifies AI, realtime intelligence, and analytical context.
-- `#121212` is the main application background.
-- Black and neutral ramps provide contrast and hierarchy.
+| Role                                   | Value                      |
+| -------------------------------------- | -------------------------- |
+| Background, navigation, league heading | #121317, #0D0E12, #1A1B1F  |
+| Surface, elevated surface, divider     | #1E1F23, #292A2E, #343539  |
+| Primary action and its text            | #EAEA00, #1D1D00           |
+| Foreground, secondary text             | #FFFFFF, #CFC4C5           |
+| Accent, error, success                 | #00F1FF, #FF5D73, #69D98F  |
+| Display and scores                     | Anton 400                  |
+| Labels                                 | JetBrains Mono 600         |
+| Body and team names                    | Hanken Grotesk 400 and 600 |
+| Thai body and headings                 | Noto Sans Thai 400 and 700 |
+| Small through extra-large radii        | 8, 12, 14, 22              |
 
-All raw and semantic tokens live in `packages/design-tokens/src/tokens.json`. Web exposes the
-semantic values as CSS variables; mobile maps the same JSON into NativeWind and runtime styles.
+Use square tabs and score rows. Keep a single heading for consecutive fixtures
+in the same competition, season, stage and round. Show kickoff in Bangkok time
+and keep missing scores distinct from a recorded zero.
 
-Typography:
+## Verification
 
-- Archivo Narrow — headline and label
-- Hanken Grotesk — body and data copy
-- Noto Sans Thai — deterministic Thai glyph fallback for both families
+Run `pnpm test:theme` after changing the web shell, shared tokens, fonts or mobile
+styles. It checks CSS and NativeWind values, registered typefaces, logo paths,
+Thai tab labels and routes, Expo launch colors and selected text pairs at 4.5:1.
+It also flags literal colors and custom pixel radii in mobile UI code.
+The check runs inside `pnpm check` and in the Mobile theme workflow on relevant
+pushes to main. No application credentials are needed.
 
-The palette is designed for readable foreground/background combinations. Gold and cyan surfaces
-use black text; dark surfaces use near-white or warm-neutral text.
+For visual verification, open the Thai and English views on a device. Check the
+status bar and bottom insets, long team names, Thai vowels and tone marks,
+keyboard access, loading and error states, and larger text sizes. The static
+check cannot assess wrapping or touch behavior.

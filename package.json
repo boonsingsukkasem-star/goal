@@ -9,7 +9,8 @@
   },
   "scripts": {
     "build": "turbo run build",
-    "check": "pnpm test:security && pnpm test:secrets && pnpm test:swagger-dev && pnpm orval:check && turbo run lint typecheck test build && pnpm test:artifact",
+    "test:theme": "node scripts/check-theme.mjs",
+    "check": "pnpm test:theme && pnpm test:security && pnpm test:secrets && pnpm test:swagger-dev && pnpm orval:check && turbo run lint typecheck test build && pnpm test:artifact",
     "audit:prod": "pnpm audit --prod",
     "dev": "turbo run dev --parallel",
     "dev:api": "turbo run dev --filter=@goal-app/api",
@@ -60,6 +61,7 @@
     "eas-cli": "22.0.0",
     "eslint": "9.39.5",
     "orval": "8.24.0",
+    "postcss": "8.5.35",
     "prettier": "3.9.6",
     "supabase": "2.114.0",
     "tsup": "8.5.1",

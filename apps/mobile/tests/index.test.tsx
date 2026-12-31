@@ -88,17 +88,17 @@ describe("HomeScreen", () => {
       index: HomeScreen,
       news: NewsScreen,
     });
-    await fireEvent.press(screen.getByText("NEWS"));
+    await fireEvent.press(screen.getByText("ข่าว"));
     await fireEvent.press(screen.getByText("English"));
-    await fireEvent.press(screen.getByText("← GOAL"));
+    await fireEvent.press(screen.getByLabelText("GOAL"));
     await waitFor(() => expect(trending).toHaveBeenLastCalledWith({ language: "en", limit: 3 }));
     expect(screen.getByText(/Trending news is temporarily unavailable/)).toBeTruthy();
-    await fireEvent.press(screen.getByText("NEWS"));
+    await fireEvent.press(screen.getByText("News"));
     await fireEvent.press(screen.getByText("ไทย"));
-    await fireEvent.press(screen.getByText("← GOAL"));
+    await fireEvent.press(screen.getByLabelText("GOAL"));
     await waitFor(() => expect(trending).toHaveBeenLastCalledWith({ language: "th", limit: 3 }));
   });
-  it.each(["NEWS", "VIEW ALL", "English report"])(
+  it.each(["News", "VIEW ALL", "English report"])(
     "opens %s from English Home in the same language and feed",
     async (target) => {
       trending.mockResolvedValueOnce({
@@ -110,7 +110,7 @@ describe("HomeScreen", () => {
       await fireEvent.press(screen.getAllByText(target).at(-1)!);
       expect(
         screen.getByText(
-          target === "NEWS"
+          target === "News"
             ? "latest / en / feed"
             : "trending / en / " + (target === "VIEW ALL" ? "feed" : story.id),
         ),
@@ -127,9 +127,9 @@ describe("HomeScreen", () => {
   });
   it("renders the API-backed football home navigation", async () => {
     const screen = await renderRouter({ index: HomeScreen });
-    expect(screen.getByText("GOAL")).toBeTruthy();
-    expect(screen.getByText("FIXTURES")).toBeTruthy();
-    expect(screen.getByText("COMMUNITY")).toBeTruthy();
+    expect(screen.getByLabelText("GOAL")).toBeTruthy();
+    expect(screen.getByText("โปรแกรม")).toBeTruthy();
+    expect(screen.getByText("ชุมชน")).toBeTruthy();
     await waitFor(() => expect(screen.getByText("TRENDING NEWS")).toBeTruthy());
     expect(goalApi.listFootballFixtures).toHaveBeenCalledWith(
       expect.objectContaining({ liveOnly: true }),

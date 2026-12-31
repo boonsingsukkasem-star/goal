@@ -20,7 +20,9 @@ export function AiFeedback({
       ? "Team or player not found. Select a different profile."
       : "ไม่พบข้อมูลทีมหรือนักเตะ กรุณาเลือกใหม่",
     missing: match
-      ? "ไม่พบการแข่งขันนี้แล้ว"
+      ? en
+        ? "Match no longer available."
+        : "ไม่พบการแข่งขันนี้แล้ว"
       : en
         ? "Comparison not found or expired. Request a new comparison."
         : "ไม่พบผลเปรียบเทียบหรือผลหมดอายุแล้ว กรุณาส่งคำขอใหม่",
@@ -29,7 +31,9 @@ export function AiFeedback({
       ? "AI is temporarily unavailable. Please try again later."
       : "AI ไม่พร้อมใช้งานชั่วคราว กรุณาลองอีกครั้งภายหลัง",
     failed: en
-      ? "AI comparison failed. Try a new request."
+      ? match
+        ? "Match analysis failed. Try a new request."
+        : "AI comparison failed. Try a new request."
       : "วิเคราะห์ไม่สำเร็จ ลองส่งคำขอใหม่อีกครั้ง",
     timeout: en ? "Analysis is taking longer than usual." : "การวิเคราะห์ใช้เวลานานกว่าปกติ",
     read: en ? "Could not load the result." : "โหลดผลวิเคราะห์ไม่ได้ชั่วคราว",
@@ -63,7 +67,7 @@ export function AiFeedback({
         ) : (
           <Text
             accessibilityLiveRegion="polite"
-            className="mt-4 font-body-thai text-sm text-[#FF5D73]"
+            className="mt-4 font-body-thai text-sm text-destructive"
           >
             {messages[issue]}
           </Text>

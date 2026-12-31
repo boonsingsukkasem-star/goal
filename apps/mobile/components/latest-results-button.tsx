@@ -61,7 +61,7 @@ export function LatestResultsButton({
         accessibilityRole="button"
         disabled={status === "loading"}
         onPress={() => void openLatest()}
-        className="items-center rounded-full border border-primary px-4 py-3"
+        className="items-center border border-primary px-4 py-3"
       >
         <Text className="font-body-thai text-primary">
           {status === "loading"

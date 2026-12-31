@@ -16,7 +16,7 @@ export function NewsLanguagePicker({
           key={value}
           accessibilityRole="button"
           accessibilityState={{ selected: value === language }}
-          className="rounded-xl border border-border px-4 py-2"
+          className="rounded-sm border border-border px-4 py-2"
           onPress={() => onChange(value)}
         >
           <Text

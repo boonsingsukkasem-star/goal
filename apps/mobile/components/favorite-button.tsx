@@ -72,15 +72,11 @@ export function FavoriteButton({
       <Pressable
         accessibilityRole="button"
         accessibilityState={{ disabled, selected: active }}
-        className={
-          active
-            ? "rounded-full bg-primary px-5 py-3"
-            : "rounded-full border border-primary px-5 py-3"
-        }
+        className={active ? "bg-primary px-5 py-3" : "border border-primary px-5 py-3"}
         disabled={disabled}
         onPress={() => void toggle()}
       >
-        <Text className={active ? "font-label text-black" : "font-label text-primary"}>
+        <Text className={active ? "font-label text-primary-foreground" : "font-label text-primary"}>
           {busy
             ? "กำลังบันทึก…"
             : disabled
@@ -93,7 +89,7 @@ export function FavoriteButton({
         </Text>
       </Pressable>
       {failed && (
-        <Text className="mt-2 font-body-thai text-sm text-[#FF5D73]">
+        <Text className="mt-2 font-body-thai text-sm text-destructive">
           ตรวจสอบรายการโปรดไม่สำเร็จ กรุณาลองใหม่
         </Text>
       )}

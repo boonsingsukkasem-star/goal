@@ -1,3 +1,4 @@
+import { semanticColors } from "@goal-app/design-tokens";
 import { router, useLocalSearchParams, useNavigation } from "expo-router";
 import { Apple, ArrowLeft, Facebook, Google } from "iconoir-react-native";
 import { useState } from "react";
@@ -132,10 +133,10 @@ export default function AuthScreen() {
           className="flex-row items-center gap-2 self-start"
           onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))}
         >
-          <ArrowLeft color="#FFD700" height={18} width={18} />
+          <ArrowLeft color={semanticColors.primary} height={18} width={18} />
           <Text className="font-label text-lg text-primary">GOAL</Text>
         </Pressable>
-        <View className="mt-8 rounded-[28px] border border-border bg-surface p-6">
+        <View className="mt-8 rounded-lg border border-border bg-surface p-6">
           <Text className="font-label text-sm tracking-[2px] text-accent">YOUR FOOTBALL</Text>
           <Text className="mt-2 font-headline-thai text-5xl text-foreground">
             {signUp ? "สร้างบัญชี" : "เข้าสู่ระบบ"}
@@ -148,38 +149,38 @@ export default function AuthScreen() {
                 {signUp && (
                   <TextInput
                     autoCapitalize="words"
-                    className="mt-6 rounded-xl border border-border bg-background px-4 py-4 font-body-thai text-foreground"
+                    className="mt-6 rounded-sm border border-border bg-background px-4 py-4 font-body-thai text-foreground"
                     onChangeText={setDisplayName}
                     placeholder="ชื่อที่แสดง"
-                    placeholderTextColor="#9A9381"
+                    placeholderTextColor={semanticColors.muted}
                     value={displayName}
                   />
                 )}
                 <TextInput
                   autoCapitalize="none"
                   autoComplete="email"
-                  className="mt-4 rounded-xl border border-border bg-background px-4 py-4 font-body text-foreground"
+                  className="mt-4 rounded-sm border border-border bg-background px-4 py-4 font-body text-foreground"
                   keyboardType="email-address"
                   onChangeText={setEmail}
                   placeholder="Email"
-                  placeholderTextColor="#9A9381"
+                  placeholderTextColor={semanticColors.muted}
                   value={email}
                 />
                 <TextInput
                   autoComplete={signUp ? "new-password" : "current-password"}
-                  className="mt-4 rounded-xl border border-border bg-background px-4 py-4 font-body text-foreground"
+                  className="mt-4 rounded-sm border border-border bg-background px-4 py-4 font-body text-foreground"
                   onChangeText={setPassword}
                   placeholder="Password (8+ characters)"
-                  placeholderTextColor="#9A9381"
+                  placeholderTextColor={semanticColors.muted}
                   secureTextEntry
                   value={password}
                 />
                 <Pressable
-                  className="mt-4 items-center rounded-xl bg-primary px-4 py-4"
+                  className="mt-4 items-center rounded-sm bg-primary px-4 py-4"
                   disabled={busy || !password || (signUp && password.length < 8) || !email.trim()}
                   onPress={() => void run(passwordAuth)}
                 >
-                  <Text className="font-label text-base text-black">
+                  <Text className="font-label text-base text-primary-foreground">
                     {signUp ? "CREATE ACCOUNT" : "SIGN IN"}
                   </Text>
                 </Pressable>
@@ -234,7 +235,7 @@ export default function AuthScreen() {
             {enabled.map(({ icon: ProviderIcon, label, provider }) => (
               <Pressable
                 accessibilityLabel={`Continue with ${label}`}
-                className="flex-1 flex-row items-center justify-center gap-2 rounded-xl border border-border bg-background px-3 py-4"
+                className="flex-1 flex-row items-center justify-center gap-2 rounded-sm border border-border bg-background px-3 py-4"
                 disabled={busy}
                 key={provider}
                 onPress={() =>
@@ -248,7 +249,7 @@ export default function AuthScreen() {
                   })
                 }
               >
-                <ProviderIcon color="#F7F7F7" height={18} width={18} />
+                <ProviderIcon color={semanticColors.foreground} height={18} width={18} />
                 <Text className="font-label text-foreground">{label}</Text>
               </Pressable>
             ))}
@@ -257,15 +258,20 @@ export default function AuthScreen() {
             <Pressable
               accessibilityLabel="Continue with Apple"
               accessibilityRole="button"
-              className="mt-3 h-[52px] flex-row items-center justify-center gap-2 rounded-xl bg-white"
+              className="mt-3 h-[52px] flex-row items-center justify-center gap-2 rounded-sm bg-foreground"
               disabled={busy}
               onPress={() => void run(continueWithApple)}
             >
-              <Apple color="#000000" fill="#000000" height={20} width={20} />
-              <Text className="font-label text-black">CONTINUE WITH APPLE</Text>
+              <Apple
+                color={semanticColors.onAccent}
+                fill={semanticColors.onAccent}
+                height={20}
+                width={20}
+              />
+              <Text className="font-label text-accent-foreground">CONTINUE WITH APPLE</Text>
             </Pressable>
           )}
-          {busy && <ActivityIndicator className="mt-4" color="#FFD700" />}
+          {busy && <ActivityIndicator className="mt-4" color={semanticColors.primary} />}
           {configured && settings.external?.email !== false && !settings.disable_signup && (
             <Pressable
               disabled={busy}

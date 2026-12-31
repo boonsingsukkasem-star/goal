@@ -20,7 +20,7 @@
     "android": {
       "package": "th.co.goal.app",
       "adaptiveIcon": {
-        "backgroundColor": "#121212"
+        "backgroundColor": "#121317"
       }
     },
     "plugins": [
@@ -31,7 +31,7 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#121212"
+          "backgroundColor": "#121317"
         }
       ],
       [
@@ -43,7 +43,7 @@
       [
         "expo-notifications",
         {
-          "color": "#FFD700",
+          "color": "#EAEA00",
           "defaultChannel": "match-updates"
         }
       ]

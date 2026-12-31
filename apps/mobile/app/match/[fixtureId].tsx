@@ -1,5 +1,5 @@
+import { semanticColors } from "@goal-app/design-tokens";
 import { ApiRequestError, type FootballFixtureDetail } from "@goal-app/api-client";
-import { StatusBar } from "expo-status-bar";
 import { Link, useLocalSearchParams, useIsFocused } from "expo-router";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-native";
@@ -31,7 +31,9 @@ export default function MatchScreen() {
       newsFirst={
         tab === "news" || (tab !== "ai" && (newsLanguage === "en" || newsLanguage === "th"))
       }
-      newsLanguage={newsLanguage === "en" ? "en" : "th"}
+      newsLanguage={
+        newsLanguage === "en" || (newsLanguage === undefined && language === "en") ? "en" : "th"
+      }
       language={language === "en" ? "en" : "th"}
       analysisId={tab === "ai" && isUuid(analysisId) ? analysisId : undefined}
     />
@@ -99,6 +101,7 @@ function MatchDetail({
 
   const home = fixture?.participants.find((item) => item.location === "home")?.team;
   const away = fixture?.participants.find((item) => item.location === "away")?.team;
+  const en = language === "en";
   const aiPanel = fixture && (
     <AiMatchPanel fixtureId={fixture.id} language={language} analysisId={analysisId} />
   );
@@ -108,48 +111,53 @@ function MatchDetail({
 
   return (
     <SafeAreaView className="flex-1 bg-background">
-      <StatusBar style="light" />
       <ScrollView contentContainerClassName="px-5 pb-10 pt-4">
-        <BackButton fallback="/fixtures" />
+        <BackButton en={en} fallback="/fixtures" />
         {loading ? (
-          <ActivityIndicator className="mt-20" color="#FFD700" />
+          <ActivityIndicator className="mt-20" color={semanticColors.primary} />
         ) : error === "unavailable" && !fixture ? (
-          <View className="mt-10 rounded-[28px] border border-primary/50 bg-surface p-7">
+          <View className="mt-10 rounded-lg border border-primary/50 bg-surface p-7">
             <Text className="text-center font-headline-thai text-2xl text-foreground">
-              โหลดรายละเอียดการแข่งขันไม่ได้
+              {en ? "Could not load match details" : "โหลดรายละเอียดการแข่งขันไม่ได้"}
             </Text>
             <Text className="mt-2 text-center font-body-thai text-sm text-muted">
-              ข้อมูลอาจขัดข้องชั่วคราว กรุณาลองอีกครั้ง
+              {en ? "Please try again in a moment." : "ข้อมูลอาจขัดข้องชั่วคราว กรุณาลองอีกครั้ง"}
             </Text>
             <Pressable
               accessibilityRole="button"
-              className="mx-auto mt-5 rounded-full bg-primary px-6 py-3"
+              className="mx-auto mt-5 bg-primary px-6 py-3"
               onPress={() => {
                 setLoading(true);
                 setRetryKey((value) => value + 1);
               }}
             >
-              <Text className="font-label text-sm text-black">ลองใหม่</Text>
+              <Text className="font-label text-sm text-primary-foreground">
+                {en ? "Retry" : "ลองใหม่"}
+              </Text>
             </Pressable>
           </View>
         ) : !fixture ? (
           <Text className="mt-16 text-center font-headline-thai text-2xl text-foreground">
-            ไม่พบการแข่งขัน
+            {en ? "Match not found" : "ไม่พบการแข่งขัน"}
           </Text>
         ) : (
           <>
             {fixture.source === "archived" && (
               <Text className="mt-4 font-body-thai text-primary">
-                ข้อมูลจากคลังการแข่งขัน ไม่มีการอัปเดตสด
+                {en
+                  ? "Archived match. Live updates are unavailable."
+                  : "ข้อมูลจากคลังการแข่งขัน ไม่มีการอัปเดตสด"}
               </Text>
             )}
             {(error === "unavailable" ||
               Object.values(fixture.dataStatus ?? {}).some(({ state }) => state === "error")) && (
               <Pressable className="mt-4" onPress={() => setRetryKey((n) => n + 1)}>
-                <Text className="font-body-thai text-primary">อัปเดตข้อมูลไม่ได้ · ลองใหม่</Text>
+                <Text className="font-body-thai text-primary">
+                  {en ? "Could not update match details · Retry" : "อัปเดตข้อมูลไม่ได้ · ลองใหม่"}
+                </Text>
               </Pressable>
             )}
-            <View className="mt-6 rounded-[28px] border border-border bg-surface p-6">
+            <View className="mt-6 rounded-lg border border-border bg-surface p-6">
               <Link
                 className="text-center font-label text-xs tracking-[2px] text-muted"
                 href={{
@@ -172,7 +180,7 @@ function MatchDetail({
                     Home
                   </Text>
                 )}
-                <View className="rounded-2xl bg-background px-4 py-3">
+                <View className="rounded-md bg-background px-4 py-3">
                   <Text className="font-headline text-4xl text-primary">
                     {fixture.homeScore ?? "–"} : {fixture.awayScore ?? "–"}
                   </Text>
@@ -196,8 +204,9 @@ function MatchDetail({
             </View>
             {aiFirst && aiPanel}
             {newsFirst && related}
-            <MatchData fixture={fixture} />
+            <MatchData en={en} fixture={fixture} />
             <MatchCommunityPanel
+              en={en}
               startsAt={fixture.startsAt}
               fixtureId={fixture.id}
               teams={fixture.participants.map(({ team }) => ({ id: team.id, name: team.name }))}

@@ -1,3 +1,4 @@
+import { semanticColors } from "@goal-app/design-tokens";
 import { ApiRequestError, type FootballLeagueProfile } from "@goal-app/api-client";
 import { defaultTimeZone } from "@goal-app/config";
 import { Link, router, useLocalSearchParams } from "expo-router";
@@ -107,10 +108,10 @@ function LeagueDetails({ id, seasonId }: { id: number | null; seasonId?: number 
             ) : null}
           </View>
         ) : !profile ? (
-          <ActivityIndicator className="mt-16" color="#FFD700" />
+          <ActivityIndicator className="mt-16" color={semanticColors.primary} />
         ) : (
           <>
-            <View className="mt-7 rounded-[28px] border border-border bg-surface p-7">
+            <View className="mt-7 rounded-lg border border-border bg-surface p-7">
               {profile.league.imageUrl ? (
                 <Image
                   accessibilityLabel={`ตราสัญลักษณ์ ${profile.league.name}`}
@@ -150,8 +151,8 @@ function LeagueDetails({ id, seasonId }: { id: number | null; seasonId?: number 
                         accessibilityLabel={"ฤดูกาล " + season.name}
                         className={
                           selected
-                            ? "rounded-full bg-primary px-4 py-3"
-                            : "rounded-full border border-border bg-surface px-4 py-3"
+                            ? "bg-primary px-4 py-3"
+                            : "border border-border bg-surface px-4 py-3"
                         }
                         onPress={() => {
                           if (!selected) router.setParams({ seasonId: String(season.id) });
@@ -160,7 +161,7 @@ function LeagueDetails({ id, seasonId }: { id: number | null; seasonId?: number 
                         <Text
                           className={
                             selected
-                              ? "font-body-thai text-black"
+                              ? "font-body-thai text-primary-foreground"
                               : "font-body-thai text-foreground"
                           }
                         >
@@ -173,7 +174,7 @@ function LeagueDetails({ id, seasonId }: { id: number | null; seasonId?: number 
                 </ScrollView>
               </View>
             )}
-            <View className="mt-5 rounded-[24px] border border-border bg-surface p-5">
+            <View className="mt-5 rounded-lg border border-border bg-surface p-5">
               <Text className="font-headline-thai text-2xl text-foreground">ตารางคะแนน</Text>
               {notice && (
                 <Text
@@ -213,7 +214,7 @@ function LeagueDetails({ id, seasonId }: { id: number | null; seasonId?: number 
                       href={{ pathname: "/team/[teamId]", params: { teamId: row.team.id } }}
                       key={`${row.groupName ?? ""}:${row.team.id}`}
                     >
-                      <Pressable className="flex-row items-center rounded-xl border border-border bg-background px-2 py-3">
+                      <Pressable className="flex-row items-center rounded-sm border border-border bg-background px-2 py-3">
                         <Text className="w-7 font-label text-primary">{row.position}</Text>
                         <View className="flex-1">
                           <Text className="font-body-thai text-foreground">{row.team.name}</Text>
@@ -240,7 +241,7 @@ function LeagueDetails({ id, seasonId }: { id: number | null; seasonId?: number 
                 </View>
               )}
             </View>
-            <View className="mt-5 rounded-[24px] border border-border bg-surface p-5">
+            <View className="mt-5 rounded-lg border border-border bg-surface p-5">
               <Text className="font-headline-thai text-2xl text-foreground">โปรแกรมล่าสุด</Text>
               {profile.fixturesIncomplete && (
                 <IncompleteFixturesNotice

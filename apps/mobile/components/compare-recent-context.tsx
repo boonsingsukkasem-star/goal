@@ -101,7 +101,7 @@ export function CompareRecentContext({
   const matches = profile ? recentMatches(profile, en) : [];
   const name = item.entityType === "team" ? item.name : item.displayName;
   return (
-    <View className="mt-5 rounded-2xl border border-border bg-surface p-5">
+    <View className="mt-5 rounded-md border border-border bg-surface p-5">
       <Text accessibilityRole="header" className="font-headline-thai text-xl text-foreground">
         {en ? "Side " : "ฝั่ง "}
         {side} · {name}

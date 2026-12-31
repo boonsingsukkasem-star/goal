@@ -1,8 +1,8 @@
-import { Link, router, useIsFocused } from "expo-router";
+import { semanticColors } from "@goal-app/design-tokens";
+import { Link, router, useIsFocused, useLocalSearchParams } from "expo-router";
 import type { UserProfileDto } from "@goal-app/api-client";
 import {
   Apple,
-  ArrowLeft,
   Facebook,
   Google,
   Link as Link2,
@@ -11,7 +11,7 @@ import {
 } from "iconoir-react-native";
 import { useEffect, useState } from "react";
 import { Alert, Platform, Pressable, ScrollView, Text, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { ScoreShell } from "@/components/score-shell";
 
 import { ProfileEditor } from "@/components/profile-editor";
 import { LegalLinks } from "@/components/legal-links";
@@ -47,6 +47,7 @@ export default function AccountScreen() {
   const { loading, session } = useAuth();
   const settings = useAuthSettings();
   const focused = useIsFocused();
+  const en = useLocalSearchParams<{ language?: string }>().language === "en";
   const [failed, setFailed] = useState(false);
   const [reload, setReload] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -177,21 +178,13 @@ export default function AccountScreen() {
   }
 
   return (
-    <SafeAreaView className="flex-1 bg-background">
+    <ScoreShell active="/account" en={en}>
       <ScrollView
         keyboardShouldPersistTaps="handled"
         automaticallyAdjustKeyboardInsets
         contentContainerClassName="px-5 pb-10 pt-6"
       >
-        <Pressable
-          accessibilityLabel="กลับหน้าแรก"
-          className="flex-row items-center gap-2 self-start"
-          onPress={() => router.replace("/")}
-        >
-          <ArrowLeft color="#FFD700" height={18} width={18} />
-          <Text className="font-label text-lg text-primary">GOAL</Text>
-        </Pressable>
-        <View className="mt-8 rounded-[28px] border border-border bg-surface p-6">
+        <View className="rounded-lg border border-border bg-surface p-6">
           <Text className="font-label text-sm tracking-[2px] text-accent">ACCOUNT</Text>
           <Text className="mt-2 font-headline text-4xl text-foreground">
             {currentProfile?.displayName ?? session?.user.email ?? "Loading"}
@@ -235,7 +228,7 @@ export default function AccountScreen() {
               </View>
             )}
           <View className="mt-4 flex-row items-center gap-2">
-            <Link2 color="#9A9381" height={16} width={16} />
+            <Link2 color={semanticColors.muted} height={16} width={16} />
             <Text className="font-body-thai text-muted">
               เชื่อมต่อ: {providers.join(", ") || "email"}
             </Text>
@@ -247,12 +240,12 @@ export default function AccountScreen() {
               )
               .map(({ icon: ProviderIcon, label, provider }) => (
                 <Pressable
-                  className="flex-row items-center gap-2 rounded-xl border border-border px-4 py-3"
+                  className="flex-row items-center gap-2 rounded-sm border border-border px-4 py-3"
                   key={provider}
                   disabled={busy}
                   onPress={() => void linkIdentity(provider)}
                 >
-                  <ProviderIcon color="#F7F7F7" height={17} width={17} />
+                  <ProviderIcon color={semanticColors.foreground} height={17} width={17} />
                   <Text className="font-label text-foreground">LINK {label}</Text>
                 </Pressable>
               ))}
@@ -260,40 +253,45 @@ export default function AccountScreen() {
           {Platform.OS === "ios" && settings.external?.apple && !providers.includes("apple") && (
             <Pressable
               accessibilityLabel="Link Apple account"
-              className="mt-3 h-[52px] flex-row items-center justify-center gap-2 rounded-xl border border-white"
+              className="mt-3 h-[52px] flex-row items-center justify-center gap-2 rounded-sm border border-foreground"
               disabled={busy}
               onPress={() => void linkIdentity("apple")}
             >
-              <Apple color="#F7F7F7" fill="#F7F7F7" height={20} width={20} />
+              <Apple
+                color={semanticColors.foreground}
+                fill={semanticColors.foreground}
+                height={20}
+                width={20}
+              />
               <Text className="font-label text-foreground">LINK APPLE</Text>
             </Pressable>
           )}
           <Pressable
-            className="mt-6 flex-row items-center justify-center gap-2 rounded-xl border border-border px-4 py-4"
+            className="mt-6 flex-row items-center justify-center gap-2 rounded-sm border border-border px-4 py-4"
             disabled={busy}
             onPress={() => void signOut()}
           >
-            <LogOut color="#F7F7F7" height={18} width={18} />
+            <LogOut color={semanticColors.foreground} height={18} width={18} />
             <Text className="font-label text-foreground">SIGN OUT</Text>
           </Pressable>
         </View>
-        <View className="mt-5 rounded-[28px] border border-[#FF5D73]/40 bg-surface p-6">
-          <Text className="font-headline-thai text-3xl text-[#FF5D73]">ลบบัญชี</Text>
+        <View className="mt-5 rounded-lg border border-destructive/40 bg-surface p-6">
+          <Text className="font-headline-thai text-3xl text-destructive">ลบบัญชี</Text>
           <Text className="mt-2 font-body-thai leading-6 text-muted">
             ข้อมูลส่วนบุคคลในระบบหลักจะถูกลบภายใน 7 วัน และ backup ภายใน 30 วัน
           </Text>
           <Pressable
-            className="mt-5 flex-row items-center justify-center gap-2 rounded-xl bg-[#FF5D73] px-4 py-4"
+            className="mt-5 flex-row items-center justify-center gap-2 rounded-sm bg-destructive px-4 py-4"
             disabled={busy}
             accessibilityRole="button"
             onPress={confirmDeletion}
           >
-            <Trash2 color="#FFFFFF" height={18} width={18} />
-            <Text className="font-label text-white">DELETE ACCOUNT</Text>
+            <Trash2 color={semanticColors.onAccent} height={18} width={18} />
+            <Text className="font-label text-accent-foreground">DELETE ACCOUNT</Text>
           </Pressable>
         </View>
         <LegalLinks />
       </ScrollView>
-    </SafeAreaView>
+    </ScoreShell>
   );
 }

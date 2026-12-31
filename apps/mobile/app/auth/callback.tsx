@@ -1,3 +1,4 @@
+import { semanticColors } from "@goal-app/design-tokens";
 import { Link, router, useLocalSearchParams, type Href } from "expo-router";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, Text, TextInput } from "react-native";
@@ -86,7 +87,7 @@ function CallbackForm({ code }: { code?: string }) {
   return (
     <SafeAreaView className="flex-1 gap-4 bg-background px-6 py-10">
       {state === "checking" ? (
-        <ActivityIndicator color="#FFD700" />
+        <ActivityIndicator color={semanticColors.primary} />
       ) : state === "invalid" ? (
         <>
           <Text className="font-body-thai text-foreground">
@@ -100,11 +101,11 @@ function CallbackForm({ code }: { code?: string }) {
         <>
           <Text className="font-headline-thai text-3xl text-foreground">ตั้งรหัสผ่านใหม่</Text>
           <TextInput
-            className="rounded-xl border border-border p-4 font-body-thai text-foreground"
+            className="rounded-sm border border-border p-4 font-body-thai text-foreground"
             autoComplete="new-password"
             secureTextEntry
             placeholder="รหัสผ่านใหม่อย่างน้อย 8 ตัวอักษร"
-            placeholderTextColor="#9A9381"
+            placeholderTextColor={semanticColors.muted}
             onChangeText={setPassword}
             value={password}
           />
@@ -115,10 +116,10 @@ function CallbackForm({ code }: { code?: string }) {
           )}
           <Pressable
             disabled={busy || password.length < 8}
-            className="items-center rounded-xl bg-primary p-4 disabled:opacity-50"
+            className="items-center rounded-sm bg-primary p-4 disabled:opacity-50"
             onPress={() => void save()}
           >
-            <Text className="font-body-thai text-black">บันทึกรหัสผ่าน</Text>
+            <Text className="font-body-thai text-primary-foreground">บันทึกรหัสผ่าน</Text>
           </Pressable>
         </>
       )}

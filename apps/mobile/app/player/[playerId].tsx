@@ -1,3 +1,4 @@
+import { semanticColors } from "@goal-app/design-tokens";
 import type { FootballPlayerProfile } from "@goal-app/api-client";
 import { defaultTimeZone } from "@goal-app/config";
 import { Link, useLocalSearchParams } from "expo-router";
@@ -55,14 +56,14 @@ function PlayerDetails({ id }: { id: number | null }) {
             ไม่พบข้อมูลนักเตะ
           </Text>
         ) : !profile ? (
-          <ActivityIndicator className="mt-16" color="#FFD700" />
+          <ActivityIndicator className="mt-16" color={semanticColors.primary} />
         ) : (
           <>
-            <View className="mt-7 rounded-[28px] border border-border bg-surface p-7">
+            <View className="mt-7 rounded-lg border border-border bg-surface p-7">
               {profile.player.imageUrl ? (
                 <Image
                   accessibilityLabel={`รูป ${profile.player.displayName}`}
-                  className="mb-5 size-24 rounded-2xl"
+                  className="mb-5 size-24 rounded-md"
                   resizeMode="cover"
                   source={{ uri: profile.player.imageUrl }}
                 />
@@ -80,7 +81,7 @@ function PlayerDetails({ id }: { id: number | null }) {
                 <FavoriteButton entityId={profile.player.id} entityType="player" />
               </View>
             </View>
-            <View className="mt-5 rounded-[24px] border border-border bg-surface p-5">
+            <View className="mt-5 rounded-lg border border-border bg-surface p-5">
               <Text className="font-headline-thai text-2xl text-foreground">การแข่งขันล่าสุด</Text>
               {profile.fixturesIncomplete && (
                 <IncompleteFixturesNotice failed={Boolean(error)} pending={pending} retry={retry} />
@@ -94,7 +95,7 @@ function PlayerDetails({ id }: { id: number | null }) {
                   profile.recentFixtures.map((fixture) => (
                     <View
                       key={fixture.fixtureId}
-                      className="rounded-2xl border border-border bg-background p-4"
+                      className="rounded-md border border-border bg-background p-4"
                     >
                       <Link
                         asChild

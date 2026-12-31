@@ -2,7 +2,8 @@ import type { FootballFixturePage, FootballFixturePageDataItem } from "@goal-app
 import { getDateKey, getBangkokDayWindow } from "@goal-app/config";
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { act, fireEvent, renderRouter } from "expo-router/testing-library";
-import { Stack } from "expo-router";
+import { Stack, useLocalSearchParams } from "expo-router";
+import { Text } from "react-native";
 
 import { goalApi } from "@/lib/api";
 import HomeScreen from "../app/index";
@@ -63,6 +64,45 @@ function hourly(liveUpdatedAt: string | null): FootballFixturePage {
   };
 }
 describe("Historical scores", () => {
+  it("groups adjacent fixtures without hiding the next kickoff or grouping different rounds", async () => {
+    const next = {
+      ...match,
+      id: 11,
+      startsAt: "2026-09-16T21:15:00Z",
+      state: { id: 1, code: "NS", name: "Not started" },
+      homeScore: null,
+      awayScore: null,
+    };
+    list.mockResolvedValue({
+      data: [match, next, { ...next, id: 12, round: { id: 2, name: "Final" } }],
+      nextCursor: null,
+    });
+    const screen = await renderRouter(routes, { initialUrl: "/fixtures?language=en" });
+    expect(screen.getAllByText("Historical League")).toHaveLength(1);
+    expect(screen.getByText("Historical League · Final")).toBeTruthy();
+    expect(screen.getAllByText("04:15")).toHaveLength(2);
+    expect(screen.getByText("FT")).toBeTruthy();
+  });
+  it.each(["/", "/fixtures", "/live"])(
+    "opens a match from %s in the selected language",
+    async (path) => {
+      list.mockResolvedValue({
+        data: [{ ...match, isLive: true, state: { id: 2, name: "First half", code: "1H" } }],
+        nextCursor: null,
+      });
+      function Target() {
+        const { language, fixtureId } = useLocalSearchParams();
+        return <Text>{[language, fixtureId].join("/")}</Text>;
+      }
+      const screen = await renderRouter(
+        { ...routes, "match/[fixtureId]": Target },
+        { initialUrl: path + "?language=en" },
+      );
+      if (path === "/") expect(screen.getByText(/Football today/)).toBeTruthy();
+      await fireEvent.press(screen.getByText("Historical League"));
+      expect(screen.getByText("en/10")).toBeTruthy();
+    },
+  );
   beforeEach(() => {
     list.mockReset().mockResolvedValue(empty);
   });

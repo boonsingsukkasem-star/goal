@@ -19,14 +19,14 @@ async function openExternalPage(url: string) {
 
 export function LegalLinks() {
   return (
-    <View className="mt-6 rounded-[28px] border border-border bg-surface p-5">
+    <View className="mt-6 rounded-lg border border-border bg-surface p-5">
       <Text className="font-label text-xs tracking-[2px] text-muted">LEGAL &amp; SUPPORT</Text>
       <View className="mt-4 flex-row flex-wrap gap-3">
         {legalLinks.map((link) => (
           <Pressable
             accessibilityHint="เปิดในเว็บเบราว์เซอร์"
             accessibilityRole="link"
-            className="rounded-xl border border-border px-4 py-3"
+            className="rounded-sm border border-border px-4 py-3"
             key={link.url}
             onPress={() => void openExternalPage(link.url)}
           >

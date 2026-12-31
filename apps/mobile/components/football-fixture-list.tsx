@@ -26,7 +26,7 @@ export function FootballFixtureList({
         const away = fixture.participants.find((item) => item.location === "away")?.team;
         const opponent = home?.id === teamId ? away : away?.id === teamId ? home : null;
         return (
-          <View key={fixture.id} className="rounded-2xl border border-border bg-background p-4">
+          <View key={fixture.id} className="rounded-md border border-border bg-background p-4">
             {teamId != null && (
               <Link
                 className="pb-2 font-body-thai text-sm text-primary"

@@ -1,3 +1,4 @@
+import { semanticColors } from "@goal-app/design-tokens";
 import type { FootballFixturePageDataItem } from "@goal-app/api-client";
 import {
   defaultTimeZone,
@@ -5,15 +6,15 @@ import {
   getBangkokDayWindow,
   getFixtureRange,
 } from "@goal-app/config";
-import { StatusBar } from "expo-status-bar";
-import { Link, useLocalSearchParams } from "expo-router";
+import { useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
 
+import { FixtureList } from "@/components/fixture-list";
+import { ScoreShell } from "@/components/score-shell";
 import { LatestResultsButton } from "@/components/latest-results-button";
 import { goalApi } from "@/lib/api";
-import { feedWarning, fixtureLabel } from "@/lib/fixture-status";
+import { feedWarning } from "@/lib/fixture-status";
 
 type RangeMode = "results" | "today" | "upcoming" | "history";
 
@@ -100,26 +101,20 @@ function Calendar({ historyDate, en }: { historyDate?: string; en: boolean }) {
   }, [mode, dateKey]);
 
   return (
-    <SafeAreaView className="flex-1 bg-background">
-      <StatusBar style="light" />
-      <ScrollView contentContainerClassName="px-5 pb-12 pt-4">
-        <View className="flex-row items-center justify-between border-b border-border pb-4">
-          <Link
-            href={en ? "/?language=en" : "/"}
-            className="font-headline text-2xl text-foreground"
-          >
-            GOAL
-          </Link>
-          <Text className="font-label text-xs tracking-[2px] text-accent">FIXTURES</Text>
-        </View>
-        <Text className="mt-8 font-label text-xs tracking-[3px] text-accent">MATCH CALENDAR</Text>
-        <Text className="mt-2 font-headline text-5xl text-foreground">FIXTURES &amp; RESULTS</Text>
-        <Text className="mt-3 font-body-thai leading-6 text-[#D9CFAC]">
-          {en
-            ? "Results, today’s fixtures and upcoming matches"
-            : "ผลย้อนหลัง ฟุตบอลวันนี้ และโปรแกรมล่วงหน้า"}
+    <ScoreShell active="/fixtures" en={en}>
+      <ScrollView contentContainerClassName="px-4 pb-10 pt-5">
+        <Text className="font-label text-xs tracking-[2px] text-primary">MATCH CALENDAR</Text>
+        <Text
+          accessibilityRole="header"
+          className={
+            en
+              ? "mt-2 font-headline text-4xl text-foreground"
+              : "mt-2 font-headline-thai text-4xl text-foreground"
+          }
+        >
+          {en ? "Fixtures & results" : "ผลบอลและโปรแกรม"}
         </Text>
-        <View className="mt-6 flex-row flex-wrap gap-2">
+        <View className="mt-5 flex-row gap-1">
           {(
             [
               ["results", "RESULTS"],
@@ -130,8 +125,8 @@ function Calendar({ historyDate, en }: { historyDate?: string; en: boolean }) {
             <Pressable
               className={
                 activeTab === value
-                  ? "rounded-full bg-primary px-4 py-2"
-                  : "rounded-full border border-border bg-surface px-4 py-2"
+                  ? "min-h-12 flex-1 items-center justify-center bg-primary px-1 py-2"
+                  : "min-h-12 flex-1 items-center justify-center border border-border bg-surface px-1 py-2"
               }
               accessibilityRole="tab"
               accessibilityState={{ selected: activeTab === value }}
@@ -142,7 +137,11 @@ function Calendar({ historyDate, en }: { historyDate?: string; en: boolean }) {
               }}
             >
               <Text
-                className={activeTab === value ? "font-label text-black" : "font-label text-muted"}
+                className={
+                  activeTab === value
+                    ? "font-label text-primary-foreground"
+                    : "font-label text-muted"
+                }
               >
                 {label}
               </Text>
@@ -191,86 +190,26 @@ function Calendar({ historyDate, en }: { historyDate?: string; en: boolean }) {
           </View>
         )}
         {loading && fixtures.length === 0 ? (
-          <ActivityIndicator className="mt-16" color="#FFD700" />
+          <ActivityIndicator className="mt-16" color={semanticColors.primary} />
         ) : error && fixtures.length === 0 ? (
-          <View className="mt-8 rounded-[24px] border border-primary/50 bg-surface p-6">
+          <View className="mt-8 rounded-lg border border-primary/50 bg-surface p-6">
             <Text className="text-center font-headline-thai text-2xl text-foreground">
               {en ? "Could not load fixtures" : "โหลดโปรแกรมไม่ได้"}
             </Text>
             <Pressable
-              className="mx-auto mt-4 rounded-full bg-primary px-5 py-3"
+              className="mx-auto mt-4 bg-primary px-5 py-3"
               onPress={() => void load(mode, dateKey)}
             >
-              <Text className="font-label text-black">{en ? "Retry" : "ลองใหม่"}</Text>
+              <Text className="font-label text-primary-foreground">{en ? "Retry" : "ลองใหม่"}</Text>
             </Pressable>
           </View>
         ) : !warning && fixtures.length === 0 ? (
-          <Text className="mt-8 rounded-2xl border border-border bg-surface p-6 text-center font-body-thai text-muted">
+          <Text className="mt-8 rounded-md border border-border bg-surface p-6 text-center font-body-thai text-muted">
             {en ? "No matches listed for this period" : "ไม่มีการแข่งขันในช่วงนี้"}
           </Text>
         ) : (
           <View className="mt-7 gap-3">
-            {fixtures.map((fixture) => {
-              const home = fixture.participants.find((item) => item.location === "home")?.team;
-              const away = fixture.participants.find((item) => item.location === "away")?.team;
-              return (
-                <Link
-                  asChild
-                  href={{ pathname: "/match/[fixtureId]", params: { fixtureId: fixture.id } }}
-                  key={fixture.id}
-                >
-                  <Pressable className="rounded-[24px] border border-border bg-surface p-5">
-                    <View className="mb-3 flex-row justify-between">
-                      <Text className="flex-1 pr-3 font-label text-xs text-muted">
-                        {[fixture.league.name, fixture.stage?.name, fixture.round?.name]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </Text>
-                      <Text
-                        className={
-                          fixture.isLive
-                            ? "font-label text-xs text-accent"
-                            : "font-label text-xs text-muted"
-                        }
-                      >
-                        {fixture.isLive
-                          ? (fixture.state.name ?? "LIVE")
-                          : [
-                              fixtureLabel(fixture, en),
-                              new Date(fixture.startsAt).toLocaleString(locale, {
-                                timeZone: defaultTimeZone,
-                                day: "numeric",
-                                hour: "2-digit",
-                                minute: "2-digit",
-                                month: "short",
-                              }),
-                            ]
-                              .filter(Boolean)
-                              .join(" · ")}
-                      </Text>
-                    </View>
-                    <View className="gap-2">
-                      <View className="flex-row justify-between">
-                        <Text className="font-body-thai text-foreground">
-                          {home?.name ?? "Home"}
-                        </Text>
-                        <Text className="font-headline text-xl text-foreground">
-                          {fixture.homeScore ?? "–"}
-                        </Text>
-                      </View>
-                      <View className="flex-row justify-between">
-                        <Text className="font-body-thai text-foreground">
-                          {away?.name ?? "Away"}
-                        </Text>
-                        <Text className="font-headline text-xl text-foreground">
-                          {fixture.awayScore ?? "–"}
-                        </Text>
-                      </View>
-                    </View>
-                  </Pressable>
-                </Link>
-              );
-            })}
+            <FixtureList fixtures={fixtures} en={en} calendar />
           </View>
         )}
         {!loading && fixtures.length === 0 && (
@@ -288,7 +227,7 @@ function Calendar({ historyDate, en }: { historyDate?: string; en: boolean }) {
         )}
         {cursor && (
           <Pressable
-            className="mt-7 items-center rounded-full border border-primary px-5 py-3"
+            className="mt-7 items-center border border-primary px-5 py-3"
             disabled={loading}
             onPress={() => void load(mode, dateKey, cursor)}
           >
@@ -304,6 +243,6 @@ function Calendar({ historyDate, en }: { historyDate?: string; en: boolean }) {
           </Pressable>
         )}
       </ScrollView>
-    </SafeAreaView>
+    </ScoreShell>
   );
 }

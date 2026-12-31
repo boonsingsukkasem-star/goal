@@ -43,6 +43,9 @@ importers:
       orval:
         specifier: 8.24.0
         version: 8.24.0(prettier@3.9.6)(typescript@6.0.3)
+      postcss:
+        specifier: 8.5.35
+        version: 8.5.35
       prettier:
         specifier: 3.9.6
         version: 3.9.6
@@ -149,12 +152,15 @@ importers:
 
   apps/mobile:
     dependencies:
-      '@expo-google-fonts/archivo-narrow':
+      '@expo-google-fonts/anton':
         specifier: 0.4.2
         version: 0.4.2
       '@expo-google-fonts/hanken-grotesk':
         specifier: 0.4.3
         version: 0.4.3
+      '@expo-google-fonts/jetbrains-mono':
+        specifier: 0.4.1
+        version: 0.4.1
       '@expo-google-fonts/noto-sans-thai':
         specifier: 0.4.2
         version: 0.4.2
@@ -1400,11 +1406,14 @@ packages:
     resolution: {integrity: sha512-43/qtrDUokr7LJqoF2c3+RInu/t4zfrpYdoSDfYyhg52rwLV6TnOvdG4fXm7IkSB3wErkcmJS9iEhjVtOSEjjA==}
     engines: {node: ^18.18.0 || ^20.9.0 || >=21.1.0}
 
-  '@expo-google-fonts/archivo-narrow@0.4.2':
-    resolution: {integrity: sha512-uD54ZIwnpiAKH2Bjj1awgfIMkVwDTKHICGa4y8n6oXdIXNwDPjk8EYWz8CIY3l9x3wVoSSRkd85rmueckJmZbA==}
+  '@expo-google-fonts/anton@0.4.2':
+    resolution: {integrity: sha512-VXxS6ZppH1W/0ch06c52iVpZhVwHX9sXEctyFy/NiF/gb3i697R4va+qpiDQHB71NI8pLyecdBjNrc5FA9qKrw==}
 
   '@expo-google-fonts/hanken-grotesk@0.4.3':
     resolution: {integrity: sha512-TZn/Ux+nCxEjG/zAenCFbEhOAPxSXN3lo2YU2jHcPsNBPFeicm8feQStL81igJuAwJLCn62VvEOdTtmVEBDl0g==}
+
+  '@expo-google-fonts/jetbrains-mono@0.4.1':
+    resolution: {integrity: sha512-CslACrtMOcRwoWXCO7OMEI+9w3fukWSoBtvNz46OqPoogEuuoY0tkDY1O8sFumk8t0pC6Cx0Xr95O0TOQhpkug==}
 
   '@expo-google-fonts/material-symbols@0.4.44':
     resolution: {integrity: sha512-36JP9Chcy/QEVZ9ZGY4i6zInlyFPbQjkIm6gRNuWWltScIj0WR8rddcD57EIjSC5YKCe2ZKLO6eO/N5r8Jit0A==}
@@ -10291,9 +10300,11 @@ snapshots:
       '@eslint/core': 0.17.0
       levn: 0.4.1
 
-  '@expo-google-fonts/archivo-narrow@0.4.2': {}
+  '@expo-google-fonts/anton@0.4.2': {}
 
   '@expo-google-fonts/hanken-grotesk@0.4.3': {}
+
+  '@expo-google-fonts/jetbrains-mono@0.4.1': {}
 
   '@expo-google-fonts/material-symbols@0.4.44': {}
 

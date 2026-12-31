@@ -129,7 +129,7 @@ export function ProfileEditor({ profile, busy, setBusy, onSaved }: Props) {
               disabled={busy}
               onPress={() => void save()}
             >
-              <Text className="font-body-thai text-black">บันทึกโปรไฟล์</Text>
+              <Text className="font-body-thai text-primary-foreground">บันทึกโปรไฟล์</Text>
             </Pressable>
             <Pressable
               className="p-3"

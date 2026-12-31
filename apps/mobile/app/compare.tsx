@@ -1,3 +1,4 @@
+import { semanticColors } from "@goal-app/design-tokens";
 import {
   ApiRequestError,
   type FootballComparisonOptionsResponse,
@@ -14,7 +15,7 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { ScoreShell } from "@/components/score-shell";
 
 import { CompareRecentContext } from "@/components/compare-recent-context";
 import { NewsLanguagePicker as LanguagePicker } from "@/components/news-language-picker";
@@ -118,17 +119,17 @@ function EntitySearch({
           onSelect(null);
         }}
         placeholder={(en ? "Search " : "ค้นหา") + kind + "..."}
-        placeholderTextColor="#8B877A"
+        placeholderTextColor={semanticColors.muted}
         value={query}
       />
-      {loading ? <ActivityIndicator className="mt-3" color="#FFD700" /> : null}
+      {loading ? <ActivityIndicator className="mt-3" color={semanticColors.primary} /> : null}
       {query.trim().length === 1 ? (
         <Text className="mt-2 font-body-thai text-xs text-muted">
           {en ? "Enter at least 2 characters" : "พิมพ์อย่างน้อย 2 ตัวอักษร"}
         </Text>
       ) : error ? (
         <Pressable accessibilityRole="button" onPress={() => setAttempt((value) => value + 1)}>
-          <Text className="mt-2 font-body-thai text-xs text-[#FF5D73]">
+          <Text className="mt-2 font-body-thai text-xs text-destructive">
             {en ? "Search failed · Retry" : "ค้นหาไม่สำเร็จ · ลองใหม่"}
           </Text>
         </Pressable>
@@ -278,16 +279,15 @@ function CompareForm({
   const [left, setLeft] = useState<ComparableItem | null>(restored?.left ?? null);
   const [right, setRight] = useState<ComparableItem | null>(restored?.right ?? null);
   return (
-    <SafeAreaView className="flex-1 bg-background">
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerClassName="px-5 pb-12 pt-4">
+    <ScoreShell active="/compare" en={en}>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerClassName="px-4 pb-10 pt-5">
         <View className="flex-row items-center justify-between border-b border-border pb-4">
           <View>
-            <Text className="font-label text-xs tracking-[2px] text-accent">GOAL INTELLIGENCE</Text>
-            <Text className="font-headline text-4xl text-foreground">AI Compare</Text>
+            <Text className="font-label text-xs tracking-[2px] text-primary">
+              GOAL INTELLIGENCE
+            </Text>
+            <Text className="mt-2 font-headline text-4xl text-foreground">AI Compare</Text>
           </View>
-          <Link href="/">
-            <Text className="font-label text-primary">HOME</Text>
-          </Link>
         </View>
 
         <View className="mt-5">
@@ -313,14 +313,14 @@ function CompareForm({
             </Text>
           </Pressable>
         )}
-        <View className="mt-5 gap-4 rounded-[28px] border border-accent/40 bg-surface p-5">
+        <View className="mt-5 gap-4 border border-border bg-surface p-5">
           <View className="flex-row gap-2">
             {(["team", "player"] as const).map((type) => (
               <Pressable
                 className={
                   entityType === type
-                    ? "flex-1 rounded-full bg-accent px-4 py-3"
-                    : "flex-1 rounded-full border border-border px-4 py-3"
+                    ? "flex-1 bg-primary px-4 py-3"
+                    : "flex-1 border border-border px-4 py-3"
                 }
                 key={type}
                 accessibilityRole="tab"
@@ -332,7 +332,7 @@ function CompareForm({
                 <Text
                   className={
                     entityType === type
-                      ? "text-center font-label text-black"
+                      ? "text-center font-label text-primary-foreground"
                       : "text-center font-label text-muted"
                   }
                 >
@@ -361,7 +361,7 @@ function CompareForm({
           </View>
         </View>
         {loading ? (
-          <ActivityIndicator className="mt-4" color="#FFD700" />
+          <ActivityIndicator className="mt-4" color={semanticColors.primary} />
         ) : session ? (
           <ComparisonRequest
             key={JSON.stringify([session.user.id, left?.id, right?.id, en])}
@@ -382,8 +382,8 @@ function CompareForm({
           />
         ) : (
           <Link asChild href="/auth">
-            <Pressable className="mt-6 items-center rounded-full bg-accent px-5 py-4">
-              <Text className="font-label text-black">
+            <Pressable className="mt-6 items-center bg-primary px-5 py-4">
+              <Text className="font-label text-primary-foreground">
                 {en ? "Sign in to use AI Compare" : "เข้าสู่ระบบเพื่อใช้ AI Compare"}
               </Text>
             </Pressable>
@@ -392,7 +392,7 @@ function CompareForm({
         {left && <CompareRecentContext key={"A:" + left.id} side="A" item={left} en={en} />}
         {right && <CompareRecentContext key={"B:" + right.id} side="B" item={right} en={en} />}
       </ScrollView>
-    </SafeAreaView>
+    </ScoreShell>
   );
 }
 
@@ -491,15 +491,15 @@ function ComparisonRequest({
     <>
       <Pressable
         accessibilityRole="button"
-        className="mt-5 items-center rounded-full bg-accent px-5 py-4 disabled:opacity-50"
+        className="mt-5 items-center bg-primary px-5 py-4 disabled:opacity-50"
         disabled={busy}
         onPress={submit}
       >
-        <Text className="font-label text-black">
+        <Text className="font-label text-primary-foreground">
           {busy ? (en ? "Comparing…" : "AI กำลังเปรียบเทียบ…") : "COMPARE"}
         </Text>
       </Pressable>
-      {error && <Text className="mt-4 font-body-thai text-sm text-[#FF5D73]">{error}</Text>}
+      {error && <Text className="mt-4 font-body-thai text-sm text-destructive">{error}</Text>}
       <AiFeedback en={en} issue={issue} quota={post.quota} retry={ai.refresh} />
       {left && right && comparison?.result && (
         <View className="mt-6 gap-4">
@@ -513,19 +513,19 @@ function ComparisonRequest({
                 : "อัปเดตเมื่อ"}{" "}
             · {aiTimestamp(comparison.updatedAt, en)}
           </Text>
-          <View className="rounded-2xl bg-surface p-5">
-            <Text className="font-label text-xs text-accent">
+          <View className="rounded-md bg-surface p-5">
+            <Text className="font-label text-xs text-primary">
               CONFIDENCE {Math.round(comparison.result.confidence * 100)}%
             </Text>
             <Text className="mt-2 font-headline-thai text-3xl text-foreground">
               {comparison.result.headline}
             </Text>
-            <Text className="mt-3 font-body-thai text-sm leading-6 text-[#D9CFAC]">
+            <Text className="mt-3 font-body-thai text-sm leading-6 text-foreground-warm">
               {comparison.result.verdict}
             </Text>
           </View>
           {comparison.result.dimensions.map((dimension) => (
-            <View className="rounded-2xl border border-border p-5" key={dimension.name}>
+            <View className="rounded-md border border-border p-5" key={dimension.name}>
               <Text className="font-label text-primary">{dimension.name}</Text>
               <Text className="mt-2 font-body-thai text-sm text-foreground">
                 {itemName(left)} · {dimension.left}

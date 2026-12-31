@@ -32,7 +32,11 @@ function allowedDestination(pathname: unknown, params: Record<string, unknown> =
     case "/match/[fixtureId]": {
       const fixtureId = footballRouteId(params.fixtureId);
       if (!fixtureId) return null;
-      if (params.tab !== "ai") return { pathname, params: { fixtureId } };
+      if (params.tab !== "ai")
+        return {
+          pathname,
+          params: { fixtureId, ...(params.language === "en" ? { language: "en" } : {}) },
+        };
       return {
         pathname,
         params: {

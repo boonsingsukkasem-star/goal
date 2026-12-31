@@ -18,15 +18,39 @@ function EventPlayer({ id, name }: { id: number | null; name: string }) {
   );
 }
 
-export function MatchData({ fixture }: { fixture: FootballFixtureDetail }) {
+function minuteLabel(minute: number | null, extra: number | null) {
+  return minute == null ? "–" : String(minute) + (extra ? "+" + extra : "") + "′";
+}
+export function MatchData({
+  fixture,
+  en = false,
+}: {
+  fixture: FootballFixtureDetail;
+  en?: boolean;
+}) {
+  const scores = fixture.scores.filter((score) => score.goals != null);
   function emptySection(
     key: "events" | "lineups" | "statistics" | "scores",
     label: string,
     fallback: string,
   ) {
-    if (fixture.detailIssue && !fixture.dataStatus?.[key] && key !== "scores")
-      return `ยังไม่ได้ตรวจข้อมูล${label}`;
-    switch (fixture.dataStatus?.[key]?.state) {
+    const state = fixture.dataStatus?.[key]?.state;
+    const unchecked = fixture.detailIssue && !state && key !== "scores";
+    if (en) {
+      const section = {
+        events: "Key events",
+        lineups: "Lineups",
+        statistics: "Match statistics",
+        scores: "Score details",
+      }[key];
+      if (unchecked || state === "error") return section + " are temporarily unavailable.";
+      if (state === "unsupported")
+        return section + " are unavailable from the provider for this match.";
+      if (state === "pending") return "Waiting for " + section.toLowerCase() + ".";
+      return "No " + section.toLowerCase() + " yet.";
+    }
+    if (unchecked) return `ยังไม่ได้ตรวจข้อมูล${label}`;
+    switch (state) {
       case "error":
         return `โหลด${label}ไม่ได้ชั่วคราว`;
       case "unsupported":
@@ -70,14 +94,28 @@ export function MatchData({ fixture }: { fixture: FootballFixtureDetail }) {
       {fixture.detailIssue && (
         <Text accessibilityRole="alert" className="mt-4 font-body-thai text-primary">
           {fixture.detailIssue === "quota"
-            ? "โควตาดึงรายละเอียดไม่เพียงพอ แสดงข้อมูลที่บันทึกไว้"
+            ? en
+              ? "Match detail quota reached. Showing saved data."
+              : "โควตาดึงรายละเอียดไม่เพียงพอ แสดงข้อมูลที่บันทึกไว้"
             : fixture.detailIssue === "pending"
-              ? "รอตรวจรายละเอียดอีกครั้ง แสดงข้อมูลที่บันทึกไว้"
-              : "อัปเดตรายละเอียดไม่ได้ชั่วคราว แสดงข้อมูลที่บันทึกไว้"}
+              ? en
+                ? "Waiting for the next update. Showing saved data."
+                : "รอตรวจรายละเอียดอีกครั้ง แสดงข้อมูลที่บันทึกไว้"
+              : en
+                ? "Could not refresh match details. Showing saved data."
+                : "อัปเดตรายละเอียดไม่ได้ชั่วคราว แสดงข้อมูลที่บันทึกไว้"}
         </Text>
       )}
-      <View className="mt-4 rounded-[28px] border border-border bg-surface p-6">
-        <Text className="font-headline-thai text-3xl text-foreground">เหตุการณ์สำคัญ</Text>
+      <View className="mt-4 border border-border bg-surface p-4">
+        <Text
+          className={
+            en
+              ? "font-headline text-2xl text-foreground"
+              : "font-headline-thai text-2xl text-foreground"
+          }
+        >
+          {en ? "Key events" : "เหตุการณ์สำคัญ"}
+        </Text>
         <View className="mt-5 gap-4">
           {fixture.events.length === 0 ? (
             <Text className="font-body-thai text-sm text-muted">
@@ -86,8 +124,8 @@ export function MatchData({ fixture }: { fixture: FootballFixtureDetail }) {
           ) : (
             fixture.events.map((event) => (
               <View className="flex-row gap-4 border-b border-border pb-3" key={event.id}>
-                <Text className="w-12 font-label text-base text-primary">
-                  {event.minute ?? "–"}&apos;{event.extraMinute ? `+${event.extraMinute}` : ""}
+                <Text className="w-16 font-label text-sm text-primary">
+                  {minuteLabel(event.minute, event.extraMinute)}
                 </Text>
                 <View className="flex-1">
                   <View className="flex-row flex-wrap items-center gap-1">
@@ -113,8 +151,16 @@ export function MatchData({ fixture }: { fixture: FootballFixtureDetail }) {
           )}
         </View>
       </View>
-      <View className="mt-4 rounded-[28px] border border-border bg-surface p-6">
-        <Text className="font-headline-thai text-3xl text-foreground">แผนและรายชื่อผู้เล่น</Text>
+      <View className="mt-4 border border-border bg-surface p-4">
+        <Text
+          className={
+            en
+              ? "font-headline text-2xl text-foreground"
+              : "font-headline-thai text-2xl text-foreground"
+          }
+        >
+          {en ? "Formations and lineups" : "แผนและรายชื่อผู้เล่น"}
+        </Text>
         {fixture.lineups.length === 0 && (
           <Text className="mt-4 font-body-thai text-sm text-muted">
             {emptySection("lineups", "รายชื่อผู้เล่น", "ยังไม่มีการประกาศรายชื่อ")}
@@ -125,7 +171,7 @@ export function MatchData({ fixture }: { fixture: FootballFixtureDetail }) {
             {[home, away]
               .filter((team): team is NonNullable<typeof team> => Boolean(team))
               .map((team) => (
-                <View className="rounded-2xl bg-background p-4" key={team.id}>
+                <View className="rounded-md bg-background p-4" key={team.id}>
                   <View className="flex-row items-center justify-between gap-3">
                     <Link
                       className="flex-1 font-headline-thai text-xl text-foreground"
@@ -133,7 +179,7 @@ export function MatchData({ fixture }: { fixture: FootballFixtureDetail }) {
                     >
                       {team.name}
                     </Link>
-                    <Text className="rounded-full bg-primary px-3 py-1 font-label text-black">
+                    <Text className="rounded-full bg-primary px-3 py-1 font-label text-primary-foreground">
                       {formation.get(team.id) ?? "–"}
                     </Text>
                   </View>
@@ -147,7 +193,7 @@ export function MatchData({ fixture }: { fixture: FootballFixtureDetail }) {
                       )
                       .map((player) => (
                         <Link
-                          className="rounded-xl border border-border px-3 py-2 font-body-thai text-foreground"
+                          className="rounded-sm border border-border px-3 py-2 font-body-thai text-foreground"
                           href={{
                             pathname: "/player/[playerId]",
                             params: { playerId: player.playerId },
@@ -163,8 +209,16 @@ export function MatchData({ fixture }: { fixture: FootballFixtureDetail }) {
           </View>
         )}
       </View>
-      <View className="mt-4 rounded-[28px] border border-border bg-surface p-6">
-        <Text className="font-headline-thai text-3xl text-foreground">สถิติการแข่งขัน</Text>
+      <View className="mt-4 border border-border bg-surface p-4">
+        <Text
+          className={
+            en
+              ? "font-headline text-2xl text-foreground"
+              : "font-headline-thai text-2xl text-foreground"
+          }
+        >
+          {en ? "Match statistics" : "สถิติการแข่งขัน"}
+        </Text>
         {stats.size === 0 ? (
           <Text className="mt-4 font-body-thai text-sm text-muted">
             {emptySection("statistics", "สถิติการแข่งขัน", "ยังไม่มีสถิติการแข่งขัน")}
@@ -187,17 +241,25 @@ export function MatchData({ fixture }: { fixture: FootballFixtureDetail }) {
           </View>
         )}
       </View>
-      <View className="mt-4 rounded-[28px] border border-border bg-surface p-6">
-        <Text className="font-headline-thai text-3xl text-foreground">รายละเอียดสกอร์</Text>
-        {fixture.scores.length === 0 ? (
+      <View className="mt-4 border border-border bg-surface p-4">
+        <Text
+          className={
+            en
+              ? "font-headline text-2xl text-foreground"
+              : "font-headline-thai text-2xl text-foreground"
+          }
+        >
+          {en ? "Score details" : "รายละเอียดสกอร์"}
+        </Text>
+        {scores.length === 0 ? (
           <Text className="mt-4 font-body-thai text-sm text-muted">
             {emptySection("scores", "รายละเอียดสกอร์", "ยังไม่มีรายละเอียดสกอร์")}
           </Text>
         ) : (
           <View className="mt-4 gap-2">
-            {fixture.scores.map((score, index) => (
+            {scores.map((score, index) => (
               <View
-                className="flex-row justify-between rounded-xl bg-background p-3"
+                className="flex-row justify-between rounded-sm bg-background p-3"
                 key={`${score.description}-${index}`}
               >
                 <Text className="font-body-thai text-foreground">
@@ -213,10 +275,20 @@ export function MatchData({ fixture }: { fixture: FootballFixtureDetail }) {
         )}
       </View>
       {momentum.length > 0 ? (
-        <View className="mt-4 rounded-[28px] border border-accent/40 bg-surface p-6">
-          <Text className="font-headline-thai text-3xl text-foreground">โมเมนตัมเกมรุก · GOAL</Text>
+        <View className="mt-4 rounded-lg border border-accent/40 bg-surface p-6">
+          <Text
+            className={
+              en
+                ? "font-headline text-2xl text-foreground"
+                : "font-headline-thai text-2xl text-foreground"
+            }
+          >
+            {en ? "Attacking momentum · GOAL" : "โมเมนตัมเกมรุก · GOAL"}
+          </Text>
           <Text className="mt-1 font-body-thai text-xs text-muted">
-            โมเมนตัมล่าสุดจากข้อมูลการแข่งขันจริง
+            {en
+              ? "Latest momentum based on recorded match data."
+              : "โมเมนตัมล่าสุดจากข้อมูลการแข่งขันจริง"}
           </Text>
           <View className="mt-4 gap-2">
             {momentum.map((point) => (
@@ -224,8 +296,8 @@ export function MatchData({ fixture }: { fixture: FootballFixtureDetail }) {
                 className="flex-row items-center gap-3 border-b border-border py-2"
                 key={point.id}
               >
-                <Text className="w-14 font-label text-accent">
-                  {point.minute}&apos;{point.extraMinute ? `+${point.extraMinute}` : ""}
+                <Text className="w-16 font-label text-accent">
+                  {minuteLabel(point.minute, point.extraMinute)}
                 </Text>
                 <Text className="flex-1 font-body-thai text-sm text-foreground">
                   {teamName.get(point.teamId) ?? `Team ${point.teamId}`}

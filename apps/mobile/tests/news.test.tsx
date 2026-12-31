@@ -160,7 +160,7 @@ describe("NewsScreen", () => {
     expect(goalApi.listFootballNews).toHaveBeenLastCalledWith(
       expect.objectContaining({ language: "en", category: "breaking" }),
     );
-    await fireEvent.press(screen.getByText("← GOAL"));
+    await fireEvent.press(screen.getByLabelText("GOAL"));
     expect(screen.getByText("en")).toBeTruthy();
   });
   it("opens a public story from For You without requesting personalized data until return", async () => {

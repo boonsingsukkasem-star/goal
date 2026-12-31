@@ -44,9 +44,9 @@ export function MobileNewsCard({
     }
   };
   return (
-    <View className="rounded-[28px] border border-border bg-surface p-5">
+    <View className="rounded-lg border border-border bg-surface p-5">
       <View className="flex-row items-center justify-between gap-3">
-        <Text className="rounded-full bg-[#00383D] px-3 py-1 font-label text-xs text-accent">
+        <Text className="rounded-full bg-accent/10 px-3 py-1 font-label text-xs text-accent">
           {article.category.toUpperCase()}
         </Text>
         <Text className="font-label text-xs text-muted">
@@ -63,8 +63,8 @@ export function MobileNewsCard({
       >
         {article.headline}
       </Text>
-      <View className="mt-4 rounded-2xl bg-background p-4">
-        <Text className="font-body-thai leading-7 text-[#D9CFAC]">✦ {article.summary}</Text>
+      <View className="mt-4 rounded-md bg-background p-4">
+        <Text className="font-body-thai leading-7 text-foreground-warm">✦ {article.summary}</Text>
       </View>
       {reasons.length > 0 && (
         <Text className="mt-3 font-body-thai text-xs text-accent">
@@ -100,7 +100,7 @@ export function MobileNewsCard({
         {article.sources.map((source) => (
           <Pressable
             accessibilityRole="link"
-            className="rounded-xl border border-border px-3 py-3"
+            className="rounded-sm border border-border px-3 py-3"
             key={source.url}
             onPress={() => void openSource(source.url)}
           >

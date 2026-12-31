@@ -1,3 +1,4 @@
+import { semanticColors } from "@goal-app/design-tokens";
 import type {
   FootballFixturePage,
   FootballFixturePageDataItem,
@@ -5,23 +6,16 @@ import type {
 } from "@goal-app/api-client";
 import { defaultTimeZone, getFixtureRange } from "@goal-app/config";
 import { Link, useFocusEffect, useLocalSearchParams } from "expo-router";
-import { StatusBar } from "expo-status-bar";
 import { useCallback, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
 
 import { LegalLinks } from "@/components/legal-links";
+import { FixtureList } from "@/components/fixture-list";
+import { ScoreShell } from "@/components/score-shell";
 import { LatestResultsButton } from "@/components/latest-results-button";
 import { goalApi } from "@/lib/api";
 import { newsWarning } from "@/lib/news-status";
-import { feedWarning, fixtureLabel, liveCheckInfo } from "@/lib/fixture-status";
-
-function fixtureTeams(fixture: FootballFixturePageDataItem) {
-  return {
-    away: fixture.participants.find((item) => item.location === "away")?.team.name ?? "Away",
-    home: fixture.participants.find((item) => item.location === "home")?.team.name ?? "Home",
-  };
-}
+import { feedWarning, liveCheckInfo } from "@/lib/fixture-status";
 
 export default function HomeScreen() {
   const { language } = useLocalSearchParams<{ language?: string }>();
@@ -148,60 +142,25 @@ export default function HomeScreen() {
   const timing = liveCheckInfo(liveFeed, en);
   const live = fixtures.some((fixture) => fixture.isLive);
   return (
-    <SafeAreaView className="flex-1 bg-background">
-      <StatusBar style="light" />
-      <ScrollView contentContainerClassName="px-5 pb-12 pt-4">
-        <View className="flex-row items-center justify-between border-b border-border pb-4">
-          <Text className="font-headline text-3xl text-foreground">GOAL</Text>
-          <Link className="font-label text-xs text-primary" href="/account">
-            ACCOUNT
-          </Link>
-        </View>
-
-        <Text className="mt-8 font-label text-xs tracking-[3px] text-accent">
-          FOOTBALL INTELLIGENCE, LIVE
+    <ScoreShell active="/" en={en}>
+      <ScrollView contentContainerClassName="px-4 pb-10 pt-5">
+        <Text className="font-label text-xs tracking-[2px] text-primary">MATCH CENTRE</Text>
+        <Text
+          accessibilityRole="header"
+          className={
+            en
+              ? "mt-2 font-headline text-4xl text-foreground"
+              : "mt-2 font-headline-thai text-4xl text-foreground"
+          }
+        >
+          {en ? "Football today" : "ฟุตบอลวันนี้"}
         </Text>
-        <Text className="mt-2 font-headline-thai text-5xl leading-[60px] text-foreground">
-          ฟุตบอลวันนี้{"\n"}
-          <Text className="text-primary">พร้อมบริบทจาก AI</Text>
-        </Text>
-        <Text className="mt-3 font-body-thai leading-7 text-muted">
-          ติดตามผลสด โปรแกรมการแข่งขัน ข่าว และบทวิเคราะห์ฟุตบอล
-        </Text>
-
-        <View className="mt-6 flex-row flex-wrap gap-2">
-          {(
-            [
-              ["/live", "LIVE"],
-              ["/fixtures", "FIXTURES"],
-              ["/news", "NEWS"],
-              ["/compare", "COMPARE"],
-              ["/explore", "EXPLORE"],
-              ["/community", "COMMUNITY"],
-            ] as const
-          ).map(([href, label]) => (
-            <Link
-              asChild
-              href={
-                en && (href === "/live" || href === "/fixtures" || href === "/news")
-                  ? { pathname: href, params: { language } }
-                  : href
-              }
-              key={href}
-            >
-              <Pressable className="border border-border bg-surface px-4 py-2">
-                <Text className="font-label text-xs text-foreground">{label}</Text>
-              </Pressable>
-            </Link>
-          ))}
-        </View>
-
         {loading ? (
-          <ActivityIndicator className="mt-16" color="#FFD700" />
+          <ActivityIndicator className="mt-16" color={semanticColors.primary} />
         ) : fixtureError && newsError && !fixtures.length && !news.length ? (
           <View className="mt-8 border border-primary/50 bg-surface p-6">
             <Text className="text-center font-headline-thai text-2xl text-foreground">
-              โหลดข้อมูลฟุตบอลไม่ได้
+              {en ? "Could not load football data" : "โหลดข้อมูลฟุตบอลไม่ได้"}
             </Text>
             <Pressable
               className="mx-auto mt-4 bg-primary px-6 py-3"
@@ -210,18 +169,18 @@ export default function HomeScreen() {
                 retryNews();
               }}
             >
-              <Text className="font-label text-black">ลองใหม่</Text>
+              <Text className="font-label text-primary-foreground">{en ? "Retry" : "ลองใหม่"}</Text>
             </Pressable>
             <LatestResultsButton en={en} />
           </View>
         ) : (
           <>
-            <View className="mt-10 flex-row items-center justify-between border-b border-border pb-3">
-              <Text className="font-headline text-3xl text-foreground">
+            <View className="mt-6 flex-row items-center justify-between border-b border-border pb-3">
+              <Text className="font-headline text-2xl text-foreground">
                 {live ? (liveWarning || fixtureError ? "LAST CHECK" : "LIVE NOW") : "TODAY"}
               </Text>
               <Link
-                className="font-label text-xs text-primary"
+                className="py-3 font-label text-xs text-primary"
                 href={{ pathname: live ? "/live" : "/fixtures", params: en ? { language } : {} }}
               >
                 VIEW ALL
@@ -242,60 +201,21 @@ export default function HomeScreen() {
                   {en ? "No matches listed for today" : "ยังไม่มีการแข่งขันวันนี้"}
                 </Text>
               ) : (
-                fixtures.map((fixture) => {
-                  const { away, home } = fixtureTeams(fixture);
-                  return (
-                    <Link asChild href={`/match/${fixture.id}`} key={fixture.id}>
-                      <Pressable className="border border-border bg-surface p-5">
-                        <View className="flex-row items-center justify-between gap-3">
-                          <Text className="font-label text-xs text-muted">
-                            {fixture.league.name}
-                          </Text>
-                          <Text
-                            className={
-                              fixture.isLive && !liveWarning && !fixtureError
-                                ? "font-label text-xs text-primary"
-                                : "font-label text-xs text-muted"
-                            }
-                          >
-                            {fixture.isLive && (liveWarning || fixtureError)
-                              ? en
-                                ? "Saved score"
-                                : "ข้อมูลที่บันทึกไว้"
-                              : (fixtureLabel(fixture, en) ??
-                                new Date(fixture.startsAt).toLocaleTimeString(
-                                  en ? "en-GB" : "th-TH",
-                                  {
-                                    hour: "2-digit",
-                                    timeZone: defaultTimeZone,
-                                    minute: "2-digit",
-                                  },
-                                ))}
-                          </Text>
-                        </View>
-                        <View className="mt-3 flex-row items-center gap-3">
-                          <Text className="flex-1 text-right font-body-thai text-foreground">
-                            {home}
-                          </Text>
-                          <Text className="font-headline text-2xl text-primary">
-                            {fixture.homeScore ?? "–"} : {fixture.awayScore ?? "–"}
-                          </Text>
-                          <Text className="flex-1 font-body-thai text-foreground">{away}</Text>
-                        </View>
-                      </Pressable>
-                    </Link>
-                  );
-                })
+                <FixtureList
+                  fixtures={fixtures}
+                  en={en}
+                  saved={Boolean(liveWarning || fixtureError)}
+                />
               )}
               {fixtures.length === 0 && <LatestResultsButton en={en} />}
             </View>
 
-            <View className="mt-10 flex-row items-center justify-between border-b border-border pb-3">
-              <Text className="font-headline text-3xl text-foreground">
+            <View className="mt-6 flex-row items-center justify-between border-b border-border pb-3">
+              <Text className="font-headline text-2xl text-foreground">
                 {saved ? "SAVED NEWS" : newsTab === "latest" ? "LATEST NEWS" : "TRENDING NEWS"}
               </Text>
               <Link
-                className="font-label text-xs text-primary"
+                className="py-3 font-label text-xs text-primary"
                 href={{ pathname: "/news", params: { tab: newsTab, language: newsLanguage } }}
               >
                 VIEW ALL
@@ -317,7 +237,7 @@ export default function HomeScreen() {
                 </Pressable>
               )}
               {newsLoading ? (
-                <ActivityIndicator color="#FFD700" />
+                <ActivityIndicator color={semanticColors.primary} />
               ) : news.length === 0 && !newsError && !newsNotice ? (
                 <Text className="border border-border bg-surface p-5 text-center font-body-thai text-muted">
                   {en ? "No stories to show yet." : "ยังไม่มีข่าวล่าสุด"}
@@ -359,6 +279,6 @@ export default function HomeScreen() {
 
         <LegalLinks />
       </ScrollView>
-    </SafeAreaView>
+    </ScoreShell>
   );
 }

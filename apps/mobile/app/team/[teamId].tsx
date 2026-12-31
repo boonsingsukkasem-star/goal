@@ -1,3 +1,4 @@
+import { semanticColors } from "@goal-app/design-tokens";
 import type { FootballTeamProfile } from "@goal-app/api-client";
 import { getTeamForm } from "@goal-app/config";
 import { Link, useLocalSearchParams } from "expo-router";
@@ -12,7 +13,7 @@ import { goalApi } from "@/lib/api";
 import { footballRouteId } from "@/lib/route-ids";
 
 const formLabels = { W: "ชนะ", D: "เสมอ", L: "แพ้" };
-const formColors = { W: "text-primary", D: "text-foreground", L: "text-[#FF7587]" };
+const formColors = { W: "text-primary", D: "text-foreground", L: "text-destructive" };
 
 function TeamForm({ profile }: { profile: FootballTeamProfile }) {
   const form = getTeamForm(profile.fixtures, profile.team.id);
@@ -31,7 +32,7 @@ function TeamForm({ profile }: { profile: FootballTeamProfile }) {
             href={{ pathname: "/match/[fixtureId]", params: { fixtureId } }}
           >
             <Pressable
-              className="rounded-xl border border-border bg-background p-3"
+              className="rounded-sm border border-border bg-background p-3"
               accessibilityLabel={[
                 formLabels[result],
                 profile.fixtures.find((item) => item.id === fixtureId)?.name,
@@ -73,10 +74,10 @@ function TeamDetails({ id }: { id: number | null }) {
             ไม่พบข้อมูลทีม
           </Text>
         ) : !profile ? (
-          <ActivityIndicator className="mt-16" color="#FFD700" />
+          <ActivityIndicator className="mt-16" color={semanticColors.primary} />
         ) : (
           <>
-            <View className="mt-7 rounded-[28px] border border-border bg-surface p-7">
+            <View className="mt-7 rounded-lg border border-border bg-surface p-7">
               {profile.team.imageUrl ? (
                 <Image
                   accessibilityLabel={`ตราสัญลักษณ์ ${profile.team.name}`}
@@ -102,7 +103,7 @@ function TeamDetails({ id }: { id: number | null }) {
               </View>
               <TeamForm profile={profile} />
             </View>
-            <View className="mt-5 rounded-[24px] border border-border bg-surface p-5">
+            <View className="mt-5 rounded-lg border border-border bg-surface p-5">
               <Text className="font-headline-thai text-2xl text-foreground">
                 โปรแกรมและผลการแข่งขัน
               </Text>

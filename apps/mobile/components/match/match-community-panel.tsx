@@ -11,7 +11,7 @@ import { registerPushAfterFollow } from "@/lib/notifications/register";
 
 type Team = { id: number; name: string };
 
-type Props = { fixtureId: number; startsAt: string; teams: Team[] };
+type Props = { en?: boolean; fixtureId: number; startsAt: string; teams: Team[] };
 export function MatchCommunityPanel(props: Props) {
   const { session } = useAuth();
   const userId = session?.user.id;
@@ -24,7 +24,13 @@ export function MatchCommunityPanel(props: Props) {
   );
 }
 
-function FanPanel({ fixtureId, teams, startsAt, userId }: Props & { userId: string | undefined }) {
+function FanPanel({
+  en = false,
+  fixtureId,
+  teams,
+  startsAt,
+  userId,
+}: Props & { userId: string | undefined }) {
   const focused = useIsFocused();
   const [foreground, setForeground] = useState(
     () => !AppState.currentState || AppState.currentState === "active",
@@ -148,14 +154,18 @@ function FanPanel({ fixtureId, teams, startsAt, userId }: Props & { userId: stri
         .catch(() => {
           if (signal.aborted || version !== revision.current) return;
           setSelectedTeam(null);
-          setMessage("เชียร์ต่อเนื่องไม่สำเร็จ กรุณาเลือกทีมอีกครั้ง");
+          setMessage(
+            en
+              ? "Cheering paused. Choose your team again."
+              : "เชียร์ต่อเนื่องไม่สำเร็จ กรุณาเลือกทีมอีกครั้ง",
+          );
         });
     }, 4 * 60_000);
     return () => {
       controller.abort();
       clearInterval(heartbeat);
     };
-  }, [fixtureId, active, cheering, selectedTeam, userId, startsAt]);
+  }, [en, fixtureId, active, cheering, selectedTeam, userId, startsAt]);
 
   async function toggleFollow() {
     if (!userId) return;
@@ -172,7 +182,7 @@ function FanPanel({ fixtureId, teams, startsAt, userId }: Props & { userId: stri
       setFollowing(result.active);
       if (!result.active || !result.follow?.notificationsEnabled) return;
     } catch {
-      setMessage("อัปเดตการ Follow ไม่สำเร็จ");
+      setMessage(en ? "Could not update match following." : "อัปเดตการ Follow ไม่สำเร็จ");
       return;
     } finally {
       setBusy(false);
@@ -180,14 +190,35 @@ function FanPanel({ fixtureId, teams, startsAt, userId }: Props & { userId: stri
     try {
       const push = await registerPushAfterFollow(userId);
       if (push === "delivery-unavailable")
-        setMessage("ติดตามแมตช์แล้ว เซิร์ฟเวอร์ยังส่งการแจ้งเตือนมายังอุปกรณ์ไม่ได้");
+        setMessage(
+          en
+            ? "Following match. The server cannot send notifications yet."
+            : "ติดตามแมตช์แล้ว เซิร์ฟเวอร์ยังส่งการแจ้งเตือนมายังอุปกรณ์ไม่ได้",
+        );
       else if (push === "denied")
-        setMessage("ติดตามแมตช์แล้ว กรุณาเปิดสิทธิ์การแจ้งเตือนบนอุปกรณ์");
-      else if (push === "disabled") setMessage("ติดตามแมตช์แล้ว คุณปิดการแจ้งเตือนบนอุปกรณ์นี้ไว้");
+        setMessage(
+          en
+            ? "Following match. Allow notifications on your device."
+            : "ติดตามแมตช์แล้ว กรุณาเปิดสิทธิ์การแจ้งเตือนบนอุปกรณ์",
+        );
+      else if (push === "disabled")
+        setMessage(
+          en
+            ? "Following match. Notifications are disabled on this device."
+            : "ติดตามแมตช์แล้ว คุณปิดการแจ้งเตือนบนอุปกรณ์นี้ไว้",
+        );
       else if (push === "unsupported")
-        setMessage("ติดตามแมตช์แล้ว แอปเวอร์ชันนี้ไม่รองรับการแจ้งเตือนแบบ Push");
+        setMessage(
+          en
+            ? "Following match. This build does not support push notifications."
+            : "ติดตามแมตช์แล้ว แอปเวอร์ชันนี้ไม่รองรับการแจ้งเตือนแบบ Push",
+        );
     } catch {
-      setMessage("Follow สำเร็จ แต่ลงทะเบียน Push notification ไม่สำเร็จ");
+      setMessage(
+        en
+          ? "Following match. Push registration failed."
+          : "Follow สำเร็จ แต่ลงทะเบียน Push notification ไม่สำเร็จ",
+      );
     }
   }
 
@@ -204,14 +235,15 @@ function FanPanel({ fixtureId, teams, startsAt, userId }: Props & { userId: stri
       setHeatmapFailed(false);
       setSelectedTeam(teamId);
     } catch {
-      if (version === revision.current) setMessage("ส่งแรงเชียร์ไม่สำเร็จ");
+      if (version === revision.current)
+        setMessage(en ? "Could not send your cheer." : "ส่งแรงเชียร์ไม่สำเร็จ");
     } finally {
       setCheering(false);
     }
   }
 
   return (
-    <View className="mt-4 rounded-[28px] border border-primary/30 bg-surface p-6">
+    <View className="mt-4 rounded-lg border border-primary/30 bg-surface p-6">
       <View className="flex-row items-start justify-between gap-3">
         <View className="flex-1">
           <Text className="font-label text-xs tracking-[2px] text-primary">LIVE COMMUNITY</Text>
@@ -219,16 +251,24 @@ function FanPanel({ fixtureId, teams, startsAt, userId }: Props & { userId: stri
         </View>
         {userId ? (
           <Pressable
-            className={
-              following
-                ? "rounded-full border border-primary px-4 py-2"
-                : "rounded-full bg-primary px-4 py-2"
-            }
+            className={following ? "border border-primary px-4 py-2" : "bg-primary px-4 py-2"}
             disabled={checking || busy}
             onPress={() => void toggleFollow()}
           >
-            <Text className={following ? "font-label text-primary" : "font-label text-black"}>
-              {checking || busy ? "…" : failed ? "ลองใหม่" : following ? "FOLLOWING ✓" : "FOLLOW"}
+            <Text
+              className={
+                following ? "font-label text-primary" : "font-label text-primary-foreground"
+              }
+            >
+              {checking || busy
+                ? "…"
+                : failed
+                  ? en
+                    ? "Retry"
+                    : "ลองใหม่"
+                  : following
+                    ? "FOLLOWING ✓"
+                    : "FOLLOW"}
             </Text>
           </Pressable>
         ) : (
@@ -239,15 +279,25 @@ function FanPanel({ fixtureId, teams, startsAt, userId }: Props & { userId: stri
       </View>
       <Text className="mt-2 font-body-thai text-sm text-muted">
         {!open
-          ? "เปิดให้เชียร์ตั้งแต่ 24 ชั่วโมงก่อนแข่ง จนถึง 12 ชั่วโมงหลังเริ่มเกม"
+          ? en
+            ? "Cheering opens 24 hours before kickoff and closes 12 hours after kickoff."
+            : "เปิดให้เชียร์ตั้งแต่ 24 ชั่วโมงก่อนแข่ง จนถึง 12 ชั่วโมงหลังเริ่มเกม"
           : heatmapFailed
-            ? "Fan Heatmap ไม่พร้อมใช้งานชั่วคราว"
+            ? en
+              ? "Fan Heatmap is temporarily unavailable."
+              : "Fan Heatmap ไม่พร้อมใช้งานชั่วคราว"
             : heatmap
-              ? "ผู้เชียร์ใน 5 นาทีล่าสุด " + heatmap.totalSupporters + " คน · แสดงเฉพาะยอดรวม"
-              : "กำลังโหลดแรงเชียร์…"}
+              ? en
+                ? "Supporters in the last 5 minutes · " + heatmap.totalSupporters
+                : "ผู้เชียร์ใน 5 นาทีล่าสุด " + heatmap.totalSupporters + " คน · แสดงเฉพาะยอดรวม"
+              : en
+                ? "Loading cheers…"
+                : "กำลังโหลดแรงเชียร์…"}
       </Text>
       {userId && failed && (
-        <Text className="mt-3 font-body-thai text-primary">ตรวจสอบสถานะติดตามไม่ได้</Text>
+        <Text className="mt-3 font-body-thai text-primary">
+          {en ? "Could not check follow status." : "ตรวจสอบสถานะติดตามไม่ได้"}
+        </Text>
       )}
       <View className="mt-5 gap-3">
         {teams.map((team) => {
@@ -255,7 +305,7 @@ function FanPanel({ fixtureId, teams, startsAt, userId }: Props & { userId: stri
           const selected = active && selectedTeam === team.id;
           return (
             <Pressable
-              className="rounded-2xl border border-border bg-background p-4 disabled:opacity-60"
+              className="rounded-md border border-border bg-background p-4 disabled:opacity-60"
               accessibilityRole="button"
               accessibilityState={{ selected }}
               disabled={!active || !userId || cheering}
@@ -278,7 +328,7 @@ function FanPanel({ fixtureId, teams, startsAt, userId }: Props & { userId: stri
           );
         })}
       </View>
-      {message && <Text className="mt-4 font-body-thai text-sm text-[#FF5D73]">{message}</Text>}
+      {message && <Text className="mt-4 font-body-thai text-sm text-destructive">{message}</Text>}
     </View>
   );
 }

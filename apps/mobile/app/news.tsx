@@ -1,8 +1,9 @@
+import { semanticColors } from "@goal-app/design-tokens";
 import type { ListFootballNewsCategory, ListFootballNewsParams } from "@goal-app/api-client";
 import { Link, router, useIsFocused, useLocalSearchParams, useNavigation } from "expo-router";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { ScoreShell } from "@/components/score-shell";
 
 import { NewsLanguagePicker } from "@/components/news-language-picker";
 import { goalApi } from "@/lib/api";
@@ -198,28 +199,20 @@ function NewsFeed({
   }, [activePersonalized, articleId, category, cursor, language, mode, retry, userId]);
 
   return (
-    <SafeAreaView className="flex-1 bg-background">
-      <ScrollView contentContainerClassName="px-5 pb-12 pt-4">
-        <Link
-          className="font-label text-sm text-primary"
-          dismissTo
-          href={en ? { pathname: "/", params: { language: "en" } } : "/"}
+    <ScoreShell active="/news" en={en}>
+      <ScrollView contentContainerClassName="px-4 pb-10 pt-5">
+        <Text className="font-label text-xs tracking-[2px] text-primary">AI-CURATED NEWS</Text>
+        <Text
+          accessibilityRole="header"
+          className={
+            en
+              ? "mt-2 font-headline text-4xl text-foreground"
+              : "mt-2 font-headline-thai text-4xl text-foreground"
+          }
         >
-          ← GOAL
-        </Link>
-        <Text className="mt-7 font-label text-xs tracking-[2px] text-accent">AI-CURATED NEWS</Text>
-        <Text className="mt-2 font-headline-thai text-5xl leading-[60px] text-foreground">
-          {en ? "Football news" : "ข่าวที่สำคัญ"}
-          {"\n"}
-          <Text className="text-primary">{en ? "for you" : "สำหรับคุณ"}</Text>
+          {en ? "Football news" : "ข่าวฟุตบอล"}
         </Text>
-        <Text className="mt-3 font-body-thai leading-7 text-[#D9CFAC]">
-          {en
-            ? "AI summaries with links to the original reporting."
-            : "สรุปข่าวพร้อมลิงก์ต้นฉบับที่ตรวจสอบได้"}
-        </Text>
-
-        <View className="mt-6 flex-row flex-wrap gap-2">
+        <View className="mt-5 flex-row gap-1">
           {(
             [
               ["latest", en ? "Latest" : "ล่าสุด"],
@@ -232,14 +225,18 @@ function NewsFeed({
               accessibilityState={{ selected: originTab === value }}
               className={
                 originTab === value
-                  ? "rounded-full bg-primary px-5 py-2"
-                  : "rounded-full border border-border bg-surface px-5 py-2"
+                  ? "min-h-12 flex-1 items-center justify-center bg-primary px-1 py-2"
+                  : "min-h-12 flex-1 items-center justify-center border border-border bg-surface px-1 py-2"
               }
               key={value}
               onPress={() => selectTab(value)}
             >
               <Text
-                className={originTab === value ? "font-label text-black" : "font-label text-muted"}
+                className={
+                  originTab === value
+                    ? "font-label text-primary-foreground"
+                    : "font-label text-muted"
+                }
               >
                 {label}
               </Text>
@@ -308,21 +305,21 @@ function NewsFeed({
         )}
         {notice && <Text className="mt-4 font-body-thai text-primary">{notice}</Text>}
         {(loading && !cursor) || (mode === "personalized" && authLoading) ? (
-          <ActivityIndicator className="mt-16" color="#FFD700" />
+          <ActivityIndicator className="mt-16" color={semanticColors.primary} />
         ) : error && !cursor ? (
-          <View className="mt-8 rounded-[28px] border border-primary/30 bg-surface p-7">
+          <View className="mt-8 rounded-lg border border-primary/30 bg-surface p-7">
             <Text className="text-center font-body-thai text-foreground">
               {en ? "Could not load news." : "โหลดข่าวไม่ได้ชั่วคราว"}
             </Text>
             <Pressable
-              className="mx-auto mt-4 rounded-full bg-primary px-5 py-3"
+              className="mx-auto mt-4 bg-primary px-5 py-3"
               onPress={() => setRetry((key) => key + 1)}
             >
-              <Text className="font-label text-black">{en ? "Retry" : "ลองใหม่"}</Text>
+              <Text className="font-label text-primary-foreground">{en ? "Retry" : "ลองใหม่"}</Text>
             </Pressable>
           </View>
         ) : mode === "personalized" && !session ? (
-          <View className="mt-6 rounded-[28px] border border-accent/30 bg-surface p-7">
+          <View className="mt-6 rounded-lg border border-accent/30 bg-surface p-7">
             <Text className="font-headline-thai text-3xl text-foreground">
               {en ? "News about your teams" : "ข่าวที่ตรงกับทีมของคุณ"}
             </Text>
@@ -332,8 +329,10 @@ function NewsFeed({
                 : "เข้าสู่ระบบและเพิ่มรายการโปรดเพื่อจัดอันดับข่าวให้คุณ"}
             </Text>
             <Link asChild href="/auth">
-              <Pressable className="mt-4 items-center rounded-full bg-accent px-5 py-3">
-                <Text className="font-label text-black">{en ? "Sign in" : "เข้าสู่ระบบ"}</Text>
+              <Pressable className="mt-4 items-center bg-primary px-5 py-3">
+                <Text className="font-label text-primary-foreground">
+                  {en ? "Sign in" : "เข้าสู่ระบบ"}
+                </Text>
               </Pressable>
             </Link>
           </View>
@@ -342,7 +341,7 @@ function NewsFeed({
             <Text className="font-body-thai text-primary">{en ? "Retry" : "ลองใหม่"}</Text>
           </Pressable>
         ) : items.length === 0 ? (
-          <Text className="mt-10 rounded-[28px] border border-border bg-surface p-7 text-center font-body-thai text-muted">
+          <Text className="mt-10 rounded-lg border border-border bg-surface p-7 text-center font-body-thai text-muted">
             {articleId
               ? en
                 ? "This story is unavailable."
@@ -380,7 +379,7 @@ function NewsFeed({
 
         {mode === "latest" && nextCursor && (
           <Pressable
-            className="mx-auto mt-7 rounded-full border border-primary px-6 py-3"
+            className="mx-auto mt-7 border border-primary px-6 py-3"
             disabled={loading}
             onPress={() => {
               setCursor(nextCursor);
@@ -403,6 +402,6 @@ function NewsFeed({
           </Pressable>
         )}
       </ScrollView>
-    </SafeAreaView>
+    </ScoreShell>
   );
 }

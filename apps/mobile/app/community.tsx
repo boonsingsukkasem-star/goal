@@ -1,3 +1,4 @@
+import { semanticColors } from "@goal-app/design-tokens";
 import {
   mergeNotificationHistory,
   notificationStatusLabels,
@@ -13,7 +14,7 @@ import type {
   PersonalizedFeedResponse,
   UpdateNotificationPreferencesDto,
 } from "@goal-app/api-client";
-import { Link, router, useIsFocused } from "expo-router";
+import { Link, router, useIsFocused, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -27,7 +28,7 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { ScoreShell } from "@/components/score-shell";
 
 import { goalApi } from "@/lib/api";
 import { useAuth } from "@/lib/auth/auth-context";
@@ -262,17 +263,12 @@ function CommunityDashboard({ focused, userId }: { focused: boolean; userId: str
     }
   }
 
+  const en = useLocalSearchParams<{ language?: string }>().language === "en";
   return (
-    <SafeAreaView className="flex-1 bg-background">
-      <ScrollView contentContainerClassName="px-5 pb-12 pt-4">
-        <Link className="font-label text-sm text-primary" href="/">
-          ← GOAL
-        </Link>
-        <Text className="mt-6 font-label text-xs tracking-[2px] text-accent">GOAL FOR YOU</Text>
-        <Text className="mt-1 font-headline-thai text-5xl text-foreground">
-          Community &amp; alerts
-        </Text>
-
+    <ScoreShell active="/community" en={en}>
+      <ScrollView contentContainerClassName="px-4 pb-10 pt-5">
+        <Text className="font-label text-xs tracking-[2px] text-primary">GOAL FOR YOU</Text>
+        <Text className="mt-2 font-headline text-4xl text-foreground">Community &amp; alerts</Text>
         {failures.length > 0 && (
           <Pressable className="mt-4" onPress={() => setRetry((value) => value + 1)}>
             <Text className="font-body-thai text-primary">
@@ -281,17 +277,17 @@ function CommunityDashboard({ focused, userId }: { focused: boolean; userId: str
           </Pressable>
         )}
         {loading ? (
-          <ActivityIndicator className="mt-8" color="#FFD700" />
+          <ActivityIndicator className="mt-8" color={semanticColors.primary} />
         ) : (
           <>
-            <View className="mt-6 rounded-[28px] border border-border bg-surface p-6">
+            <View className="mt-6 rounded-lg border border-border bg-surface p-6">
               <Text className="font-headline-thai text-3xl text-foreground">รายการโปรด</Text>
               <Text className="mt-2 font-body-thai text-sm text-muted">
                 ค้นหาทีม นักเตะ หรือลีก แล้วกดดาวจากหน้าโปรไฟล์
               </Text>
               <Link asChild href="/explore">
-                <Pressable className="mt-4 items-center rounded-full bg-primary px-5 py-3">
-                  <Text className="font-label text-black">ไปที่ EXPLORE</Text>
+                <Pressable className="mt-4 items-center bg-primary px-5 py-3">
+                  <Text className="font-label text-primary-foreground">ไปที่ EXPLORE</Text>
                 </Pressable>
               </Link>
               <View className="mt-4 flex-row flex-wrap gap-2">
@@ -339,7 +335,7 @@ function CommunityDashboard({ focused, userId }: { focused: boolean; userId: str
               </View>
             </View>
 
-            <View className="mt-4 rounded-[28px] border border-border bg-surface p-6">
+            <View className="mt-4 rounded-lg border border-border bg-surface p-6">
               <Text className="font-headline-thai text-3xl text-foreground">แมตช์ที่ Follow</Text>
               <View className="mt-4 gap-3">
                 {follows.length === 0 && !failures.includes("แมตช์ที่ติดตาม") ? (
@@ -348,7 +344,7 @@ function CommunityDashboard({ focused, userId }: { focused: boolean; userId: str
                   </Text>
                 ) : (
                   follows.map((follow) => (
-                    <View className="gap-2 rounded-xl bg-background p-4" key={follow.fixtureId}>
+                    <View className="gap-2 rounded-sm bg-background p-4" key={follow.fixtureId}>
                       <View className="flex-row items-center justify-between">
                         <Link asChild href={`/match/${follow.fixtureId}`}>
                           <Pressable className="min-w-0 flex-1 pr-3">
@@ -406,7 +402,7 @@ function CommunityDashboard({ focused, userId }: { focused: boolean; userId: str
               </View>
             </View>
 
-            <View className="mt-4 rounded-[28px] border border-border bg-surface p-6">
+            <View className="mt-4 rounded-lg border border-border bg-surface p-6">
               <Text className="font-headline-thai text-3xl text-foreground">Feed สำหรับคุณ</Text>
               <View className="mt-4 gap-3">
                 {feed.length === 0 && !failures.includes("ฟีด") ? (
@@ -416,7 +412,7 @@ function CommunityDashboard({ focused, userId }: { focused: boolean; userId: str
                 ) : (
                   feed.map(({ fixture, reasons }) => (
                     <Link asChild href={`/match/${fixture.id}`} key={fixture.id}>
-                      <Pressable className="rounded-2xl border border-border bg-background p-4">
+                      <Pressable className="rounded-md border border-border bg-background p-4">
                         <Text className="font-label text-xs text-accent">
                           {fixture.league.name.toUpperCase()}
                         </Text>
@@ -435,7 +431,7 @@ function CommunityDashboard({ focused, userId }: { focused: boolean; userId: str
 
             {Platform.OS !== "web" && <DevicePushSettings userId={userId} />}
             {preferences && (
-              <View className="mt-4 rounded-[28px] border border-border bg-surface p-6">
+              <View className="mt-4 rounded-lg border border-border bg-surface p-6">
                 <Text className="font-headline-thai text-3xl text-foreground">การแจ้งเตือน</Text>
                 <View className="mt-4 gap-3">
                   {toggles.map(([key, label]) => (
@@ -445,7 +441,7 @@ function CommunityDashboard({ focused, userId }: { focused: boolean; userId: str
                         accessibilityLabel={label}
                         disabled={busy}
                         onValueChange={(value) => editPreference(key, value)}
-                        trackColor={{ false: "#343434", true: "#00A4AF" }}
+                        trackColor={{ false: semanticColors.border, true: semanticColors.primary }}
                         value={Boolean(preferences[key])}
                       />
                     </View>
@@ -492,16 +488,16 @@ function CommunityDashboard({ focused, userId }: { focused: boolean; userId: str
                   )}
                 </View>
                 <Pressable
-                  className="mt-5 items-center rounded-full bg-accent px-5 py-3 disabled:opacity-50"
+                  className="mt-5 items-center bg-primary px-5 py-3 disabled:opacity-50"
                   disabled={busy || !hasChanges}
                   onPress={() => void savePreferences()}
                 >
-                  <Text className="font-label text-black">SAVE PREFERENCES</Text>
+                  <Text className="font-label text-primary-foreground">SAVE PREFERENCES</Text>
                 </Pressable>
               </View>
             )}
 
-            <View className="mt-4 rounded-[28px] border border-border bg-surface p-6">
+            <View className="mt-4 rounded-lg border border-border bg-surface p-6">
               <Text className="font-headline-thai text-3xl text-foreground">
                 ประวัติการแจ้งเตือน
               </Text>
@@ -548,6 +544,6 @@ function CommunityDashboard({ focused, userId }: { focused: boolean; userId: str
           </>
         )}
       </ScrollView>
-    </SafeAreaView>
+    </ScoreShell>
   );
 }

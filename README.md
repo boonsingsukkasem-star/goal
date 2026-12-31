@@ -351,7 +351,9 @@ pnpm check
 pnpm audit:prod
 ```
 
-`pnpm check` runs security regression checks, secret scanning, Orval drift detection, lint, type checking,
+`pnpm test:theme` checks [mobile and web brand consistency](docs/design/theme.md). It runs on pushes to `main` and as the first step of `pnpm check`.
+
+`pnpm check` also runs security regression checks, secret scanning, Orval drift detection, lint, type checking,
 tests, production builds, and the API production-artifact smoke test across the monorepo.
 
 Useful focused commands:

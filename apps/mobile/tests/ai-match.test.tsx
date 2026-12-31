@@ -101,10 +101,13 @@ describe("AI match companion", () => {
   it("keeps the normal layout and switches to the latest English analysis for an older AI link", async () => {
     const screen = await renderRouter(matchRoutes, { initialUrl: "/match/42" });
     const headings = () =>
-      screen.getAllByText(/AI MATCH COMPANION|เหตุการณ์สำคัญ/).map((item) => item.props.children);
+      screen
+        .getAllByText(/AI MATCH COMPANION|เหตุการณ์สำคัญ|Key events/)
+        .map((item) => item.props.children);
     expect(headings()).toEqual(["เหตุการณ์สำคัญ", "✦ AI MATCH COMPANION"]);
     await act(async () => router.setParams({ tab: "ai", language: "en" }));
-    expect(headings()).toEqual(["✦ AI MATCH COMPANION", "เหตุการณ์สำคัญ"]);
+    expect(headings()).toEqual(["✦ AI MATCH COMPANION", "Key events"]);
+    expect(screen.getByText("Analyze this match")).toBeTruthy();
     expect(read.mock.calls.map((args) => args[1])).toEqual([
       { language: "th" },
       { language: "en" },
@@ -132,14 +135,14 @@ describe("AI match companion", () => {
     expect(read).toHaveBeenCalledTimes(1);
     expect(read.mock.calls[0]?.slice(0, 2)).toEqual([42, { language: "en", analysisId }]);
     expect(
-      screen.getAllByText(/Previous analysis|เหตุการณ์สำคัญ/).map((item) => item.props.children),
-    ).toEqual(["Previous analysis", "เหตุการณ์สำคัญ"]);
+      screen.getAllByText(/Previous analysis|Key events/).map((item) => item.props.children),
+    ).toEqual(["Previous analysis", "Key events"]);
     expect(request).not.toHaveBeenCalled();
     request.mockRejectedValueOnce(new ApiRequestError("Unavailable", 503));
-    await fireEvent.press(screen.getByText("อัปเดตบทวิเคราะห์"));
+    await fireEvent.press(screen.getByText("Update analysis"));
     expect(read).toHaveBeenCalledTimes(1);
     read.mockResolvedValueOnce({ ...empty, status: "queued" });
-    await fireEvent.press(screen.getByText("อัปเดตบทวิเคราะห์"));
+    await fireEvent.press(screen.getByText("Update analysis"));
     expect(request.mock.lastCall?.slice(0, 2)).toEqual([42, { language: "en" }]);
     expect(read).toHaveBeenCalledTimes(2);
     await act(async () => jest.advanceTimersByTimeAsync(5000));
@@ -166,7 +169,7 @@ describe("AI match companion", () => {
     const screen = await renderRouter(matchRoutes, {
       initialUrl: `/match/42?tab=ai&analysisId=${analysisId}&language=en`,
     });
-    await fireEvent.press(screen.getByText(/ตรวจสอบผลอีกครั้ง/));
+    await fireEvent.press(screen.getByText(/Check again/));
     expect(read.mock.calls.map((args) => args[1])).toEqual([
       { language: "en", analysisId },
       { language: "en", analysisId },

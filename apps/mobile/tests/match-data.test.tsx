@@ -52,6 +52,29 @@ function Player() {
 }
 const routes = { index: Details, "player/[playerId]": Player };
 describe("match data", () => {
+  it("hides unavailable shootout rows, preserving a recorded zero and the quota warning", async () => {
+    const screen = await renderRouter({
+      index: () => (
+        <MatchData
+          en
+          fixture={{
+            ...fixture,
+            detailIssue: "quota",
+            scores: [
+              { description: "PENALTY", goals: null, teamId: null, location: "home" },
+              { description: "FULLTIME", goals: 0, teamId: null, location: "away" },
+            ],
+          }}
+        />
+      ),
+    });
+    expect(screen.queryByText(/PENALTY/)).toBeNull();
+    expect(screen.getByText("0")).toBeTruthy();
+    expect(screen.getByText(/FULLTIME/)).toBeTruthy();
+    expect(screen.getByText(/quota/)).toBeTruthy();
+    expect(screen.getByText("Key events")).toBeTruthy();
+    expect(screen.getByText(/Match statistics are temporarily unavailable/)).toBeTruthy();
+  });
   it("tells a limited detail check apart from empty provider sections", async () => {
     const screen = await renderRouter({
       ...routes,

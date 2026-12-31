@@ -1,20 +1,20 @@
+import { semanticColors } from "@goal-app/design-tokens";
 import type {
   FootballCatalogResponse,
   FootballCatalogResponseDataItem,
 } from "@goal-app/api-client";
-import { StatusBar } from "expo-status-bar";
+import { ScoreShell } from "@/components/score-shell";
 import { Link, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, FlatList, Image, Pressable, Text, TextInput, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
 
 import { goalApi } from "@/lib/api";
 
 const filters = [
-  ["ทั้งหมด", "league,team,player"],
-  ["ลีก", "league"],
-  ["ทีม", "team"],
-  ["นักเตะ", "player"],
+  ["ทั้งหมด", "league,team,player", "All"],
+  ["ลีก", "league", "Leagues"],
+  ["ทีม", "team", "Teams"],
+  ["นักเตะ", "player", "Players"],
 ] as const;
 
 type CatalogItem = FootballCatalogResponseDataItem;
@@ -33,21 +33,25 @@ function appendPage(previous: FootballCatalogResponse | null, page: FootballCata
   };
 }
 
-function itemDetails(item: CatalogItem) {
+function itemDetails(item: CatalogItem, en: boolean) {
   if (item.entityType === "player")
-    return item.dateOfBirth ? "เกิดปี " + item.dateOfBirth.slice(0, 4) : null;
+    return item.dateOfBirth ? (en ? "Born " : "เกิดปี ") + item.dateOfBirth.slice(0, 4) : null;
   return [
     item.shortCode,
-    item.entityType === "league" ? item.type : item.founded ? "ก่อตั้ง " + item.founded : null,
+    item.entityType === "league"
+      ? item.type
+      : item.founded
+        ? (en ? "Founded " : "ก่อตั้ง ") + item.founded
+        : null,
   ]
     .filter(Boolean)
     .join(" · ");
 }
 
-function CatalogCard({ item }: { item: CatalogItem }) {
+function CatalogCard({ en, item }: { en: boolean; item: CatalogItem }) {
   const [failedImage, setFailedImage] = useState<string | null>(null);
   const name = item.entityType === "player" ? item.displayName : item.name;
-  const detail = itemDetails(item);
+  const detail = itemDetails(item, en);
   const href =
     item.entityType === "league"
       ? { pathname: "/league/[leagueId]" as const, params: { leagueId: item.id } }
@@ -56,12 +60,12 @@ function CatalogCard({ item }: { item: CatalogItem }) {
         : { pathname: "/player/[playerId]" as const, params: { playerId: item.id } };
   return (
     <Link asChild href={href}>
-      <Pressable className="mb-3 flex-row items-center gap-4 rounded-[24px] border border-border bg-surface p-5">
+      <Pressable className="mb-3 flex-row items-center gap-4 rounded-lg border border-border bg-surface p-5">
         <View className="h-12 w-12 items-center justify-center rounded-full bg-background">
           {item.imageUrl && failedImage !== item.imageUrl ? (
             <Image
-              accessibilityLabel={"รูป " + name}
-              className="h-12 w-12 rounded-xl"
+              accessibilityLabel={(en ? "Image of " : "รูป ") + name}
+              className="h-12 w-12 rounded-sm"
               resizeMode="contain"
               source={{ uri: item.imageUrl }}
               onError={() => setFailedImage(item.imageUrl)}
@@ -85,19 +89,32 @@ function CatalogCard({ item }: { item: CatalogItem }) {
 }
 
 export default function ExploreScreen() {
-  const { q, types } = useLocalSearchParams<{ q?: string; types?: string }>();
+  const { q, types, language } = useLocalSearchParams<{
+    language?: string;
+    q?: string;
+    types?: string;
+  }>();
   const initialQuery = typeof q === "string" && q.length <= 80 ? q : "";
   const initialTypes = filters.find(([, value]) => types === value)?.[1] ?? filters[0][1];
   return (
     <Catalog
       key={initialTypes + ":" + initialQuery}
+      en={language === "en"}
       initialQuery={initialQuery}
       initialTypes={initialTypes}
     />
   );
 }
 
-function Catalog({ initialQuery, initialTypes }: { initialQuery: string; initialTypes: string }) {
+function Catalog({
+  en,
+  initialQuery,
+  initialTypes,
+}: {
+  en: boolean;
+  initialQuery: string;
+  initialTypes: string;
+}) {
   const [query, setQuery] = useState(initialQuery);
   const [types, setTypes] = useState(initialTypes);
   const [result, setResult] = useState<FootballCatalogResponse | null>(null);
@@ -140,76 +157,75 @@ function Catalog({ initialQuery, initialTypes }: { initialQuery: string; initial
   }, [load, normalized]);
 
   const unavailable = result?.unavailableTypes
-    ?.map((type) => filters.find(([, value]) => value === type)?.[0])
+    ?.map((type) => filters.find(([, value]) => value === type)?.[en ? 2 : 0])
     .join(", ");
   const partial = Boolean(result?.message || unavailable);
   const busy = status === "loading" || status === "more";
   const header = (
     <View className="mb-7">
-      <View className="flex-row items-center justify-between border-b border-border pb-4">
-        <Link href="/" className="font-headline text-2xl text-foreground">
-          GOAL
-        </Link>
-        <Text className="font-label text-xs tracking-[2px] text-accent">EXPLORE</Text>
-      </View>
-      <Text className="mt-8 font-label text-xs tracking-[3px] text-accent">FOOTBALL DISCOVERY</Text>
-      <Text className="mt-2 font-headline text-5xl text-foreground">EXPLORE</Text>
-      <Text className="mt-3 font-body-thai leading-6 text-[#D9CFAC]">
-        ค้นหาลีก สโมสร และนักเตะจากข้อมูล API-Football
-      </Text>
+      <Text className="font-label text-xs tracking-[2px] text-primary">FOOTBALL DISCOVERY</Text>
+      <Text className="mt-2 font-headline text-4xl text-foreground">EXPLORE</Text>
       <TextInput
-        accessibilityLabel="ค้นหาลีก ทีม หรือนักเตะ"
+        accessibilityLabel={en ? "Search leagues, teams or players" : "ค้นหาลีก ทีม หรือนักเตะ"}
         autoCapitalize="none"
-        className="mt-6 rounded-2xl border border-border bg-surface px-5 py-4 font-body-thai text-base text-foreground"
+        className="mt-6 rounded-md border border-border bg-surface px-5 py-4 font-body-thai text-base text-foreground"
         maxLength={80}
         onChangeText={setQuery}
-        placeholder="เช่น Premier League, Liverpool"
-        placeholderTextColor="#8A8474"
+        placeholder={en ? "Premier League, Liverpool…" : "เช่น Premier League, Liverpool"}
+        placeholderTextColor={semanticColors.muted}
         returnKeyType="search"
         value={query}
       />
       <View className="mt-3 flex-row flex-wrap gap-2">
-        {filters.map(([label, value]) => (
+        {filters.map(([label, value, english]) => (
           <Pressable
             accessibilityRole="button"
             accessibilityState={{ selected: types === value }}
             className={
-              types === value
-                ? "rounded-full bg-primary px-4 py-2"
-                : "rounded-full border border-border bg-surface px-4 py-2"
+              types === value ? "bg-primary px-3 py-3" : "border border-border bg-surface px-3 py-3"
             }
             key={value}
             onPress={() => setTypes(value)}
           >
             <Text
               className={
-                types === value ? "font-label text-sm text-black" : "font-label text-sm text-muted"
+                types === value
+                  ? "font-label text-sm text-primary-foreground"
+                  : "font-label text-sm text-muted"
               }
             >
-              {label}
+              {en ? english : label}
             </Text>
           </Pressable>
         ))}
       </View>
 
       {normalized.length === 1 ? (
-        <Text className="mt-7 rounded-2xl border border-border bg-surface p-5 font-body-thai text-muted">
-          พิมพ์อย่างน้อย 2 ตัวอักษรเพื่อค้นหา
+        <Text className="mt-7 rounded-md border border-border bg-surface p-5 font-body-thai text-muted">
+          {en ? "Enter at least two characters" : "พิมพ์อย่างน้อย 2 ตัวอักษรเพื่อค้นหา"}
         </Text>
       ) : status === "loading" ? (
-        <ActivityIndicator className="mt-14" color="#FFD700" />
+        <ActivityIndicator className="mt-14" color={semanticColors.primary} />
       ) : status === "error" || partial ? (
-        <View className="mt-7 gap-2 rounded-[24px] border border-primary/50 bg-surface p-5">
+        <View className="mt-7 gap-2 rounded-lg border border-primary/50 bg-surface p-5">
           {status === "error" && (
             <Text className="text-center font-headline-thai text-xl text-foreground">
-              {result ? "อัปเดตข้อมูลไม่สำเร็จ" : "ค้นหาข้อมูลไม่ได้"}
+              {result
+                ? en
+                  ? "Could not refresh results"
+                  : "อัปเดตข้อมูลไม่สำเร็จ"
+                : en
+                  ? "Search is unavailable"
+                  : "ค้นหาข้อมูลไม่ได้"}
             </Text>
           )}
           {result?.message ? (
             <Text className="font-body-thai text-muted">{result.message}</Text>
           ) : null}
           {unavailable ? (
-            <Text className="font-body-thai text-muted">โหลดข้อมูลไม่ได้ครบ · {unavailable}</Text>
+            <Text className="font-body-thai text-muted">
+              {en ? "Some results are unavailable" : "โหลดข้อมูลไม่ได้ครบ"} · {unavailable}
+            </Text>
           ) : null}
           <Pressable
             accessibilityRole="button"
@@ -217,46 +233,59 @@ function Catalog({ initialQuery, initialTypes }: { initialQuery: string; initial
             className="p-2"
             onPress={() => void load()}
           >
-            <Text className="text-center font-body-thai text-primary">ลองใหม่</Text>
+            <Text className="text-center font-body-thai text-primary">
+              {en ? "Retry" : "ลองใหม่"}
+            </Text>
           </Pressable>
         </View>
       ) : result && !result.data.length && !result.nextCursor ? (
-        <Text className="mt-7 rounded-2xl border border-border bg-surface p-5 font-body-thai text-muted">
-          {normalized ? "ไม่พบข้อมูลที่ตรงกับคำค้นหา" : "ยังไม่มีข้อมูลในหมวดนี้"}
+        <Text className="mt-7 rounded-md border border-border bg-surface p-5 font-body-thai text-muted">
+          {normalized
+            ? en
+              ? "No matching results"
+              : "ไม่พบข้อมูลที่ตรงกับคำค้นหา"
+            : en
+              ? "No results in this category yet"
+              : "ยังไม่มีข้อมูลในหมวดนี้"}
         </Text>
       ) : null}
     </View>
   );
 
   return (
-    <SafeAreaView className="flex-1 bg-background">
-      <StatusBar style="light" />
+    <ScoreShell active="/explore" en={en}>
       <FlatList
-        contentContainerClassName="px-5 pb-10 pt-4"
+        contentContainerClassName="px-4 pb-10 pt-5"
         keyboardShouldPersistTaps="handled"
         data={result?.data ?? []}
         keyExtractor={itemKey}
-        renderItem={({ item }) => <CatalogCard item={item} />}
+        renderItem={({ item }) => <CatalogCard en={en} item={item} />}
         ListHeaderComponent={header}
         ListFooterComponent={
           result?.nextCursor ? (
             <Pressable
               accessibilityRole="button"
-              className="mt-2 rounded-2xl border border-border bg-surface p-4"
+              className="mt-2 rounded-md border border-border bg-surface p-4"
               disabled={busy}
               onPress={() => void load(result.nextCursor ?? undefined)}
             >
               <Text className="text-center font-body-thai text-primary">
                 {status === "moreError"
-                  ? "โหลดเพิ่มเติมไม่ได้ · ลองใหม่"
+                  ? en
+                    ? "Could not load more · Retry"
+                    : "โหลดเพิ่มเติมไม่ได้ · ลองใหม่"
                   : status === "more"
-                    ? "กำลังโหลด…"
-                    : "โหลดเพิ่มเติม"}
+                    ? en
+                      ? "Loading…"
+                      : "กำลังโหลด…"
+                    : en
+                      ? "Load more"
+                      : "โหลดเพิ่มเติม"}
               </Text>
             </Pressable>
           ) : null
         }
       />
-    </SafeAreaView>
+    </ScoreShell>
   );
 }

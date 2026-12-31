@@ -1,20 +1,11 @@
-import {
-  ArchivoNarrow_400Regular,
-  ArchivoNarrow_600SemiBold,
-  ArchivoNarrow_700Bold,
-} from "@expo-google-fonts/archivo-narrow";
-import {
-  HankenGrotesk_400Regular,
-  HankenGrotesk_500Medium,
-  HankenGrotesk_600SemiBold,
-} from "@expo-google-fonts/hanken-grotesk";
-import {
-  NotoSansThai_400Regular,
-  NotoSansThai_500Medium,
-  NotoSansThai_600SemiBold,
-  NotoSansThai_700Bold,
-} from "@expo-google-fonts/noto-sans-thai";
+import { Anton_400Regular } from "@expo-google-fonts/anton/400Regular";
+import { HankenGrotesk_400Regular } from "@expo-google-fonts/hanken-grotesk/400Regular";
+import { HankenGrotesk_600SemiBold } from "@expo-google-fonts/hanken-grotesk/600SemiBold";
+import { JetBrainsMono_600SemiBold } from "@expo-google-fonts/jetbrains-mono/600SemiBold";
+import { NotoSansThai_400Regular } from "@expo-google-fonts/noto-sans-thai/400Regular";
+import { NotoSansThai_700Bold } from "@expo-google-fonts/noto-sans-thai/700Bold";
 import { semanticColors } from "@goal-app/design-tokens";
+import { StatusBar } from "expo-status-bar";
 import { useFonts } from "expo-font";
 import * as Notifications from "expo-notifications";
 import { Link, Stack } from "expo-router";
@@ -64,15 +55,11 @@ function PushRegistrationLifecycle() {
 
 export default function RootLayout() {
   const [loaded, error] = useFonts({
-    ArchivoNarrow_400Regular,
-    ArchivoNarrow_600SemiBold,
-    ArchivoNarrow_700Bold,
+    Anton_400Regular,
+    JetBrainsMono_600SemiBold,
     HankenGrotesk_400Regular,
-    HankenGrotesk_500Medium,
     HankenGrotesk_600SemiBold,
     NotoSansThai_400Regular,
-    NotoSansThai_500Medium,
-    NotoSansThai_600SemiBold,
     NotoSansThai_700Bold,
   });
 
@@ -86,6 +73,7 @@ export default function RootLayout() {
 
   return (
     <AuthProvider>
+      <StatusBar style="light" />
       <PushRegistrationLifecycle />
       <NotificationLifecycle />
       <Stack

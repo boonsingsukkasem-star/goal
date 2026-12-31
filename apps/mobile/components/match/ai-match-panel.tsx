@@ -1,3 +1,4 @@
+import { semanticColors } from "@goal-app/design-tokens";
 import { Link } from "expo-router";
 import { useCallback, useState } from "react";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
@@ -29,6 +30,7 @@ function MatchAnalysis({
   analysisId,
   loggedIn,
 }: MatchTarget & { loggedIn: boolean }) {
+  const en = language === "en";
   const [target, setTarget] = useState(analysisId);
   const read = useCallback(
     (signal: AbortSignal) =>
@@ -54,17 +56,21 @@ function MatchAnalysis({
     );
   const analysis = ai.result?.analysis ?? ai.lastCompleted?.analysis;
   return (
-    <View className="mt-4 rounded-[28px] border border-accent/40 bg-surface p-6">
+    <View className="mt-4 rounded-lg border border-accent/40 bg-surface p-6">
       <Text className="font-label text-xs tracking-[2px] text-accent">✦ AI MATCH COMPANION</Text>
       <Text className="mt-2 font-headline-thai text-3xl text-foreground">
-        อ่านเกมให้ลึกกว่าแค่สกอร์
+        {en ? "Match analysis" : "อ่านเกมให้ลึกกว่าแค่สกอร์"}
       </Text>
 
       {target && !busy && !ai.issue && ai.result?.status === null && !ai.result.analysis && (
-        <View className="mt-4 rounded-2xl bg-background p-4">
-          <Text className="font-body-thai text-sm text-foreground">ไม่พบบทวิเคราะห์ที่อ้างถึง</Text>
+        <View className="mt-4 rounded-md bg-background p-4">
+          <Text className="font-body-thai text-sm text-foreground">
+            {en ? "This analysis is unavailable." : "ไม่พบบทวิเคราะห์ที่อ้างถึง"}
+          </Text>
           <Pressable accessibilityRole="button" onPress={showLatest} className="py-3">
-            <Text className="font-body-thai text-primary">ดูบทวิเคราะห์ล่าสุด</Text>
+            <Text className="font-body-thai text-primary">
+              {en ? "View latest analysis" : "ดูบทวิเคราะห์ล่าสุด"}
+            </Text>
           </Pressable>
         </View>
       )}
@@ -72,55 +78,77 @@ function MatchAnalysis({
       {loggedIn ? (
         <Pressable
           accessibilityRole="button"
-          className="mt-5 self-start rounded-full bg-accent px-5 py-3 disabled:opacity-50"
+          className="mt-5 self-start bg-primary px-5 py-3 disabled:opacity-50"
           disabled={busy}
           onPress={() => void request()}
         >
-          <Text className="font-label text-sm text-black">
-            {analysis ? "อัปเดตบทวิเคราะห์" : "วิเคราะห์เกมนี้"}
+          <Text className="font-label text-sm text-primary-foreground">
+            {analysis
+              ? en
+                ? "Update analysis"
+                : "อัปเดตบทวิเคราะห์"
+              : en
+                ? "Analyze this match"
+                : "วิเคราะห์เกมนี้"}
           </Text>
         </Pressable>
       ) : (
         <Link asChild href="/auth">
-          <Pressable className="mt-5 self-start rounded-full bg-accent px-5 py-3">
-            <Text className="font-label text-sm text-black">เข้าสู่ระบบเพื่อวิเคราะห์</Text>
+          <Pressable className="mt-5 self-start bg-primary px-5 py-3">
+            <Text className="font-label text-sm text-primary-foreground">
+              {en ? "Sign in to analyze this match" : "เข้าสู่ระบบเพื่อวิเคราะห์"}
+            </Text>
           </Pressable>
         </Link>
       )}
 
       {busy && (
-        <View className="mt-5 flex-row items-center gap-3 rounded-2xl bg-background p-4">
-          <ActivityIndicator color="#00F1FF" />
-          <Text className="flex-1 font-body-thai text-sm text-[#D9CFAC]">
+        <View className="mt-5 flex-row items-center gap-3 rounded-md bg-background p-4">
+          <ActivityIndicator color={semanticColors.accent} />
+          <Text className="flex-1 font-body-thai text-sm text-foreground-warm">
             {post.submitting
-              ? "กำลังส่งคำขอวิเคราะห์"
+              ? en
+                ? "Requesting analysis…"
+                : "กำลังส่งคำขอวิเคราะห์"
               : ai.result?.status === "queued" || ai.result?.status === "running"
-                ? "AI กำลังอ่านเหตุการณ์และแผนการเล่น"
-                : "กำลังโหลดบทวิเคราะห์"}
+                ? en
+                  ? "Analyzing match events and tactics…"
+                  : "AI กำลังอ่านเหตุการณ์และแผนการเล่น"
+                : en
+                  ? "Loading analysis…"
+                  : "กำลังโหลดบทวิเคราะห์"}
           </Text>
         </View>
       )}
-      <AiFeedback match issue={issue} quota={post.quota} retry={ai.refresh} />
+      <AiFeedback en={en} match issue={issue} quota={post.quota} retry={ai.refresh} />
       {!analysis ? (
-        <View className="mt-5 rounded-2xl bg-background p-5">
+        <View className="mt-5 rounded-md bg-background p-5">
           <Text className="text-center font-body-thai text-sm leading-6 text-muted">
-            วิเคราะห์แท็กติก เหตุผลของผลการแข่งขัน โมเมนตัม และคะแนนนักเตะแบบอธิบายได้
+            {en
+              ? "Explore tactics, key moments, momentum and player ratings."
+              : "วิเคราะห์แท็กติก เหตุผลของผลการแข่งขัน โมเมนตัม และคะแนนนักเตะแบบอธิบายได้"}
           </Text>
         </View>
       ) : (
         <View className="mt-6 gap-4">
           <Text className="font-body-thai text-xs text-muted">
-            {busy || issue || ai.result?.status !== "completed" ? "ผลก่อนหน้า" : "วิเคราะห์เมื่อ"} ·{" "}
-            {aiTimestamp(analysis.generatedAt, false)}
+            {busy || issue || ai.result?.status !== "completed"
+              ? en
+                ? "Previous analysis"
+                : "ผลก่อนหน้า"
+              : en
+                ? "Analyzed"
+                : "วิเคราะห์เมื่อ"}{" "}
+            · {aiTimestamp(analysis.generatedAt, en)}
           </Text>
-          <View className="rounded-2xl bg-background p-5">
+          <View className="rounded-md bg-background p-5">
             <Text className="font-label text-xs text-accent">
               MATCH SUMMARY · {Math.round(analysis.confidence * 100)}%
             </Text>
             <Text className="mt-2 font-headline-thai text-2xl text-foreground">
               {analysis.summary.headline}
             </Text>
-            <Text className="mt-2 font-body-thai text-sm leading-6 text-[#D9CFAC]">
+            <Text className="mt-2 font-body-thai text-sm leading-6 text-foreground-warm">
               {analysis.summary.short}
             </Text>
             {analysis.summary.keyMoments.map((moment) => (
@@ -129,9 +157,11 @@ function MatchAnalysis({
               </Text>
             ))}
           </View>
-          <View className="rounded-2xl border border-border p-5">
-            <Text className="font-headline-thai text-2xl text-foreground">ทำไมเกมเป็นแบบนี้</Text>
-            <Text className="mt-3 font-body-thai text-sm leading-6 text-[#D9CFAC]">
+          <View className="rounded-md border border-border p-5">
+            <Text className="font-headline-thai text-2xl text-foreground">
+              {en ? "What shaped the game" : "ทำไมเกมเป็นแบบนี้"}
+            </Text>
+            <Text className="mt-3 font-body-thai text-sm leading-6 text-foreground-warm">
               {analysis.explanation.whyResult}
             </Text>
             {analysis.explanation.decidingFactors.map((factor) => (
@@ -140,23 +170,25 @@ function MatchAnalysis({
               </Text>
             ))}
           </View>
-          <View className="rounded-2xl border border-border p-5">
+          <View className="rounded-md border border-border p-5">
             <Text className="font-headline-thai text-2xl text-foreground">Tactical analysis</Text>
             {(["home", "away"] as const).map((side) => {
               const tactical = analysis.tactical[side];
               return (
-                <View className="mt-4 rounded-2xl bg-background p-4" key={side}>
+                <View className="mt-4 rounded-md bg-background p-4" key={side}>
                   <Text className="font-label text-primary">
                     {side.toUpperCase()} · {tactical.formation}
                   </Text>
-                  <Text className="mt-2 font-body-thai text-sm text-[#D9CFAC]">
+                  <Text className="mt-2 font-body-thai text-sm text-foreground-warm">
                     {tactical.style}
                   </Text>
                   <Text className="mt-2 font-body-thai text-xs leading-5 text-foreground">
-                    จุดแข็ง: {tactical.strengths.join(" · ") || "ข้อมูลไม่พอ"}
+                    {en ? "Strengths" : "จุดแข็ง"}:{" "}
+                    {tactical.strengths.join(" · ") || (en ? "Insufficient data" : "ข้อมูลไม่พอ")}
                   </Text>
                   <Text className="mt-1 font-body-thai text-xs leading-5 text-muted">
-                    จุดอ่อน: {tactical.weaknesses.join(" · ") || "ข้อมูลไม่พอ"}
+                    {en ? "Weaknesses" : "จุดอ่อน"}:{" "}
+                    {tactical.weaknesses.join(" · ") || (en ? "Insufficient data" : "ข้อมูลไม่พอ")}
                   </Text>
                 </View>
               );
@@ -167,7 +199,7 @@ function MatchAnalysis({
               </Text>
             ))}
           </View>
-          <View className="rounded-2xl border border-border p-5">
+          <View className="rounded-md border border-border p-5">
             <Text className="font-headline-thai text-2xl text-foreground">Momentum timeline</Text>
             {analysis.momentum.map((point) => (
               <View className="mt-4 flex-row gap-3" key={`${point.minute}-${point.explanation}`}>
@@ -187,7 +219,7 @@ function MatchAnalysis({
             ))}
           </View>
           {analysis.playerRatings.slice(0, 10).map((player) => (
-            <View className="rounded-2xl bg-background p-4" key={player.playerId}>
+            <View className="rounded-md bg-background p-4" key={player.playerId}>
               <View className="flex-row justify-between">
                 <Text className="font-body-thai text-foreground">{player.playerName}</Text>
                 <Text className="font-headline text-xl text-primary">
@@ -200,7 +232,9 @@ function MatchAnalysis({
             </View>
           ))}
           <Text className="font-body-thai text-xs text-muted">
-            AI วิเคราะห์จากข้อมูลการแข่งขันที่มีอยู่ อาจคลาดเคลื่อนได้
+            {en
+              ? "AI uses available match data and may make mistakes."
+              : "AI วิเคราะห์จากข้อมูลการแข่งขันที่มีอยู่ อาจคลาดเคลื่อนได้"}
           </Text>
         </View>
       )}

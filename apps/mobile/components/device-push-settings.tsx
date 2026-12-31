@@ -45,7 +45,7 @@ export function DevicePushSettings({ userId }: { userId: string }) {
     );
   }
   return (
-    <View className="mt-4 rounded-[28px] border border-border bg-surface p-6">
+    <View className="mt-4 rounded-lg border border-border bg-surface p-6">
       <Text className="font-headline-thai text-xl text-foreground">การแจ้งเตือนบนอุปกรณ์นี้</Text>
       <Text className="mt-2 font-body-thai text-sm text-muted" accessibilityLiveRegion="polite">
         {status === "checking"

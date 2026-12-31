@@ -51,7 +51,7 @@ export function IncompleteFixturesNotice({
     <Pressable
       accessibilityRole="button"
       accessibilityState={{ disabled: pending }}
-      className="mt-3 rounded-2xl border border-primary/40 p-3"
+      className="mt-3 rounded-md border border-primary/40 p-3"
       disabled={pending}
       onPress={retry}
     >

@@ -59,6 +59,13 @@ const firstPage: FootballCatalogResponse = {
   generatedAt: "2026-10-24T01:00:00Z",
 };
 describe("ExploreScreen", () => {
+  it("uses the English search controls and preserves the score navigation", async () => {
+    const screen = await renderRouter(routes, { initialUrl: "/explore?language=en" });
+    expect(screen.getByLabelText("Search leagues, teams or players")).toBeTruthy();
+    expect(screen.getByText("Fixtures")).toBeTruthy();
+    expect(screen.getByText("Teams")).toBeTruthy();
+    await screen.findByText("Premier League");
+  });
   it("loads provider football entities through the generated client", async () => {
     const screen = await renderRouter(routes, { initialUrl: "/explore" });
     await waitFor(() => expect(screen.getByText("Premier League")).toBeTruthy());

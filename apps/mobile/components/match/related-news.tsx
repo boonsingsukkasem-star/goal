@@ -1,3 +1,4 @@
+import { semanticColors } from "@goal-app/design-tokens";
 import type { RelatedNewsResponse } from "@goal-app/api-client";
 import type { NewsLanguage } from "@goal-app/contracts";
 import { router } from "expo-router";
@@ -75,9 +76,9 @@ function RelatedStories({ fixtureId, language }: { fixtureId: number; language: 
           </Text>
         </Pressable>
       ) : !page ? (
-        <ActivityIndicator color="#FFD700" />
+        <ActivityIndicator color={semanticColors.primary} />
       ) : page.data.length === 0 ? (
-        <Text className="rounded-[28px] border border-border bg-surface p-6 font-body-thai text-muted">
+        <Text className="rounded-lg border border-border bg-surface p-6 font-body-thai text-muted">
           {en ? "No stories linked to this match yet." : "ยังไม่มีข่าวที่เชื่อมกับแมตช์นี้"}
         </Text>
       ) : (
