@@ -15,6 +15,7 @@
     "dev:api": "turbo run dev --filter=@goal-app/api",
     "news:run": "node --env-file-if-exists=apps/api/.env scripts/run-news-cron.mjs",
     "news:status": "supabase db query --linked --file scripts/news-status.sql",
+    "providers:check": "cd apps/api && node --import tsx src/config/check-providers.ts",
     "dev:mobile": "turbo run dev --filter=@goal-app/mobile",
     "dev:web": "turbo run dev --filter=@goal-app/web",
     "format": "prettier --write .",

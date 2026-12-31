@@ -121,6 +121,15 @@ Terminal 1 — API:
 pnpm dev:api
 ```
 
+Run `pnpm providers:check` after editing `apps/api/.env`. It reads that file directly,
+checks the API-Football subscription and OpenAI model access at the official endpoints,
+and exits with a nonzero status if either check fails. It never prints keys, generates
+text, schedules jobs or changes the database. Model access alone does not verify credits
+or web search. For `OPENAI_PROJECT_ID_INSTEAD_OF_KEY`, replace the project ID with a new
+secret key from the [OpenAI API keys page](https://platform.openai.com/api-keys).
+Restart the local API to load changed settings. Production uses Vercel secrets and needs
+a new deployment after rotation.
+
 To enqueue today's news research in Thai and English, keep the API running and use another
 terminal:
 
@@ -134,7 +143,7 @@ it discards pending jobs. These jobs still use Supabase Cloud and the configured
 Production uses Vercel Queues with a daily Cron and one deduplication key per topic and UTC day.
 Check the `NewsCron` event `run_completed` for enqueue counts and the `NewsIngestion` events
 `job_completed`, `job_skipped` or `job_failed` for the worker outcome. An accepted job can
-still fail, for example with `OPENAI_QUOTA_EXHAUSTED`.
+still fail with `OPENAI_QUOTA_EXHAUSTED`, `OPENAI_KEY_EXPIRED` or `OPENAI_KEY_INVALID`.
 
 Run `pnpm news:status` to check the linked Supabase Cloud project without starting the API
 or scheduling another job. It shows worker outcomes for the last 36 hours, the most recent
@@ -168,11 +177,11 @@ it automatically syncs API-Football fixtures into the configured Supabase Cloud 
 Set `API_FOOTBALL_API_KEY`, `SUPABASE_URL`, and a server-side Supabase key first,
 and apply pending database migrations. Starting Web alone does not start the sync.
 
-- Paid plans: yesterday/today/tomorrow first, then the previous seven days and next 27 days.
+- Paid plans fetch yesterday, today and tomorrow first, then expand to 31 days on either side of today.
 - Free plans: newly requested dates are limited to yesterday/today/tomorrow, with hourly
   live/detail polling and calendar refresh every six hours to respect the 100/day allowance.
   Opening a match can refresh its details, subject to the shared daily budget and cache.
-- While running: live scores every 60 seconds; recent fixtures every five minutes;
+- Paid plans poll live scores every 60 seconds by default, recent fixtures every five minutes and
   the full calendar every six hours. Games leaving the live feed are fetched again
   to save their final score. Pagination, retry backoff, and a database lease are included.
 - No Vercel queue is needed for local football ingestion. This worker only syncs
