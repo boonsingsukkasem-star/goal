@@ -210,6 +210,69 @@ describe("NewsScreen", () => {
     expect(screen.getByText(/Personalized news is out of date/)).toBeTruthy();
     expect(screen.getByText("• Verified detail")).toBeTruthy();
   });
+  it("switches an article in place and keeps the feed category in the selected language", async () => {
+    const thai = {
+      ...enArticle,
+      id: "0198b135-d9d0-7000-8000-000000000002",
+      language: "th" as const,
+      headline: "ข่าวด่วนวันนี้",
+    };
+    const englishPage = { data: [enArticle], nextCursor: null, translationId: thai.id };
+    const thaiPage = { data: [thai], nextCursor: null, translationId: enArticle.id };
+    const news = jest
+      .mocked(goalApi.listFootballNews)
+      .mockResolvedValueOnce(englishPage)
+      .mockResolvedValueOnce(thaiPage);
+    const screen = await renderRouter(
+      { news: NewsScreen },
+      { initialUrl: "/news?mode=breaking&language=en&articleId=" + enArticle.id },
+    );
+    await fireEvent.press(screen.getByText("ไทย"));
+    expect(news).toHaveBeenLastCalledWith({ articleId: thai.id, limit: 1 });
+    expect(screen.getByText(thai.headline)).toBeTruthy();
+    await fireEvent.press(screen.getByText(/ดูข่าวทั้งหมด/));
+    expect(news).toHaveBeenLastCalledWith(
+      expect.objectContaining({ category: "breaking", language: "th" }),
+    );
+  });
+
+  it("opens a related story and returns to the same match screen", async () => {
+    jest
+      .mocked(goalApi.listMatchRelatedNews)
+      .mockResolvedValueOnce({ fixtureId: 44, data: [enArticle] });
+    jest
+      .mocked(goalApi.listFootballNews)
+      .mockResolvedValueOnce({ data: [enArticle], nextCursor: null });
+    const screen = await renderRouter(
+      {
+        "match/[fixtureId]": () => <RelatedNews fixtureId={44} />,
+        news: NewsScreen,
+        _layout: () => <Stack screenOptions={{ animation: "none", headerShown: false }} />,
+      },
+      { initialUrl: "/match/44" },
+    );
+    await fireEvent.press(screen.getByText(enArticle.headline));
+    expect(screen.getByText(/← Related news/)).toBeTruthy();
+    expect(screen.queryByText("ไทย")).toBeNull();
+    await fireEvent.press(screen.getByText(/← Related news/));
+    expect(screen.getByText("MATCH BRIEFING")).toBeTruthy();
+  });
+  it("keeps the match and language when an external related-story link has no prior screen", async () => {
+    jest
+      .mocked(goalApi.listFootballNews)
+      .mockResolvedValueOnce({ data: [enArticle], nextCursor: null });
+    function MatchTarget() {
+      const { fixtureId, tab, newsLanguage } = useLocalSearchParams();
+      return <Text>{[fixtureId, tab, newsLanguage].join("/")}</Text>;
+    }
+    const screen = await renderRouter(
+      { news: NewsScreen, "match/[fixtureId]": MatchTarget },
+      { initialUrl: "/news?fixtureId=44&articleId=" + enArticle.id },
+    );
+    await fireEvent.press(screen.getByText(/← Related news/));
+    expect(screen.getByText("44/news/en")).toBeTruthy();
+  });
+
   it("returns from an English article notification to the corresponding language feed", async () => {
     jest
       .mocked(goalApi.listFootballNews)

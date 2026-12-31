@@ -1,5 +1,6 @@
 import type { RelatedNewsResponse } from "@goal-app/api-client";
 import type { NewsLanguage } from "@goal-app/contracts";
+import { router } from "expo-router";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
 
@@ -9,8 +10,14 @@ import { goalApi } from "@/lib/api";
 import { MobileNewsCard } from "@/lib/news-card";
 import { newsWarning } from "@/lib/news-status";
 
-export function RelatedNews({ fixtureId }: { fixtureId: number }) {
-  const [language, setLanguage] = useState<NewsLanguage>("th");
+export function RelatedNews({
+  fixtureId,
+  initialLanguage = "th",
+}: {
+  fixtureId: number;
+  initialLanguage?: NewsLanguage;
+}) {
+  const [language, setLanguage] = useState<NewsLanguage>(initialLanguage);
   return (
     <View className="mt-4">
       <Text className="font-label text-xs tracking-[2px] text-accent">MATCH BRIEFING</Text>
@@ -75,7 +82,21 @@ function RelatedStories({ fixtureId, language }: { fixtureId: number; language: 
         </Text>
       ) : (
         page.data.map((article) => (
-          <MobileNewsCard signedIn={Boolean(session)} article={article} key={article.id} />
+          <MobileNewsCard
+            signedIn={Boolean(session)}
+            article={article}
+            key={article.id}
+            onOpen={() =>
+              router.push({
+                pathname: "/news",
+                params: {
+                  articleId: article.id,
+                  language: article.language,
+                  fixtureId: String(fixtureId),
+                },
+              })
+            }
+          />
         ))
       )}
     </View>

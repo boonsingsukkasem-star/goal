@@ -4,7 +4,7 @@ import Link from "next/link";
 import { connection } from "next/server";
 
 import { NewsCard } from "@/components/news/news-card";
-import { newsHref, newsMode, relatedHref } from "@/components/news/news-links";
+import { newsHref, newsMode, relatedHref, storyHref } from "@/components/news/news-links";
 import { ReloadNews } from "@/components/news/reload-news";
 import { StatePanel } from "@/components/shared/state-panel";
 import { Button } from "@/components/ui/button";
@@ -50,7 +50,7 @@ export default async function NewsPage({
       ? await goalApi()
           .listFootballNews({ articleId: articleId.data, limit: 1 })
           .catch(() => null)
-      : { data: [] };
+      : { data: [], translationId: undefined };
     const article = result?.data[0];
     const storyLanguage = article?.language ?? language;
     const english = storyLanguage === "en";
@@ -59,22 +59,44 @@ export default async function NewsPage({
         ? Number(params.fixtureId)
         : null;
     const fromMatch = fixtureId && Number.isSafeInteger(fixtureId);
+    const translationId = result?.translationId;
+    const alternate = english ? "th" : "en";
     return (
       <main className="mx-auto min-h-screen w-full max-w-3xl space-y-6 px-4 py-8">
-        <Button asChild variant="link">
-          <Link
-            href={fromMatch ? relatedHref(fixtureId, storyLanguage) : newsHref(storyLanguage, mode)}
-          >
-            ←{" "}
-            {fromMatch
-              ? english
-                ? "Related news"
-                : "ข่าวที่เกี่ยวข้อง"
-              : english
-                ? "All news"
-                : "ข่าวทั้งหมด"}
-          </Link>
-        </Button>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <Button asChild variant="link">
+            <Link
+              href={
+                fromMatch ? relatedHref(fixtureId, storyLanguage) : newsHref(storyLanguage, mode)
+              }
+            >
+              ←{" "}
+              {fromMatch
+                ? english
+                  ? "Related news"
+                  : "ข่าวที่เกี่ยวข้อง"
+                : english
+                  ? "All news"
+                  : "ข่าวทั้งหมด"}
+            </Link>
+          </Button>
+          {article && translationId && (
+            <Button asChild size="sm" variant="outline">
+              <Link
+                href={storyHref(
+                  { id: translationId, language: alternate },
+                  mode,
+                  fromMatch ? fixtureId : undefined,
+                )}
+                hrefLang={alternate}
+                lang={alternate}
+                prefetch={false}
+              >
+                {english ? "อ่านภาษาไทย" : "Read in English"}
+              </Link>
+            </Button>
+          )}
+        </div>
         {article ? (
           <NewsCard article={article} expanded />
         ) : (

@@ -32,6 +32,97 @@ function setup(completed = false, fixtureAvailable = false) {
 }
 
 describe("NewsService", () => {
+  it.each([
+    "match",
+    "different citations",
+    "ambiguous",
+    "lookup failed",
+    "no research id",
+    "feed",
+  ] as const)(
+    "only links a published translation for a single story with identical sources (%s)",
+    async (scenario) => {
+      const { articles, from, service } = setup();
+      const translationId = "0198b135-d9d0-7000-8000-000000000002";
+      const primary = "https://example.com/report";
+      const second = "https://example.com/quotes";
+      const now = new Date().toISOString();
+      Object.assign(articles, {
+        data: [
+          {
+            id,
+            primary_url: primary,
+            headline: "Test",
+            summary: "Summary",
+            summary_bullets: ["Details"],
+            discovered_at: now,
+            updated_at: now,
+            language: "en",
+            category: "transfer",
+            topic_key: "global:transfer",
+            confidence: 0.9,
+            importance: 70,
+            is_breaking: false,
+            search_response_id: scenario === "no research id" ? "" : "run-1",
+          },
+        ],
+      });
+      const candidate = {
+        id: translationId,
+        news_sources: [
+          { url: scenario === "different citations" ? "https://example.com/another" : second },
+          { url: primary },
+        ],
+      };
+      const lookup = {
+        ...articles,
+        eq: vi.fn().mockReturnThis(),
+        gt: vi.fn().mockReturnThis(),
+        data:
+          scenario === "ambiguous"
+            ? [candidate, { ...candidate, id: "0198b135-d9d0-7000-8000-000000000003" }]
+            : [candidate],
+        error: scenario === "lookup failed" ? { code: "offline" } : null,
+      };
+      let count = 0;
+      from.mockImplementation((name) => {
+        if (name === "news_articles")
+          return count++ === 0 ? articles : (lookup as unknown as typeof articles);
+        return {
+          ...articles,
+          in: vi.fn().mockReturnThis(),
+          data:
+            name === "news_sources"
+              ? [primary, second].map((url) => ({
+                  article_id: id,
+                  title: "Report",
+                  domain: "example.com",
+                  url,
+                }))
+              : [],
+        } as unknown as typeof articles;
+      });
+      const page = await service.listFeed(
+        scenario === "feed" ? { language: "en" } : { articleId: id },
+      );
+      expect(page.data[0]?.id).toBe(id);
+      expect(page).not.toHaveProperty("search_response_id");
+      if (scenario === "match") {
+        expect(page).toHaveProperty("translationId", translationId);
+        for (const [field, value] of Object.entries({
+          language: "th",
+          status: "published",
+          search_response_id: "run-1",
+          topic_key: "global:transfer",
+          primary_url: primary,
+          category: "transfer",
+        }))
+          expect(lookup.eq).toHaveBeenCalledWith(field, value);
+        expect(lookup.gt).toHaveBeenCalledWith("expires_at", expect.any(String));
+      } else expect(page).not.toHaveProperty("translationId");
+      if (scenario === "feed" || scenario === "no research id") expect(count).toBe(1);
+    },
+  );
   it("opens a notification by id in its original language and enforces publication rules", async () => {
     const { articles, service } = setup();
     const result = await service.listFeed({ articleId: id, limit: 1 });

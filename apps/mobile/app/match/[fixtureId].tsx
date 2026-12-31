@@ -15,8 +15,9 @@ import { MatchData } from "@/components/match/match-data";
 import { RelatedNews } from "@/components/match/related-news";
 
 export default function MatchScreen() {
-  const { fixtureId, tab, analysisId, language } = useLocalSearchParams<{
+  const { fixtureId, tab, analysisId, language, newsLanguage } = useLocalSearchParams<{
     fixtureId: string;
+    newsLanguage?: string;
     tab?: string;
     analysisId?: string;
     language?: string;
@@ -27,6 +28,10 @@ export default function MatchScreen() {
       key={id}
       id={id}
       aiFirst={tab === "ai"}
+      newsFirst={
+        tab === "news" || (tab !== "ai" && (newsLanguage === "en" || newsLanguage === "th"))
+      }
+      newsLanguage={newsLanguage === "en" ? "en" : "th"}
       language={language === "en" ? "en" : "th"}
       analysisId={tab === "ai" && isUuid(analysisId) ? analysisId : undefined}
     />
@@ -36,11 +41,15 @@ export default function MatchScreen() {
 function MatchDetail({
   id,
   aiFirst,
+  newsFirst,
+  newsLanguage,
   language,
   analysisId,
 }: {
   id: number | null;
   aiFirst: boolean;
+  newsFirst: boolean;
+  newsLanguage: "th" | "en";
   language: "th" | "en";
   analysisId?: string;
 }) {
@@ -92,6 +101,9 @@ function MatchDetail({
   const away = fixture?.participants.find((item) => item.location === "away")?.team;
   const aiPanel = fixture && (
     <AiMatchPanel fixtureId={fixture.id} language={language} analysisId={analysisId} />
+  );
+  const related = fixture && (
+    <RelatedNews key={newsLanguage} fixtureId={fixture.id} initialLanguage={newsLanguage} />
   );
 
   return (
@@ -183,6 +195,7 @@ function MatchDetail({
               </Text>
             </View>
             {aiFirst && aiPanel}
+            {newsFirst && related}
             <MatchData fixture={fixture} />
             <MatchCommunityPanel
               startsAt={fixture.startsAt}
@@ -190,7 +203,7 @@ function MatchDetail({
               teams={fixture.participants.map(({ team }) => ({ id: team.id, name: team.name }))}
             />
             {!aiFirst && aiPanel}
-            <RelatedNews fixtureId={fixture.id} />
+            {!newsFirst && related}
           </>
         )}
       </ScrollView>

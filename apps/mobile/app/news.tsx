@@ -7,7 +7,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { NewsLanguagePicker } from "@/components/news-language-picker";
 import { goalApi } from "@/lib/api";
 import { useAuth } from "@/lib/auth/auth-context";
-import { isArticleId } from "@/lib/route-ids";
+import { footballRouteId, isArticleId } from "@/lib/route-ids";
 import { newsWarning } from "@/lib/news-status";
 import { MobileNewsCard } from "@/lib/news-card";
 
@@ -40,7 +40,11 @@ function feedFilters(params: Record<string, unknown>) {
 }
 
 export default function NewsScreen() {
-  const params = useLocalSearchParams<{ articleId?: string; language?: string }>();
+  const params = useLocalSearchParams<{
+    articleId?: string;
+    language?: string;
+    fixtureId?: string;
+  }>();
   const { articleId, language } = params;
   const { mode, category } = feedFilters(params);
   const { session } = useAuth();
@@ -50,6 +54,7 @@ export default function NewsScreen() {
     <NewsFeed
       key={JSON.stringify([articleId, mode, selectedLanguage, category, owner])}
       articleId={articleId}
+      fixtureId={articleId ? footballRouteId(params.fixtureId) : null}
       mode={mode}
       language={selectedLanguage}
       category={category}
@@ -59,11 +64,13 @@ export default function NewsScreen() {
 
 function NewsFeed({
   articleId,
+  fixtureId,
   mode: originTab,
   language,
   category,
 }: {
   articleId?: string;
+  fixtureId: number | null;
   mode: Mode;
   language: NewsLanguage;
   category: ListFootballNewsCategory | "all";
@@ -74,6 +81,7 @@ function NewsFeed({
   const focused = useIsFocused();
   const activePersonalized = mode !== "personalized" || focused;
   const [items, setItems] = useState<NewsItem[]>([]);
+  const [translationId, setTranslationId] = useState<string>();
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [cursor, setCursor] = useState<string>();
   const [retry, setRetry] = useState(0);
@@ -100,6 +108,7 @@ function NewsFeed({
     }
     router.setParams({
       tab,
+      fixtureId: undefined,
       mode: undefined,
       articleId: undefined,
       language: displayLanguage,
@@ -113,6 +122,20 @@ function NewsFeed({
     const state = navigation.getState();
     const previous = state?.routes[state.index - 1];
     const params: Record<string, unknown> = { ...previous?.params };
+    if (fixtureId) {
+      if (
+        previous?.name === "match/[fixtureId]" &&
+        footballRouteId(params.fixtureId) === fixtureId
+      ) {
+        router.back();
+      } else {
+        router.replace({
+          pathname: "/match/[fixtureId]",
+          params: { fixtureId: String(fixtureId), newsLanguage: displayLanguage, tab: "news" },
+        });
+      }
+      return;
+    }
     const filters = feedFilters(params);
     if (
       previous?.name === "news" &&
@@ -159,6 +182,7 @@ function NewsFeed({
           ? await goalApi.listTrendingFootballNews({ language, limit: 10 })
           : await goalApi.listFootballNews(params);
       if (active && !cursor) setFeedStatus(page.feedStatus);
+      if (active && articleId) setTranslationId(page.translationId);
       if (active) setNextCursor(mode === "latest" && !articleId ? page.nextCursor : null);
       return page.data.map((article) => ({ article, reasons: [] }));
     }
@@ -224,11 +248,28 @@ function NewsFeed({
         </View>
 
         {articleId ? (
-          <Pressable className="mt-4 self-start p-2" onPress={returnToFeed}>
-            <Text className="font-body-thai text-primary">
-              {en ? "← All news" : "← ดูข่าวทั้งหมด"}
-            </Text>
-          </Pressable>
+          <View className="mt-4 flex-row flex-wrap items-center justify-between gap-3">
+            <Pressable accessibilityRole="button" className="p-2" onPress={returnToFeed}>
+              <Text className="font-body-thai text-primary">
+                {fixtureId
+                  ? en
+                    ? "← Related news"
+                    : "← ข่าวที่เกี่ยวข้อง"
+                  : en
+                    ? "← All news"
+                    : "← ดูข่าวทั้งหมด"}
+              </Text>
+            </Pressable>
+            {items.length > 0 && translationId && (
+              <NewsLanguagePicker
+                language={displayLanguage}
+                onChange={(value) => {
+                  if (value !== displayLanguage)
+                    router.setParams({ articleId: translationId, language: value });
+                }}
+              />
+            )}
+          </View>
         ) : (
           <View className="mt-4 gap-3">
             <NewsLanguagePicker

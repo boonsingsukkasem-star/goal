@@ -83,12 +83,49 @@ export class NewsService {
           : this.feedStatus(page[0]?.discovered_at),
     ]);
     const last = page.at(-1);
+    const translationId =
+      input.articleId && articles[0]
+        ? await this.findTranslation(articles[0], page[0]?.search_response_id).catch(() => {
+            this.logger.warn({ event: "translation_lookup_failed", articleId: input.articleId });
+            return undefined;
+          })
+        : undefined;
     return newsArticlePageSchema.parse({
       data: articles,
+      ...(translationId ? { translationId } : {}),
       ...(feedStatus ? { feedStatus } : {}),
       nextCursor:
         hasMore && last ? this.encodeCursor(String(last.discovered_at), String(last.id)) : null,
     });
+  }
+
+  private async findTranslation(article: NewsArticle, researchId: unknown) {
+    if (typeof researchId !== "string" || !researchId.trim()) return;
+    // Each search can produce several stories. Timestamps also differ after deduplication.
+    const { data, error } = await this.supabase
+      .getClient()
+      .from("news_articles")
+      .select("id,news_sources(url)")
+      .eq("search_response_id", researchId)
+      .eq("language", article.language === "th" ? "en" : "th")
+      .eq("topic_key", article.topicKey)
+      .eq("category", article.category)
+      .eq("primary_url", article.primaryUrl)
+      .eq("source_count", article.sources.length)
+      .eq("status", "published")
+      .gt("expires_at", new Date().toISOString())
+      .limit(2);
+    if (error) throw error;
+    if (data?.length !== 1) return;
+    const candidate = data[0];
+    const links = new Set(article.sources.map((source) => source.url));
+    if (
+      !candidate ||
+      candidate.news_sources.length !== links.size ||
+      !candidate.news_sources.every((source: { url: string }) => links.has(source.url))
+    )
+      return;
+    return z.uuid().safeParse(candidate.id).data;
   }
 
   // A quiet category can have old or no articles even while other categories are updating.

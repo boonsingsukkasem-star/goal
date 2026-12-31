@@ -659,6 +659,8 @@ export const newsArticleSchema = z.object({
 });
 export const newsArticlePageSchema = z.object({
   data: z.array(newsArticleSchema),
+  // Only returned for a single article with a verified, published counterpart.
+  translationId: z.uuid().optional(),
   feedStatus: z.enum(["current", "stale", "unavailable"]).optional(),
   nextCursor: z.string().nullable(),
 });

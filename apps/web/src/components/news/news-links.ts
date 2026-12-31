@@ -32,7 +32,7 @@ export function newsHref(language: NewsLanguage, mode: NewsMode = "personalized"
 }
 
 export function storyHref(
-  article: NewsArticle,
+  article: Pick<NewsArticle, "id" | "language">,
   mode: NewsMode = "personalized",
   fixtureId?: number,
 ) {

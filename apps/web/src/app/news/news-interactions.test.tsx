@@ -100,6 +100,33 @@ it("keeps the chosen category across language switches, paging retries, and open
   expect(document.querySelector("[data-slot=card] time")?.textContent).toContain("Aug");
 });
 
+it("switches the same story between languages without losing a category or match", async () => {
+  const thai = {
+    ...story,
+    id: "0198b135-d9d0-7000-8000-000000000002",
+    language: "th",
+    headline: "ข่าวย้ายทีม",
+  };
+  api.read
+    .mockResolvedValueOnce({ data: [story], translationId: thai.id })
+    .mockResolvedValueOnce({ data: [thai], translationId: story.id });
+  await act(async () =>
+    root.render(
+      await NewsPage({ searchParams: Promise.resolve({ mode: "transfer", articleId: story.id }) }),
+    ),
+  );
+  expect(link("ไทย").getAttribute("href")).toBe("/news?mode=transfer&articleId=" + thai.id);
+  await act(async () =>
+    root.render(
+      await NewsPage({ searchParams: Promise.resolve({ fixtureId: "42", articleId: thai.id }) }),
+    ),
+  );
+  expect(link("English").getAttribute("href")).toBe(
+    "/news?language=en&articleId=" + story.id + "&fixtureId=42",
+  );
+  expect(document.body.textContent).toContain(thai.headline);
+});
+
 it("opens an English category by URL and returns to it after reading a summary", async () => {
   api.read.mockImplementation(async ({ category, articleId }) => ({
     data: category === "transfer" || articleId ? [story] : [],
@@ -116,6 +143,7 @@ it("opens an English category by URL and returns to it after reading a summary",
   );
   expect(link("All news").getAttribute("href")).toBe("/news?language=en&mode=transfer");
   expect(link("example.com").href).toBe(story.primaryUrl);
+  expect(link("ไทย")).toBeUndefined();
   expect(document.body.textContent).toContain(story.summaryBullets[0]);
 });
 
