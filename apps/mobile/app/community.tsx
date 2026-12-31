@@ -1,4 +1,10 @@
-import { preferenceChanges } from "@goal-app/api-client";
+import {
+  mergeNotificationHistory,
+  notificationStatusLabels,
+  preferenceChanges,
+  watchNotificationHistory,
+} from "@goal-app/api-client";
+import * as Notifications from "expo-notifications";
 import type {
   FavoritesResponse,
   MatchFollowsResponse,
@@ -12,6 +18,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
+  AppState,
   Platform,
   Pressable,
   ScrollView,
@@ -43,15 +50,6 @@ const toggles: Array<[keyof NotificationPreferences, string]> = [
 ];
 
 type History = NotificationHistoryResponse["data"];
-function mergeHistory(existing: History, incoming: History) {
-  const byId = new Map(existing.map((row) => [row.id, row]));
-  for (const item of incoming) {
-    byId.set(item.id, { ...item, readAt: item.readAt ?? byId.get(item.id)?.readAt ?? null });
-  }
-  return [...byId.values()].sort(
-    (a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id),
-  );
-}
 
 function NotificationLink({ item, onOpen }: { item: History[number]; onOpen: () => void }) {
   const destination = notificationDestination(item);
@@ -140,16 +138,7 @@ function CommunityDashboard({ focused, userId }: { focused: boolean; userId: str
         } else errors.push("การตั้งค่า");
       }
       if (historyResult.status === "fulfilled") {
-        const page = historyResult.value;
-        setHistory((current) => {
-          // Keep the oldest cursor only when the latest page overlaps our loaded range.
-          // Otherwise let the next request fill the gap without discarding existing rows.
-          const overlaps = page.data.some((item) => current.data.some((old) => old.id === item.id));
-          return {
-            data: mergeHistory(current.data, page.data),
-            nextCursor: overlaps ? current.nextCursor : page.nextCursor,
-          };
-        });
+        setHistory((current) => mergeNotificationHistory(current, historyResult.value));
       } else errors.push("ประวัติ");
       setFailures(errors);
       setLoading(false);
@@ -160,6 +149,33 @@ function CommunityDashboard({ focused, userId }: { focused: boolean; userId: str
       pageRequest.current = null;
     };
   }, [focused, retry]);
+
+  useEffect(() => {
+    if (!focused || loading) return;
+    const inbox = watchNotificationHistory(
+      AppState.currentState !== "background" && AppState.currentState !== "inactive",
+      (signal) => goalApi.listMyNotifications({ limit: 10 }, { signal }),
+      (page) => {
+        setHistory((current) => mergeNotificationHistory(current, page));
+        setFailures((items) =>
+          items.includes("ประวัติ") ? items.filter((name) => name !== "ประวัติ") : items,
+        );
+      },
+      () => setFailures((items) => (items.includes("ประวัติ") ? items : [...items, "ประวัติ"])),
+    );
+    const state = AppState.addEventListener("change", (value) =>
+      inbox.setActive(value === "active"),
+    );
+    const received =
+      Platform.OS === "web"
+        ? undefined
+        : Notifications.addNotificationReceivedListener(() => void inbox.refresh());
+    return () => {
+      received?.remove();
+      state.remove();
+      inbox.stop();
+    };
+  }, [focused, loading]);
 
   async function perform(action: () => Promise<unknown>, reload = true) {
     setBusy(true);
@@ -207,10 +223,7 @@ function CommunityDashboard({ focused, userId }: { focused: boolean; userId: str
         { signal: controller.signal },
       );
       if (controller.signal.aborted) return;
-      setHistory((current) => ({
-        data: mergeHistory(current.data, next.data),
-        nextCursor: current.nextCursor === cursor ? next.nextCursor : current.nextCursor,
-      }));
+      setHistory((current) => mergeNotificationHistory(current, next, cursor));
     } catch (error) {
       if (!controller.signal.aborted) throw error;
     } finally {
@@ -502,7 +515,7 @@ function CommunityDashboard({ focused, userId }: { focused: boolean; userId: str
                       <Text className="mt-1 font-body-thai text-sm text-muted">{item.body}</Text>
                       <Text className="mt-1 font-label text-xs text-accent">
                         {new Date(item.createdAt).toLocaleString("th-TH")} ·{" "}
-                        {item.status.toUpperCase()}
+                        {notificationStatusLabels[item.status]}
                       </Text>
                       {item.readAt ? (
                         <Text className="mt-2 font-body-thai text-xs text-muted">อ่านแล้ว</Text>

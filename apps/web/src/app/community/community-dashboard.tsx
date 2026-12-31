@@ -8,6 +8,9 @@ import {
   listMyMatchFollows,
   listMyNotifications,
   markMyNotificationRead,
+  mergeNotificationHistory,
+  notificationStatusLabels,
+  watchNotificationHistory,
   preferenceChanges,
   removeMyFavorite,
   unfollowMatch,
@@ -115,7 +118,9 @@ function PersonalDashboard() {
       setSavedPreferences(preferenceResult.value);
       setEdits((current) => preferenceChanges(preferenceResult.value, current));
     }
-    if (historyResult.status === "fulfilled") setHistory(historyResult.value);
+    if (historyResult.status === "fulfilled") {
+      setHistory((current) => mergeNotificationHistory(current, historyResult.value));
+    }
     const names = [
       "รายการโปรด",
       "แมตช์ที่ติดตาม",
@@ -134,6 +139,29 @@ function PersonalDashboard() {
     });
     return () => controller.abort();
   }, [load]);
+
+  useEffect(() => {
+    if (!loaded) return;
+    const label = "ประวัติการแจ้งเตือน";
+    const visible = () => document.visibilityState !== "hidden";
+    const inbox = watchNotificationHistory(
+      visible(),
+      (signal) => listMyNotifications({ limit: 10 }, { signal }),
+      (page) => {
+        setHistory((current) => mergeNotificationHistory(current, page));
+        setFailed((items) =>
+          items.includes(label) ? items.filter((name) => name !== label) : items,
+        );
+      },
+      () => setFailed((items) => (items.includes(label) ? items : [...items, label])),
+    );
+    const change = () => inbox.setActive(visible());
+    document.addEventListener("visibilitychange", change);
+    return () => {
+      document.removeEventListener("visibilitychange", change);
+      inbox.stop();
+    };
+  }, [loaded]);
 
   async function run(action: () => Promise<void>, failure: string) {
     if (busy) return;
@@ -211,10 +239,7 @@ function PersonalDashboard() {
     if (!cursor) return;
     return run(async () => {
       const page = await listMyNotifications({ limit: 10, cursor });
-      setHistory((current) => ({
-        data: [...current.data, ...page.data],
-        nextCursor: page.nextCursor,
-      }));
+      setHistory((current) => mergeNotificationHistory(current, page, cursor));
     }, "โหลดประวัติการแจ้งเตือนเพิ่มเติมไม่สำเร็จ");
   }
 
@@ -499,7 +524,7 @@ function PersonalDashboard() {
                       timeStyle: "short",
                     })}
                   </time>{" "}
-                  · {item.status}
+                  · {notificationStatusLabels[item.status]}
                 </p>
                 <div className="mt-2 flex flex-wrap items-center gap-4">
                   {item.readAt ? (

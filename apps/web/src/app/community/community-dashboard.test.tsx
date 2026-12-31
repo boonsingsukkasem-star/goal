@@ -60,12 +60,78 @@ beforeEach(() => {
 });
 afterEach(() => {
   act(() => root.unmount());
+  vi.useRealTimers();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
 function button(name: string) {
   return [...document.querySelectorAll("button")].find((item) => item.textContent === name)!;
 }
+
+it("refreshes only the inbox, keeping loaded pages and confirmed reads", async () => {
+  vi.useFakeTimers();
+  const first = {
+    id: "a",
+    title: "ประตูแรก",
+    status: "suppressed",
+    createdAt: "2026-12-31T09:00:00Z",
+    readAt: null,
+  };
+  const older = { ...first, id: "b", title: "เริ่มแข่ง", createdAt: "2026-12-31T08:00:00Z" };
+  const next = { ...first, id: "c", title: "ประตูที่สอง", createdAt: "2026-12-31T10:00:00Z" };
+  api.history
+    .mockResolvedValueOnce({ data: [first], nextCursor: "A" })
+    .mockResolvedValueOnce({ data: [older], nextCursor: "B" })
+    .mockResolvedValueOnce({ data: [next, first], nextCursor: "A" })
+    .mockResolvedValueOnce({ data: [older], nextCursor: null });
+  api.markRead.mockResolvedValueOnce({ id: first.id, readAt: "2026-12-31T09:15:00Z" });
+  await act(async () => root.render(<CommunityDashboard />));
+  await act(async () => button("ทำเครื่องหมายว่าอ่านแล้ว").click());
+  await act(async () => button("โหลดการแจ้งเตือนเพิ่มเติม").click());
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(30000);
+  });
+  expect(document.body.textContent).toContain(next.title);
+  expect(document.body.textContent).toContain("เฉพาะในแอป");
+  expect(document.body.textContent).toContain("อ่านแล้ว");
+  await act(async () => button("โหลดการแจ้งเตือนเพิ่มเติม").click());
+  expect(api.history.mock.lastCall?.[0].cursor).toBe("B");
+  expect(document.querySelectorAll("article")).toHaveLength(3);
+  expect(api.read).toHaveBeenCalledTimes(1);
+  expect(api.feed).toHaveBeenCalledTimes(1);
+});
+
+it("pauses refresh while hidden, then recovers from a failed request without losing history", async () => {
+  vi.useFakeTimers();
+  const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+  const first = {
+    id: "a",
+    title: "ประตูแรก",
+    status: "sent",
+    createdAt: "2026-12-31T09:00:00Z",
+    readAt: null,
+  };
+  api.history
+    .mockResolvedValue({ data: [first], nextCursor: null })
+    .mockResolvedValueOnce({ data: [first], nextCursor: null })
+    .mockRejectedValueOnce(new Error("offline"));
+  await act(async () => root.render(<CommunityDashboard />));
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(60000);
+  });
+  expect(api.history).toHaveBeenCalledTimes(1);
+  visibility.mockReturnValue("visible");
+  await act(async () => {
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  expect(document.body.textContent).toContain("โหลดข้อมูลต่อไปนี้ไม่สำเร็จ");
+  expect(document.body.textContent).toContain(first.title);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(30000);
+  });
+  expect(document.body.textContent).not.toContain("โหลดข้อมูลต่อไปนี้ไม่สำเร็จ");
+});
 
 it.each([
   [

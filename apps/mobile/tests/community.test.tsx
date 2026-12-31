@@ -8,7 +8,17 @@ import { Alert, Pressable, Text } from "react-native";
 import { goalApi } from "@/lib/api";
 import CommunityScreen from "../app/community";
 
-jest.mock("expo-notifications", () => ({}));
+let mockReceive: (() => void) | undefined;
+jest.mock("expo-notifications", () => ({
+  addNotificationReceivedListener: (fn: () => void) => {
+    mockReceive = fn;
+    return {
+      remove: () => {
+        mockReceive = undefined;
+      },
+    };
+  },
+}));
 jest.mock("@/lib/auth/auth-context", () => ({
   useAuth: () => ({ session: { user: { id: "member" } }, loading: false }),
 }));
@@ -112,6 +122,23 @@ const routes = {
 };
 
 describe("CommunityScreen", () => {
+  it("updates the visible inbox on a push without reloading preferences", async () => {
+    const list = jest.mocked(goalApi.listMyNotifications);
+    list
+      .mockResolvedValueOnce({ data: [older], nextCursor: null })
+      .mockResolvedValueOnce({ data: [historyItem, older], nextCursor: null });
+    const screen = await renderRouter(routes);
+    expect(screen.getByText(older.title)).toBeTruthy();
+    const reads = jest.mocked(goalApi.getNotificationPreferences).mock.calls.length;
+    await act(async () => {
+      mockReceive?.();
+    });
+    expect(screen.getByText(historyItem.title)).toBeTruthy();
+    expect(screen.getAllByText(older.title)).toHaveLength(1);
+    expect(goalApi.getNotificationPreferences).toHaveBeenCalledTimes(reads);
+    await screen.unmount();
+    expect(mockReceive).toBeUndefined();
+  });
   it("keeps paged history, its cursor and confirmed reads after opening an AI link and going back", async () => {
     const list = jest.mocked(goalApi.listMyNotifications);
     const first = { data: [historyItem], nextCursor: "A" };
