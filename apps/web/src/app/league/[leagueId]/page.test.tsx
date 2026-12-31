@@ -6,6 +6,13 @@ import LeaguePage from "./page";
 const { getFootballLeague } = vi.hoisted(() => ({ getFootballLeague: vi.fn() }));
 vi.mock("@/lib/api", () => ({ goalApi: () => ({ getFootballLeague }) }));
 vi.mock("next/server", () => ({ connection: async () => undefined }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(),
+  notFound: () => {
+    throw new Error("NOT_FOUND");
+  },
+}));
 vi.mock("@/components/community/use-community-user", () => ({ useCommunityUser: () => null }));
 
 describe("league standings", () => {
@@ -121,6 +128,7 @@ describe("league standings", () => {
       await LeaguePage({ params: Promise.resolve({ leagueId: "8" }) }),
     );
     expect(html).toContain("กำลังแสดงตารางคะแนนที่บันทึกไว้");
+    expect(html).toContain("ลองโหลดตารางคะแนนอีกครั้ง");
     expect(html).toContain("Group B");
     expect(html).toContain('href="/team/10"');
     expect(html.match(/>0<\/td>/g)).toHaveLength(3);

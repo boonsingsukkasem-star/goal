@@ -293,6 +293,7 @@ describe("Historical scores", () => {
     });
     const screen = await renderRouter(routes, { initialUrl: "/fixtures?language=en" });
     expect(screen.getByText("Postponed")).toBeTruthy();
+    expect(screen.getAllByText("17 Sept")).toHaveLength(1);
     expect(screen.getByText("04:15")).toBeTruthy();
     expect(screen.queryByText("03:15")).toBeNull();
     expect(screen.queryByText("0")).toBeNull();

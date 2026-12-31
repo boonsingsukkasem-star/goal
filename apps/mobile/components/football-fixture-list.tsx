@@ -54,9 +54,7 @@ export function FootballFixtureList({
                       ? new Date(fixture.startsAt).toLocaleString(en ? "en-GB" : "th-TH", {
                           timeZone: defaultTimeZone,
                         })
-                      : new Date(fixture.startsAt).toLocaleDateString(en ? "en-GB" : "th-TH", {
-                          timeZone: defaultTimeZone,
-                        }),
+                      : null,
                   ]
                     .filter(Boolean)
                     .join(" · ")}

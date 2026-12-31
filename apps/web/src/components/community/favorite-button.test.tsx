@@ -6,12 +6,31 @@ import { ApiRequestError } from "@goal-app/api-client";
 import { FavoriteButton } from "./favorite-button";
 
 const add = vi.hoisted(() => vi.fn());
-vi.mock("./use-community-user", () => ({ useCommunityUser: () => "member" }));
+const user = vi.hoisted(() => vi.fn<() => string | null>(() => "member"));
+vi.mock("./use-community-user", () => ({ useCommunityUser: user }));
 vi.mock("@goal-app/api-client", async (original) => ({
   ...(await original<Record<string, unknown>>()),
   listMyFavorites: async () => ({ data: [] }),
   addMyFavorite: add,
 }));
+it("sends a guest back to the chosen league season in English after login", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  try {
+    user.mockReturnValue(null);
+    await act(async () =>
+      root.render(<FavoriteButton entityType="league" entityId={7} seasonId={44} en />),
+    );
+    const login = new URL(host.querySelector("a")!.href);
+    expect(login.searchParams.get("next")).toBe("/league/7?seasonId=44&language=en");
+    expect(host.textContent).toContain("Sign in");
+  } finally {
+    user.mockReturnValue("member");
+    act(() => root.unmount());
+    vi.unstubAllGlobals();
+  }
+});
 it("distinguishes a full favorites list from a retryable rate limit", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   add

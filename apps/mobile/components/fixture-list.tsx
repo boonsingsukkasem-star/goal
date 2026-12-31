@@ -99,6 +99,11 @@ function FixtureRow({
   const penalties = shootoutLabel(fixture, en);
   const live = fixture.isLive && !saved && !fixture.scoreObservedAt;
   const calendarLive = calendar && live;
+  const showKickoff =
+    calendar &&
+    !fixture.isLive &&
+    !fixture.scoreObservedAt &&
+    hasConfirmedKickoff(fixture.state.code);
   const league = [leagueLabel(fixture.league), fixture.stage?.name, fixture.round?.name]
     .filter(Boolean)
     .join(" · ");
@@ -119,7 +124,7 @@ function FixtureRow({
         <Pressable className="border-x border-b border-border bg-surface active:bg-surface-elevated">
           <View className="flex-row items-center gap-3 px-3 py-3">
             <View className="w-16 items-center gap-1">
-              {calendar && !fixture.isLive && !fixture.scoreObservedAt && (
+              {showKickoff && (
                 <Text className="text-center font-label text-[11px] text-muted">
                   {date.toLocaleDateString(locale, {
                     day: "numeric",
@@ -143,13 +148,9 @@ function FixtureRow({
               >
                 {status ?? time}
               </Text>
-              {calendar &&
-                !fixture.isLive &&
-                !fixture.scoreObservedAt &&
-                status &&
-                hasConfirmedKickoff(fixture.state.code) && (
-                  <Text className="font-label text-[11px] text-muted">{time}</Text>
-                )}
+              {showKickoff && status && (
+                <Text className="font-label text-[11px] text-muted">{time}</Text>
+              )}
             </View>
             <View className="flex-1 gap-1 border-l border-border pl-3">
               {(["home", "away"] as const).map((side) => {

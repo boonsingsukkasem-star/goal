@@ -34,6 +34,7 @@ import {
   Flash as Zap,
 } from "iconoir-react";
 import Link from "next/link";
+import { footballHref } from "@/lib/football-links";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { aiUnavailable, pollAiResult } from "@/components/ai/poll-ai-result";
@@ -102,12 +103,12 @@ function formatStatus(fixture: FootballFixtureDetail, en: boolean) {
   return fixture.state.code === "NS" ? "ยังไม่เริ่มแข่งขัน" : fixtureStatus(fixture, false);
 }
 
-function EventPlayer({ id, name }: { id: number | null; name: string }) {
+function EventPlayer({ id, name, en }: { en: boolean; id: number | null; name: string }) {
   return id ? (
     <Link
       prefetch={false}
       className="text-primary underline-offset-4 hover:underline"
-      href={`/player/${id}`}
+      href={footballHref("player", id, en)}
     >
       {name}
     </Link>
@@ -140,6 +141,7 @@ export function MatchHero({
       </div>
       <CardContent className="relative grid min-h-64 grid-cols-[1fr_auto_1fr] items-center gap-3 px-3 pb-6 pt-14 text-center sm:gap-8 sm:px-8">
         <TeamIdentity
+          en={en}
           formation={findFormation(fixture, home?.id)}
           imageUrl={home?.imageUrl}
           name={home?.name ?? "Home"}
@@ -191,7 +193,7 @@ export function MatchHero({
           {homeXg !== null || awayXg !== null ? (
             <p className="mt-3 font-label text-[0.65rem] tracking-[0.1em] text-primary uppercase">
               xG · {homeXg ?? "–"} - {awayXg ?? "–"} ·{" "}
-              {fixture.source === "archived" ? "ข้อมูลเดิม" : "API-Football"}
+              {fixture.source === "archived" ? (en ? "Archived" : "ข้อมูลเดิม") : "API-Football"}
             </p>
           ) : (fixture.isLive || ["FT", "AET", "PEN"].includes(fixture.state.code ?? "")) &&
             !fixture.detailIssue &&
@@ -206,12 +208,13 @@ export function MatchHero({
           ) : null}
           <Link
             className="mt-4 max-w-32 font-label text-xs tracking-[0.1em] text-muted-foreground uppercase hover:text-primary sm:max-w-none"
-            href={`/league/${fixture.league.id}?seasonId=${fixture.seasonId}`}
+            href={footballHref("league", fixture.league.id, en, fixture.seasonId)}
           >
             {leagueLabel(fixture.league)}
           </Link>
         </div>
         <TeamIdentity
+          en={en}
           formation={findFormation(fixture, away?.id)}
           imageUrl={away?.imageUrl}
           name={away?.name ?? "Away"}
@@ -241,11 +244,13 @@ export function MatchHero({
 }
 
 function TeamIdentity({
+  en,
   formation,
   imageUrl,
   name,
   teamId,
 }: {
+  en: boolean;
   formation: string;
   imageUrl?: string | null;
   name: string;
@@ -271,7 +276,10 @@ function TeamIdentity({
   );
 
   return teamId ? (
-    <Link className="min-w-0 transition-colors hover:text-primary" href={`/team/${teamId}`}>
+    <Link
+      className="min-w-0 transition-colors hover:text-primary"
+      href={footballHref("team", teamId, en)}
+    >
       {content}
     </Link>
   ) : (
@@ -511,6 +519,7 @@ export function MatchWorkspace({
             </p>
           ) : null}
           <AiTacticsPanel
+            en={language === "en"}
             loginNext={matchViewHref(
               fixture.id,
               { tab: "ai", language, analysisId: pinnedId },
@@ -552,40 +561,54 @@ function OverviewPanel({ fixture, en }: { fixture: FootballFixtureDetail; en: bo
     return (
       <Card className="my-6">
         <CardHeader>
-          <CardTitle>ก่อนการแข่งขัน</CardTitle>
+          <CardTitle>{en ? "Before kickoff" : "ก่อนการแข่งขัน"}</CardTitle>
           <p className="text-sm text-muted-foreground">
-            แมตช์นี้ยังไม่เริ่มแข่งขัน เหตุการณ์ สกอร์ และสถิติจะอัปเดตเมื่อมีข้อมูลระหว่างเกม
+            {en
+              ? "Events, scores and statistics will appear when available."
+              : "แมตช์นี้ยังไม่เริ่มแข่งขัน เหตุการณ์ สกอร์ และสถิติจะอัปเดตเมื่อมีข้อมูลระหว่างเกม"}
           </p>
         </CardHeader>
         <CardContent>
           <dl className="grid gap-5 sm:grid-cols-2">
             <div>
-              <dt className="text-sm text-muted-foreground">เวลาเริ่มแข่ง</dt>
+              <dt className="text-sm text-muted-foreground">{en ? "Kickoff" : "เวลาเริ่มแข่ง"}</dt>
               <dd className="mt-1 font-semibold">
                 {fixture.state.code === "TBD"
-                  ? "รอยืนยันเวลา"
-                  : formatKickoff(fixture.startsAt) + " · เวลาไทย"}
+                  ? matchStateName("TBD", en)
+                  : en
+                    ? matchTime(fixture.startsAt, true) + " (Bangkok)"
+                    : formatKickoff(fixture.startsAt) + " · เวลาไทย"}
               </dd>
             </div>
             <div>
-              <dt className="text-sm text-muted-foreground">รายการแข่งขัน</dt>
+              <dt className="text-sm text-muted-foreground">
+                {en ? "Competition" : "รายการแข่งขัน"}
+              </dt>
               <dd className="mt-1 font-semibold">
                 {leagueLabel(fixture.league)}
-                {fixture.round?.name ? ` · รอบ ${fixture.round.name}` : ""}
+                {fixture.round?.name ? ` · ${en ? "" : "รอบ "}${fixture.round.name}` : ""}
               </dd>
             </div>
             <div>
-              <dt className="text-sm text-muted-foreground">รายชื่อผู้เล่น</dt>
+              <dt className="text-sm text-muted-foreground">{en ? "Lineups" : "รายชื่อผู้เล่น"}</dt>
               <dd className="mt-1 font-semibold">
                 {fixture.lineups.length > 0
-                  ? `มีข้อมูล ${fixture.lineups.length} คน · ดูในแท็บ Lineups`
-                  : "รอประกาศรายชื่อก่อนเริ่มเกม"}
+                  ? en
+                    ? `View ${fixture.lineups.length} players in Lineups`
+                    : `มีข้อมูล ${fixture.lineups.length} คน · ดูในแท็บ Lineups`
+                  : emptyMatchSection(fixture, "lineups", en)}
               </dd>
             </div>
-            <div>
-              <dt className="text-sm text-muted-foreground">การอัปเดต</dt>
-              <dd className="mt-1 font-semibold">หน้านี้ตรวจข้อมูลใหม่อัตโนมัติทุก 1 นาที</dd>
-            </div>
+            {fixture.source !== "archived" && (
+              <div>
+                <dt className="text-sm text-muted-foreground">{en ? "Updates" : "การอัปเดต"}</dt>
+                <dd className="mt-1 font-semibold">
+                  {en
+                    ? "This page checks for updates every minute."
+                    : "หน้านี้ตรวจข้อมูลใหม่อัตโนมัติทุก 1 นาที"}
+                </dd>
+              </div>
+            )}
           </dl>
         </CardContent>
       </Card>
@@ -616,6 +639,7 @@ function OverviewPanel({ fixture, en }: { fixture: FootballFixtureDetail; en: bo
                     <div>
                       <p className="font-semibold">
                         <EventPlayer
+                          en={en}
                           id={event.playerName ? event.playerId : null}
                           name={text.title}
                         />
@@ -624,6 +648,7 @@ function OverviewPanel({ fixture, en }: { fixture: FootballFixtureDetail; en: bo
                             {" "}
                             →{" "}
                             <EventPlayer
+                              en={en}
                               id={event.relatedPlayerId}
                               name={event.relatedPlayerName}
                             />
@@ -644,10 +669,16 @@ function OverviewPanel({ fixture, en }: { fixture: FootballFixtureDetail; en: bo
               icon={Zap}
               title={
                 fixture.dataStatus?.events?.state === "unsupported"
-                  ? "รายการนี้ไม่มีข้อมูลเหตุการณ์จากผู้ให้บริการ"
+                  ? en
+                    ? "The provider does not cover events for this competition."
+                    : "รายการนี้ไม่มีข้อมูลเหตุการณ์จากผู้ให้บริการ"
                   : fixture.detailIssue && !fixture.dataStatus?.events
-                    ? "ยังไม่ได้ตรวจเหตุการณ์สำหรับแมตช์นี้"
-                    : "ยังไม่มีรายงานเหตุการณ์สำหรับแมตช์นี้"
+                    ? en
+                      ? "Match events have not been checked yet."
+                      : "ยังไม่ได้ตรวจเหตุการณ์สำหรับแมตช์นี้"
+                    : en
+                      ? "No events reported for this match."
+                      : "ยังไม่มีรายงานเหตุการณ์สำหรับแมตช์นี้"
               }
             />
           )}
@@ -679,7 +710,10 @@ function OverviewPanel({ fixture, en }: { fixture: FootballFixtureDetail; en: bo
             <StatePanel
               className="min-h-32 border-0"
               icon={Zap}
-              title={fixture.resultInfo ?? "ยังไม่มีรายละเอียดสกอร์"}
+              title={
+                fixture.resultInfo ??
+                (en ? "No score details available." : "ยังไม่มีรายละเอียดสกอร์")
+              }
             />
           )}
         </CardContent>
@@ -709,7 +743,7 @@ function LineupsPanel({ fixture, en }: { fixture: FootballFixtureDetail; en: boo
             <CardHeader className="flex flex-row items-center justify-between gap-3">
               <Link
                 className="font-headline text-2xl tracking-[0.03em] uppercase hover:text-primary"
-                href={`/team/${team.id}`}
+                href={footballHref("team", team.id, en)}
               >
                 {team.name}
               </Link>
@@ -720,15 +754,15 @@ function LineupsPanel({ fixture, en }: { fixture: FootballFixtureDetail; en: boo
                 <div className="space-y-4">
                   {[
                     {
-                      title: "ผู้เล่นตัวจริง",
+                      title: en ? "Starting XI" : "ผู้เล่นตัวจริง",
                       players: players.filter((player) => player.typeId === 11),
                     },
                     {
-                      title: "ตัวสำรอง",
+                      title: en ? "Substitutes" : "ตัวสำรอง",
                       players: players.filter((player) => player.typeId === 12),
                     },
                     {
-                      title: "ผู้เล่นอื่น ๆ",
+                      title: en ? "Other players" : "ผู้เล่นอื่น ๆ",
                       players: players.filter(
                         (player) => player.typeId !== 11 && player.typeId !== 12,
                       ),
@@ -742,7 +776,7 @@ function LineupsPanel({ fixture, en }: { fixture: FootballFixtureDetail; en: boo
                           {group.players.map((player) => (
                             <Link
                               className="flex min-w-0 items-center gap-3 border border-border bg-background px-3 py-2 hover:border-primary"
-                              href={`/player/${player.playerId}`}
+                              href={footballHref("player", player.playerId, en)}
                               key={player.id}
                             >
                               <span className="w-7 shrink-0 font-headline text-xl text-primary">
@@ -853,6 +887,7 @@ function StatsPanel({ fixture, en }: { fixture: FootballFixtureDetail; en: boole
 }
 
 function AiTacticsPanel({
+  en,
   analysis,
   error,
   fixture,
@@ -863,6 +898,7 @@ function AiTacticsPanel({
   recheck,
   signedIn,
 }: {
+  en: boolean;
   analysis: Analysis | null;
   error: string | null;
   fixture: FootballFixtureDetail;
@@ -885,7 +921,7 @@ function AiTacticsPanel({
         {fixture.momentum.length > 0 || analysis?.momentum.length ? (
           <MomentumChart analysis={analysis} fixture={fixture} />
         ) : null}
-        <TacticalStructure analysis={analysis} fixture={fixture} />
+        <TacticalStructure en={en} analysis={analysis} fixture={fixture} />
         {analysis ? <AiExplanation analysis={analysis} /> : null}
       </div>
       <AiLiveFeed
@@ -1010,9 +1046,11 @@ function MomentumChart({
 }
 
 function TacticalStructure({
+  en,
   analysis,
   fixture,
 }: {
+  en: boolean;
   analysis: Analysis | null;
   fixture: FootballFixtureDetail;
 }) {
@@ -1060,7 +1098,7 @@ function TacticalStructure({
                     {players.map((player) => (
                       <Link
                         className="flex items-center gap-1 border border-border bg-surface px-2 py-1 font-label text-[0.55rem] hover:border-primary hover:text-primary"
-                        href={`/player/${player.playerId}`}
+                        href={footballHref("player", player.playerId, en)}
                         key={player.id}
                         title={player.formationField ?? undefined}
                       >

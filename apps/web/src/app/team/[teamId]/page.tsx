@@ -1,6 +1,7 @@
 import { ApiRequestError } from "@goal-app/api-client";
 import { getTeamForm } from "@goal-app/config";
 import Link from "next/link";
+import { footballHref } from "@/lib/football-links";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 
@@ -16,8 +17,15 @@ import {
 } from "@/components/football/profile-shell";
 import { goalApi } from "@/lib/api";
 
-export default async function TeamPage({ params }: { params: Promise<{ teamId: string }> }) {
+export default async function TeamPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ teamId: string }>;
+  searchParams?: Promise<{ language?: string | string[] }>;
+}) {
   await connection();
+  const en = (await searchParams)?.language === "en";
   const { teamId } = await params;
   const id = Number(teamId);
   if (!/^[1-9]\d*$/.test(teamId) || !Number.isSafeInteger(id)) notFound();
@@ -33,24 +41,33 @@ export default async function TeamPage({ params }: { params: Promise<{ teamId: s
       <FootballProfileHeader
         action={
           <div className="flex flex-wrap items-center gap-4">
-            <FavoriteButton entityId={profile.team.id} entityType="team" />
+            <FavoriteButton en={en} entityId={profile.team.id} entityType="team" />
             <Link
-              href={comparisonHref({ entityType: "team", leftId: profile.team.id })}
+              href={comparisonHref({
+                language: en ? "en" : "th",
+                entityType: "team",
+                leftId: profile.team.id,
+              })}
               prefetch={false}
               className="inline-flex min-h-11 items-center border border-border px-4 text-sm font-semibold text-primary hover:border-primary"
             >
-              เปรียบเทียบทีม
+              {en ? "Compare team" : "เปรียบเทียบทีม"}
             </Link>
             {form.length > 0 && (
               <div>
-                <p className="mb-1 text-xs text-muted-foreground">ฟอร์มล่าสุด · นัดล่าสุดทางซ้าย</p>
-                <nav aria-label="ฟอร์มล่าสุด" className="flex flex-wrap gap-1">
+                <p className="mb-1 text-xs text-muted-foreground">
+                  {en ? "Recent form · Latest on the left" : "ฟอร์มล่าสุด · นัดล่าสุดทางซ้าย"}
+                </p>
+                <nav
+                  aria-label={en ? "Recent form" : "ฟอร์มล่าสุด"}
+                  className="flex flex-wrap gap-1"
+                >
                   {form.map(({ fixtureId, result }) => (
                     <Link
                       key={fixtureId}
-                      href={`/match/${fixtureId}`}
+                      href={footballHref("match", fixtureId, en)}
                       prefetch={false}
-                      aria-label={`${{ W: "ชนะ", D: "เสมอ", L: "แพ้" }[result]} · ${profile.fixtures.find(({ id }) => id === fixtureId)?.name}`}
+                      aria-label={`${(en ? { W: "Win", D: "Draw", L: "Loss" } : { W: "ชนะ", D: "เสมอ", L: "แพ้" })[result]} · ${profile.fixtures.find(({ id }) => id === fixtureId)?.name}`}
                       className="grid size-9 place-items-center border border-border bg-background font-label text-sm font-semibold hover:border-primary hover:text-primary"
                     >
                       {result}
@@ -65,7 +82,7 @@ export default async function TeamPage({ params }: { params: Promise<{ teamId: s
           [
             profile.team.country,
             profile.team.shortCode,
-            profile.team.founded ? `ก่อตั้ง ${profile.team.founded}` : null,
+            profile.team.founded ? (en ? "Founded " : "ก่อตั้ง ") + profile.team.founded : null,
           ]
             .filter(Boolean)
             .join(" · ") || "Football club"
@@ -74,10 +91,13 @@ export default async function TeamPage({ params }: { params: Promise<{ teamId: s
         imageUrl={profile.team.imageUrl}
         title={profile.team.name}
       />
-      <FootballProfilePanel className="mt-5" title="โปรแกรมและผลการแข่งขัน">
-        {profile.fixturesIncomplete && <FixturesIncomplete />}
+      <FootballProfilePanel
+        className="mt-5"
+        title={en ? "Fixtures and results" : "โปรแกรมและผลการแข่งขัน"}
+      >
+        {profile.fixturesIncomplete && <FixturesIncomplete en={en} />}
         {!profile.fixturesIncomplete && profile.fixtures.length === 0 && (
-          <FixtureList fixtures={profile.fixtures} />
+          <FixtureList en={en} fixtures={profile.fixtures} />
         )}
         <div className="space-y-3">
           {profile.fixtures.map((fixture) => {
@@ -88,6 +108,7 @@ export default async function TeamPage({ params }: { params: Promise<{ teamId: s
                 key={fixture.id}
               >
                 <FixtureScoreRow
+                  en={en}
                   className="border-0 pb-1 hover:text-primary"
                   fixture={fixture}
                   variant="compact"
@@ -96,17 +117,17 @@ export default async function TeamPage({ params }: { params: Promise<{ teamId: s
                   <Link
                     className="py-2 hover:underline"
                     prefetch={false}
-                    href={`/league/${fixture.league.id}?seasonId=${fixture.seasonId}`}
+                    href={footballHref("league", fixture.league.id, en, fixture.seasonId)}
                   >
-                    ดูลีก · {fixture.league.name}
+                    {en ? "View league" : "ดูลีก"} · {fixture.league.name}
                   </Link>
                   {opponent && (
                     <Link
                       className="py-2 hover:underline"
                       prefetch={false}
-                      href={`/team/${opponent.id}`}
+                      href={footballHref("team", opponent.id, en)}
                     >
-                      คู่แข่ง · {opponent.name}
+                      {en ? "Opponent" : "คู่แข่ง"} · {opponent.name}
                     </Link>
                   )}
                 </div>

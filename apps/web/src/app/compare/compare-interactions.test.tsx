@@ -137,8 +137,12 @@ describe("comparison interactions", () => {
     await openLink({ entityType: "team", leftId: "19", rightId: "22", language: "en" });
     expect(api.profile).toHaveBeenCalledTimes(2);
     expect(api.list).not.toHaveBeenCalled();
-    expect(document.querySelector('a[href="/team/19"]')?.textContent).toContain("Club 19");
-    expect(document.querySelector('a[href="/team/22"]')?.textContent).toContain("Club 22");
+    expect(document.querySelector('a[href="/team/19?language=en"]')?.textContent).toContain(
+      "Club 19",
+    );
+    expect(document.querySelector('a[href="/team/22?language=en"]')?.textContent).toContain(
+      "Club 22",
+    );
     const login = new URL(document.querySelector<HTMLAnchorElement>('a[href^="/login?"]')!.href);
     const next = authReturnPath(login.searchParams.get("next"));
     expect(next).toBe("/compare?entityType=team&leftId=19&rightId=22&language=en");

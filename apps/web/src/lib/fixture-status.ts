@@ -1,5 +1,5 @@
 import type { FootballFixturePage, FootballFixturePageDataItem } from "@goal-app/api-client";
-import { dailyScoreLimitNotice, shootoutLabel } from "@goal-app/config";
+import { dailyScoreLimitNotice, matchStateName, shootoutLabel } from "@goal-app/config";
 type Fixture = Pick<
   FootballFixturePageDataItem,
   "state" | "startsAt" | "isLive" | "scoreObservedAt"
@@ -33,11 +33,12 @@ const labels: Record<string, string> = {
 export function fixtureStatus(
   fixture: Fixture & Partial<Pick<FootballFixturePageDataItem, "shootout" | "participants">>,
   includeShootout = true,
+  en = false,
 ) {
   if (fixture.scoreObservedAt)
     return (
-      "บันทึก " +
-      new Intl.DateTimeFormat("th-TH", {
+      (en ? "Saved " : "บันทึก ") +
+      new Intl.DateTimeFormat(en ? "en-GB" : "th-TH", {
         day: "numeric",
         month: "short",
         hour: "2-digit",
@@ -47,7 +48,8 @@ export function fixtureStatus(
       }).format(new Date(fixture.scoreObservedAt))
     );
   if (includeShootout && fixture.state.code === "PEN")
-    return shootoutLabel(fixture, false) ?? labels.PEN!;
+    return shootoutLabel(fixture, en) ?? (en ? matchStateName("PEN", true) : labels.PEN!);
+  if (en && fixture.state.code !== "NS") return matchStateName(fixture.state.code, true);
   if (fixture.state.code !== "NS")
     return labels[fixture.state.code ?? ""] ?? fixture.state.name ?? "รออัปเดต";
   return new Intl.DateTimeFormat("th-TH", {

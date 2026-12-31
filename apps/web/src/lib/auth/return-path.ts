@@ -31,6 +31,7 @@ export function authReturnPath(input: unknown): string {
       ? input
       : "/account";
   }
-  const season = kind === "league" && /^\?seasonId=([1-9]\d{0,15})$/.exec(query);
+  if (query === "?language=en") return input;
+  const season = kind === "league" && /^\?seasonId=([1-9]\d{0,15})(?:&language=en)?$/.exec(query);
   return season && Number.isSafeInteger(Number(season[1])) ? input : "/account";
 }

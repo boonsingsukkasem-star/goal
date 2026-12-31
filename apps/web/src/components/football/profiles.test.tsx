@@ -125,6 +125,99 @@ it("links real team form, opponent and exact league season, restoring Explore fi
     "/match/81",
   );
 });
+it("keeps saved standings visible during an English retry", async () => {
+  api.getFootballLeague.mockResolvedValue({
+    league: fixture.league,
+    fixtures: [fixture],
+    season: { id: 44, name: "2026" },
+    standings: [{ position: 1, team, details: { PLAYED: 2 }, points: 6 }],
+    standingsStatus: { state: "error", checkedAt: null },
+  });
+  await act(async () =>
+    root.render(
+      await LeaguePage({
+        params: Promise.resolve({ leagueId: "7" }),
+        searchParams: Promise.resolve({ language: "en", seasonId: "44" }),
+      }),
+    ),
+  );
+  expect(document.body.textContent).toContain("Showing saved standings");
+  expect(document.querySelector("table a")?.getAttribute("href")).toBe("/team/12?language=en");
+  const retry = [...document.querySelectorAll("button")].find(
+    (b) => b.textContent === "Retry standings",
+  );
+  await act(async () => retry!.click());
+  expect(api.refresh).toHaveBeenCalledOnce();
+  expect(document.querySelector("table")?.textContent).toContain(team.name);
+});
+
+it("keeps English through the club, a season, the form guide and player history", async () => {
+  const searchParams = Promise.resolve({ language: "en" });
+  api.getFootballTeam.mockResolvedValue({
+    team,
+    fixtures: [fixture, { ...fixture, id: 82, state: { code: "PST" } }],
+  });
+  await act(async () =>
+    root.render(await TeamPage({ params: Promise.resolve({ teamId: "12" }), searchParams })),
+  );
+  expect(href("/team/14?language=en")).toBeTruthy();
+  expect(href("/league/7?seasonId=44&language=en")).toBeTruthy();
+  expect(href("/compare?entityType=team&leftId=12&language=en")).toBeTruthy();
+  expect(document.querySelector('nav[aria-label="Recent form"] a')?.getAttribute("href")).toBe(
+    "/match/81?language=en",
+  );
+  const postponed = href("/match/82?language=en");
+  expect(postponed?.textContent).toContain("Postponed");
+  expect(postponed?.textContent).not.toMatch(/2026|2569/);
+  api.getFootballLeague.mockResolvedValue({
+    league: fixture.league,
+    fixtures: [fixture],
+    standings: [],
+    season: { id: 44, name: "2026" },
+    seasons: [
+      { id: 44, name: "2026" },
+      { id: 43, name: "2025" },
+    ],
+  });
+  await act(async () =>
+    root.render(
+      await LeaguePage({
+        params: Promise.resolve({ leagueId: "7" }),
+        searchParams: Promise.resolve({ language: "en", seasonId: "44" }),
+      }),
+    ),
+  );
+  expect(api.getFootballLeague).toHaveBeenCalledWith(7, { seasonId: 44 });
+  expect(href("/league/7?seasonId=43&language=en")).toBeTruthy();
+  expect(href("/team/12?language=en")).toBeTruthy();
+  expect(href("/match/81?language=en")).toBeTruthy();
+  expect(document.body.textContent).toContain("Standings");
+  expect(document.body.textContent).not.toContain("ยังไม่มีตารางคะแนน");
+  api.getFootballPlayer.mockResolvedValue({
+    player,
+    recentFixtures: [
+      {
+        fixtureId: 81,
+        fixtureName: fixture.name,
+        teamId: 12,
+        teamName: team.name,
+        startsAt: fixture.startsAt,
+        goals: 0,
+        assists: 1,
+        participation: "starter",
+        minutes: 90,
+      },
+    ],
+  });
+  await act(async () =>
+    root.render(await PlayerPage({ params: Promise.resolve({ playerId: "24" }), searchParams })),
+  );
+  expect(href("/match/81?language=en")).toBeTruthy();
+  expect(href("/team/12?language=en")).toBeTruthy();
+  expect(href("/compare?entityType=player&leftId=24&language=en")).toBeTruthy();
+  expect(document.body.textContent).toContain("Starter · 90 min · 0 goals · 1 assist");
+});
+
 it("renders per-match player data, retaining zero and distinguishing unknown values from unused substitutes", async () => {
   const appearance = {
     fixtureId: 81,

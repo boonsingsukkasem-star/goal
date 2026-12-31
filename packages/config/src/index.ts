@@ -355,6 +355,79 @@ export function recentMatchScore(
   return fixture.state.code === "PEN" ? score + " · " + (penalties ?? "PEN") : score;
 }
 
+export function standingsNotice(
+  profile: {
+    standings: readonly unknown[];
+    standingsStatus?: {
+      state: "pending" | "available" | "empty" | "unsupported" | "plan_limited" | "error";
+      refreshIssue?: "quota";
+    };
+  },
+  en: boolean,
+) {
+  const state = profile.standingsStatus?.state;
+  const hasRows = profile.standings.length > 0;
+  if (profile.standingsStatus?.refreshIssue === "quota") {
+    const message = en
+      ? "Standings updates are temporarily limited by the request quota."
+      : "โควตาอัปเดตตารางคะแนนไม่เพียงพอในขณะนี้";
+    return hasRows
+      ? message + (en ? " Showing saved standings." : " · กำลังแสดงตารางคะแนนที่บันทึกไว้")
+      : message;
+  }
+  if ((state === "available" || state === undefined) && hasRows) return null;
+  const message = (
+    en
+      ? {
+          plan_limited: "This API-Football plan does not include standings for this season.",
+          unsupported: "Standings are unavailable for this competition and season.",
+          error: "Could not update standings",
+          pending: "Waiting for standings from the provider",
+          empty: "No standings from the provider yet",
+        }
+      : {
+          plan_limited: "แพ็กเกจ API-Football ไม่เปิดให้เข้าถึงตารางคะแนนฤดูกาลนี้",
+          unsupported: "ผู้ให้บริการไม่รองรับตารางคะแนนสำหรับรายการและฤดูกาลนี้",
+          error: "อัปเดตตารางคะแนนไม่สำเร็จ",
+          pending: "กำลังรอข้อมูลตารางคะแนนจากผู้ให้บริการ",
+          empty: "ยังไม่มีข้อมูลตารางคะแนนจากผู้ให้บริการ",
+        }
+  )[state === undefined || state === "available" ? "empty" : state];
+  return hasRows
+    ? message + (en ? " · Showing saved standings" : " · กำลังแสดงตารางคะแนนที่บันทึกไว้")
+    : message;
+}
+
+export function playerAppearance(
+  match: {
+    minutes?: number | null;
+    goals?: number | null;
+    assists?: number | null;
+    rating?: number | null;
+    participation?: "starter" | "substitute" | "unused" | "unknown";
+  },
+  en: boolean,
+) {
+  const roles = en
+    ? { starter: "Starter", substitute: "Substitute", unused: "Unused substitute", unknown: null }
+    : { starter: "ตัวจริง", substitute: "ลงสำรอง", unused: "สำรองไม่ได้ลงสนาม", unknown: null };
+  return {
+    role: roles[match.participation ?? "unknown"],
+    stats: [
+      match.minutes == null ? null : match.minutes + (en ? " min" : " นาที"),
+      match.goals == null
+        ? null
+        : match.goals + (en ? (match.goals === 1 ? " goal" : " goals") : " ประตู"),
+      match.assists == null
+        ? null
+        : match.assists + (en ? (match.assists === 1 ? " assist" : " assists") : " แอสซิสต์"),
+      match.rating == null ? null : (en ? "Rating " : "เรตติ้ง ") + match.rating,
+    ]
+      .filter(Boolean)
+      .join(" · "),
+  };
+}
+
 export function matchTime(value: string, en: boolean) {
   return new Date(value).toLocaleString(en ? "en-GB" : "th-TH", {
     timeZone: defaultTimeZone,

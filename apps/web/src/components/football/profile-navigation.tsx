@@ -20,7 +20,29 @@ export function ExploreReturn() {
   );
 }
 
-export function FixturesIncomplete() {
+export function RetryStandings({ en }: { en: boolean }) {
+  const [pending, startTransition] = useTransition();
+  const router = useRouter();
+  return (
+    <Button
+      className="mb-3"
+      disabled={pending}
+      variant="outline"
+      size="sm"
+      onClick={() => startTransition(() => router.refresh())}
+    >
+      {pending
+        ? en
+          ? "Loading…"
+          : "กำลังโหลด…"
+        : en
+          ? "Retry standings"
+          : "ลองโหลดตารางคะแนนอีกครั้ง"}
+    </Button>
+  );
+}
+
+export function FixturesIncomplete({ en = false }: { en?: boolean }) {
   const [pending, startTransition] = useTransition();
   const router = useRouter();
   return (
@@ -28,14 +50,14 @@ export function FixturesIncomplete() {
       className="mb-4 flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground"
       role="status"
     >
-      โหลดข้อมูลการแข่งขันได้ไม่ครบ
+      {en ? "Some matches could not be loaded." : "โหลดข้อมูลการแข่งขันได้ไม่ครบ"}
       <Button
         disabled={pending}
         variant="outline"
         size="sm"
         onClick={() => startTransition(() => router.refresh())}
       >
-        {pending ? "กำลังโหลด…" : "ลองใหม่"}
+        {pending ? (en ? "Loading…" : "กำลังโหลด…") : en ? "Retry" : "ลองใหม่"}
       </Button>
     </div>
   );

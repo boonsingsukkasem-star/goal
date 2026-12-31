@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FixturesBrowser } from "./fixtures/fixtures-browser";
 import { HomeFixtureBoard } from "./home-fixture-board";
 import { HomeScoreboard } from "./home-scoreboard";
+import { FixtureCalendarRow } from "@/components/football/fixture-calendar-row";
 
 const list = vi.hoisted(() => vi.fn());
 const browserApi = vi.hoisted(() => vi.fn());
@@ -73,6 +74,17 @@ afterEach(() => {
 async function render(node: ReactNode) {
   await act(async () => root.render(node));
 }
+
+it.each(["PST", "CANC", "TBD"])(
+  "keeps an unconfirmed kickoff out of the calendar markup for %s",
+  async (code) => {
+    await render(
+      <FixtureCalendarRow fixture={{ ...archived, state: { ...archived.state, code } }} />,
+    );
+    expect(document.querySelector("time[datetime]")).toBeNull();
+    expect(document.querySelector("a")?.textContent).not.toContain("02:30");
+  },
+);
 
 async function click(label: string) {
   const button = [...document.querySelectorAll("button")].find(

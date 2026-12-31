@@ -1,4 +1,4 @@
-import { canShowMatchScore, leagueLabel } from "@goal-app/config";
+import { canShowMatchScore, hasConfirmedKickoff, leagueLabel } from "@goal-app/config";
 import type { FootballFixturePageDataItem as CalendarFixture } from "@goal-app/api-client";
 import Link from "next/link";
 
@@ -22,6 +22,8 @@ export function FixtureCalendarRow({
   const { away, home } = fixtureTeams(fixture);
   const live = fixture.isLive && !saved;
   const status = saved && fixture.isLive ? "สกอร์ที่บันทึกไว้" : fixtureStatus(fixture);
+  const timestamp =
+    fixture.scoreObservedAt ?? (hasConfirmedKickoff(fixture.state.code) ? fixture.startsAt : null);
   const hideScore = !canShowMatchScore(fixture.state.code);
   const score =
     !hideScore && fixture.homeScore != null && fixture.awayScore != null
@@ -46,13 +48,17 @@ export function FixtureCalendarRow({
             <span aria-hidden="true" className="size-1.5 animate-pulse bg-destructive" />
             {status}
           </span>
-        ) : (
+        ) : timestamp ? (
           <time
             className="font-label text-xs font-bold text-foreground [overflow-wrap:anywhere]"
-            dateTime={fixture.scoreObservedAt ?? fixture.startsAt}
+            dateTime={timestamp}
           >
             {status}
           </time>
+        ) : (
+          <span className="font-label text-xs font-bold text-foreground [overflow-wrap:anywhere]">
+            {status}
+          </span>
         )}
       </div>
 

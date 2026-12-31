@@ -79,6 +79,8 @@ describe("match presentation", () => {
     expect(hero([away, home])).toContain(
       'href="/compare?entityType=team&amp;leftId=19&amp;rightId=22&amp;language=en"',
     );
+    expect(hero([away, home])).toContain('href="/team/19?language=en"');
+    expect(hero([away, home])).toContain('href="/league/82?seasonId=1&amp;language=en"');
     expect(hero([home])).not.toContain("/compare?");
     expect(hero([home, { ...away, team }])).not.toContain("/compare?");
   });
@@ -172,6 +174,18 @@ describe("match presentation", () => {
     ).toContain("HT");
   });
 
+  it("does not promise automatic refresh on an archived English pre-match page", () => {
+    const html = renderToStaticMarkup(
+      createElement(MatchWorkspace, {
+        fixture: { ...fixture, source: "archived", state: { code: "TBD", id: 13, name: "TBD" } },
+        language: "en",
+        initialAi: null,
+      }),
+    );
+    expect(html).toContain("Time to be confirmed");
+    expect(html).not.toMatch(/ทุก 1 นาที|every minute|19 ก.ย./);
+  });
+
   it("opens a pre-match overview rather than empty AI or live-data panels", () => {
     const html = renderMatch(fixture);
     expect(html).toContain("ก่อนการแข่งขัน");
@@ -253,7 +267,7 @@ describe("match presentation", () => {
       relatedPlayerId: 78,
       relatedPlayerName: "J. Doe",
     };
-    const html = renderMatch({
+    const finished: FootballFixtureDetail = {
       ...fixture,
       state: { id: 5, code: "FT", name: "Finished" },
       participants: [
@@ -278,7 +292,13 @@ describe("match presentation", () => {
           relatedPlayerName: null,
         },
       ],
-    });
+    };
+    const html = renderMatch(finished);
+    const english = renderToStaticMarkup(
+      createElement(MatchWorkspace, { fixture: finished, language: "en", initialAi: null }),
+    );
+    expect(english).toContain('href="/player/65?language=en"');
+    expect(english).toContain('href="/player/78?language=en"');
     expect(html).toContain('href="/player/65"');
     expect(html).toContain('href="/player/78"');
     expect(html).not.toContain('href="/player/99"');

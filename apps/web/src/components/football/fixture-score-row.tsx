@@ -1,6 +1,7 @@
-import { canShowMatchScore, leagueLabel } from "@goal-app/config";
+import { canShowMatchScore, hasConfirmedKickoff, leagueLabel } from "@goal-app/config";
 import type { FootballFixturePageDataItem as ScoreRowFixture } from "@goal-app/api-client";
 import Link from "next/link";
+import { footballHref } from "@/lib/football-links";
 
 import { fixtureStatus } from "@/lib/fixture-status";
 import { cn } from "@/lib/utils";
@@ -12,10 +13,10 @@ function fixtureTeams(fixture: ScoreRowFixture) {
   };
 }
 
-function fixtureTime(fixture: ScoreRowFixture, includeDate: boolean) {
-  const status = fixtureStatus(fixture);
-  if (!includeDate) return status;
-  const date = new Intl.DateTimeFormat("th-TH", {
+function fixtureTime(fixture: ScoreRowFixture, includeDate: boolean, en: boolean) {
+  const status = fixtureStatus(fixture, true, en);
+  if (!includeDate || !hasConfirmedKickoff(fixture.state.code)) return status;
+  const date = new Intl.DateTimeFormat(en ? "en-GB" : "th-TH", {
     dateStyle: "medium",
     timeZone: "Asia/Bangkok",
   }).format(new Date(fixture.startsAt));
@@ -24,10 +25,12 @@ function fixtureTime(fixture: ScoreRowFixture, includeDate: boolean) {
 
 export function FixtureScoreRow({
   className,
+  en = false,
   fixture,
   variant = "detailed",
 }: {
   className?: string;
+  en?: boolean;
   fixture: ScoreRowFixture;
   variant?: "compact" | "detailed";
 }) {
@@ -42,11 +45,11 @@ export function FixtureScoreRow({
           "grid grid-cols-[1fr_auto] gap-3 border border-border bg-background p-4 transition-colors hover:border-primary/60",
           className,
         )}
-        href={`/match/${fixture.id}`}
+        href={footballHref("match", fixture.id, en)}
       >
         <div>
           <p className="font-label text-xs text-muted-foreground">
-            {leagueLabel(fixture.league)} · {fixtureTime(fixture, true)}
+            {leagueLabel(fixture.league)} · {fixtureTime(fixture, true, en)}
           </p>
           <p className="mt-2 font-semibold">
             {home} — {away}
@@ -66,12 +69,12 @@ export function FixtureScoreRow({
         "grid gap-4 border border-border bg-surface p-5 transition-colors hover:border-primary/60 sm:grid-cols-[9rem_1fr_auto] sm:items-center",
         className,
       )}
-      href={`/match/${fixture.id}`}
+      href={footballHref("match", fixture.id, en)}
     >
       <div>
         <p className="font-label text-xs text-muted-foreground">{leagueLabel(fixture.league)}</p>
         <p className={cn("mt-1 font-label text-sm", liveClassName)}>
-          {fixtureTime(fixture, false)}
+          {fixtureTime(fixture, false, en)}
         </p>
       </div>
       <div className="space-y-2 font-body font-semibold">

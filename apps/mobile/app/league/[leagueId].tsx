@@ -1,6 +1,6 @@
 import { semanticColors } from "@goal-app/design-tokens";
 import { ApiRequestError, type FootballLeagueProfile } from "@goal-app/api-client";
-import { defaultTimeZone, getLeagueForm, formResultLabel } from "@goal-app/config";
+import { defaultTimeZone, getLeagueForm, formResultLabel, standingsNotice } from "@goal-app/config";
 import { Link, router, useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, Image, Pressable, ScrollView, Text, View } from "react-native";
@@ -13,40 +13,6 @@ import { FavoriteButton } from "@/components/favorite-button";
 import { BackButton } from "@/components/back-button";
 import { goalApi } from "@/lib/api";
 import { footballRouteId } from "@/lib/route-ids";
-
-function standingsNotice(profile: FootballLeagueProfile, en: boolean) {
-  const state = profile.standingsStatus?.state;
-  const hasRows = profile.standings.length > 0;
-  if (profile.standingsStatus?.refreshIssue === "quota") {
-    const message = en
-      ? "Standings updates are temporarily limited by the request quota."
-      : "โควตาอัปเดตตารางคะแนนไม่เพียงพอในขณะนี้";
-    return hasRows
-      ? message + (en ? " Showing saved standings." : " · กำลังแสดงตารางคะแนนที่บันทึกไว้")
-      : message;
-  }
-  if ((state === "available" || state === undefined) && hasRows) return null;
-  const message = (
-    en
-      ? {
-          plan_limited: "This API-Football plan does not include standings for this season.",
-          unsupported: "Standings are unavailable for this competition and season.",
-          error: "Could not update standings",
-          pending: "Waiting for standings from the provider",
-          empty: "No standings from the provider yet",
-        }
-      : {
-          plan_limited: "แพ็กเกจ API-Football ไม่เปิดให้เข้าถึงตารางคะแนนฤดูกาลนี้",
-          unsupported: "ผู้ให้บริการไม่รองรับตารางคะแนนสำหรับรายการและฤดูกาลนี้",
-          error: "อัปเดตตารางคะแนนไม่สำเร็จ",
-          pending: "กำลังรอข้อมูลตารางคะแนนจากผู้ให้บริการ",
-          empty: "ยังไม่มีข้อมูลตารางคะแนนจากผู้ให้บริการ",
-        }
-  )[state === undefined || state === "available" ? "empty" : state];
-  return hasRows
-    ? message + (en ? " · Showing saved standings" : " · กำลังแสดงตารางคะแนนที่บันทึกไว้")
-    : message;
-}
 
 export default function LeagueScreen() {
   const {

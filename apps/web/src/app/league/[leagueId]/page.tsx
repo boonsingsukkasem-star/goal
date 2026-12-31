@@ -1,12 +1,13 @@
 import { ApiRequestError } from "@goal-app/api-client";
-import { defaultTimeZone, formResultLabel, getLeagueForm } from "@goal-app/config";
+import { defaultTimeZone, formResultLabel, getLeagueForm, standingsNotice } from "@goal-app/config";
 import Link from "next/link";
+import { footballHref } from "@/lib/football-links";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 
 import { FavoriteButton } from "@/components/community/favorite-button";
 import { FixtureList } from "@/components/football/fixture-list";
-import { FixturesIncomplete } from "@/components/football/profile-navigation";
+import { FixturesIncomplete, RetryStandings } from "@/components/football/profile-navigation";
 import {
   FootballProfileHeader,
   FootballProfilePage,
@@ -29,12 +30,14 @@ function routeId(value: string | string[] | undefined) {
   return Number.isSafeInteger(id) ? id : null;
 }
 
-function MissingSeason({ leagueId }: { leagueId: number }) {
+function MissingSeason({ leagueId, en }: { leagueId: number; en: boolean }) {
   return (
     <FootballProfilePage>
-      <FootballProfilePanel title="ไม่พบฤดูกาลนี้ในลีกที่เลือก">
-        <Link className="text-primary underline" href={`/league/${leagueId}`}>
-          ดูฤดูกาลหลักของลีก
+      <FootballProfilePanel
+        title={en ? "Season not found for this league" : "ไม่พบฤดูกาลนี้ในลีกที่เลือก"}
+      >
+        <Link className="text-primary underline" href={footballHref("league", leagueId, en)}>
+          {en ? "View the default season" : "ดูฤดูกาลหลักของลีก"}
         </Link>
       </FootballProfilePanel>
     </FootballProfilePage>
@@ -46,14 +49,16 @@ export default async function LeaguePage({
   searchParams,
 }: {
   params: Promise<{ leagueId: string }>;
-  searchParams?: Promise<{ seasonId?: string | string[] }>;
+  searchParams?: Promise<{ seasonId?: string | string[]; language?: string | string[] }>;
 }) {
   await connection();
   const id = routeId((await params).leagueId);
   if (id === null) notFound();
-  const requested = (await searchParams)?.seasonId;
+  const query = await searchParams;
+  const en = query?.language === "en";
+  const requested = query?.seasonId;
   const seasonId = requested === undefined ? undefined : routeId(requested);
-  if (seasonId === null) return <MissingSeason leagueId={id} />;
+  if (seasonId === null) return <MissingSeason en={en} leagueId={id} />;
   const request =
     seasonId === undefined
       ? goalApi().getFootballLeague(id)
@@ -66,26 +71,22 @@ export default async function LeaguePage({
     throw error;
   });
   if (!profile || (seasonId !== undefined && profile.season?.id !== seasonId))
-    return <MissingSeason leagueId={id} />;
+    return <MissingSeason en={en} leagueId={id} />;
   const checkedAt = profile.standingsStatus?.checkedAt;
-  const quota = profile.standingsStatus?.refreshIssue === "quota";
   const form = profile.standings.length
     ? []
     : getLeagueForm(profile.formFixtures ?? profile.fixtures);
-  const noTable = quota
-    ? "โควตาอัปเดตตารางคะแนนไม่เพียงพอในขณะนี้"
-    : profile.standingsStatus?.state === "plan_limited"
-      ? "แพ็กเกจ API-Football ปัจจุบันไม่เปิดให้เข้าถึงตารางคะแนนฤดูกาลนี้"
-      : profile.standingsStatus?.state === "unsupported"
-        ? "ผู้ให้บริการไม่รองรับตารางคะแนนสำหรับรายการและฤดูกาลนี้"
-        : profile.standingsStatus?.state === "error"
-          ? "ดึงตารางคะแนนไม่สำเร็จ ระบบจะลองใหม่ภายหลัง"
-          : "ยังไม่มีตารางคะแนนที่บันทึกไว้สำหรับฤดูกาลนี้";
+  const notice = standingsNotice(profile, en);
   return (
     <FootballProfilePage className="max-w-6xl">
       <FootballProfileHeader
         action={
-          <FavoriteButton entityId={profile.league.id} entityType="league" seasonId={seasonId} />
+          <FavoriteButton
+            en={en}
+            entityId={profile.league.id}
+            entityType="league"
+            seasonId={seasonId}
+          />
         }
         description={[
           profile.league.country,
@@ -100,8 +101,11 @@ export default async function LeaguePage({
         title={profile.league.name}
       />
       {profile.seasons && profile.seasons.length > 1 && (
-        <nav aria-label="เลือกฤดูกาล" className="mt-5 flex flex-wrap items-center gap-2">
-          <span className="mr-2 text-sm text-muted-foreground">ฤดูกาล</span>
+        <nav
+          aria-label={en ? "Select season" : "เลือกฤดูกาล"}
+          className="mt-5 flex flex-wrap items-center gap-2"
+        >
+          <span className="mr-2 text-sm text-muted-foreground">{en ? "Season" : "ฤดูกาล"}</span>
           {profile.seasons.map((season) => {
             const selected = season.id === profile.season?.id;
             return (
@@ -109,41 +113,52 @@ export default async function LeaguePage({
                 key={season.id}
                 aria-current={selected ? "page" : undefined}
                 className={`rounded-full border px-4 py-2 text-sm font-semibold ${selected ? "border-primary bg-primary text-primary-foreground" : "border-border hover:border-primary"}`}
-                href={`/league/${id}?seasonId=${season.id}`}
+                href={footballHref("league", id, en, season.id)}
                 prefetch={false}
               >
                 {season.name}
-                {season.isCurrent ? " · ปัจจุบัน" : ""}
+                {season.isCurrent ? (en ? " · Current" : " · ปัจจุบัน") : ""}
               </Link>
             );
           })}
         </nav>
       )}
       <div className="mt-5 grid gap-5 lg:grid-cols-[1.1fr_0.9fr]">
-        <FootballProfilePanel title="ตารางคะแนน">
+        <FootballProfilePanel title={en ? "Standings" : "ตารางคะแนน"}>
           {checkedAt && (
             <p className="mb-3 text-xs text-muted-foreground">
-              ตรวจสอบล่าสุด{" "}
+              {en ? "Last checked" : "ตรวจสอบล่าสุด"}{" "}
               <time dateTime={checkedAt}>
-                {new Date(checkedAt).toLocaleString("th-TH", {
+                {new Date(checkedAt).toLocaleString(en ? "en-GB" : "th-TH", {
                   timeZone: defaultTimeZone,
                   dateStyle: "medium",
                   timeStyle: "short",
                 })}
               </time>{" "}
-              น. ตามเวลาไทย
+              {en ? "(Bangkok)" : "น. ตามเวลาไทย"}
             </p>
+          )}
+          {notice && (profile.standings.length > 0 || form.length > 0) && (
+            <p className="mb-3 text-sm text-muted-foreground" role="status">
+              {notice}
+            </p>
+          )}
+          {profile.standingsStatus?.state === "error" && !profile.fixturesIncomplete && (
+            <RetryStandings en={en} />
           )}
           {form.length ? (
             <section>
-              <p role="status" className="mb-5 text-sm text-muted-foreground">
-                {noTable}
-              </p>
-              <h2 className="font-headline-thai text-xl font-semibold">ฟอร์มจากผลที่บันทึกไว้</h2>
+              <h2 className="font-headline-thai text-xl font-semibold">
+                {en ? "Recent form from saved results" : "ฟอร์มจากผลที่บันทึกไว้"}
+              </h2>
               <p className="mt-1 text-sm text-muted-foreground">
-                สูงสุด 5 นัดต่อทีมในฤดูกาลนี้ · นัดล่าสุดอยู่ซ้าย · เลือกผลเพื่อดูเกม
+                {en
+                  ? "Up to five matches per team this season, most recent first. Select a result to view the match."
+                  : "สูงสุด 5 นัดต่อทีมในฤดูกาลนี้ · นัดล่าสุดอยู่ซ้าย · เลือกผลเพื่อดูเกม"}
               </p>
-              <p className="mt-2 text-xs text-muted-foreground">W ชนะ · D เสมอ · L แพ้</p>
+              <p className="mt-2 text-xs text-muted-foreground">
+                {en ? "W Win · D Draw · L Loss" : "W ชนะ · D เสมอ · L แพ้"}
+              </p>
               <ul className="mt-4 divide-y divide-border">
                 {form.map(({ team, results }) => (
                   <li
@@ -153,7 +168,7 @@ export default async function LeaguePage({
                     <Link
                       prefetch={false}
                       className="min-w-0 break-words font-semibold hover:text-primary"
-                      href={`/team/${team.id}`}
+                      href={footballHref("team", team.id, en)}
                     >
                       {team.name}
                     </Link>
@@ -163,9 +178,9 @@ export default async function LeaguePage({
                           prefetch={false}
                           key={game.fixtureId}
                           className="grid size-9 place-items-center border border-border bg-background font-label text-sm hover:border-primary"
-                          href={`/match/${game.fixtureId}`}
-                          aria-label={formResultLabel(team.name, game)}
-                          title={formResultLabel(team.name, game)}
+                          href={footballHref("match", game.fixtureId, en)}
+                          aria-label={formResultLabel(team.name, game, en)}
+                          title={formResultLabel(team.name, game, en)}
                         >
                           <span
                             className={
@@ -188,33 +203,19 @@ export default async function LeaguePage({
           ) : profile.standings.length === 0 ? (
             <StatePanel
               className="min-h-40 border-0 bg-transparent"
-              description={noTable}
-              title="ยังไม่มีข้อมูลตารางคะแนน"
+              description={notice}
+              title={en ? "Standings unavailable" : "ยังไม่มีข้อมูลตารางคะแนน"}
             />
           ) : (
             <div className="overflow-x-auto">
-              {profile.standingsStatus &&
-                (quota ||
-                  ["error", "plan_limited", "unsupported"].includes(
-                    profile.standingsStatus.state,
-                  )) && (
-                  <p className="mb-3 text-sm text-muted-foreground" role="status">
-                    {quota
-                      ? "โควตาอัปเดตตารางคะแนนไม่เพียงพอ"
-                      : profile.standingsStatus.state === "plan_limited"
-                        ? "API-Football ไม่อนุญาตให้อัปเดตตารางคะแนน"
-                        : "อัปเดตตารางคะแนนไม่สำเร็จ"}{" "}
-                    · กำลังแสดงตารางคะแนนที่บันทึกไว้
-                  </p>
-                )}
               <Table className="min-w-[30rem]">
                 <TableHeader className="font-label text-xs text-muted-foreground uppercase">
                   <TableRow>
                     <TableHead>#</TableHead>
-                    <TableHead>ทีม</TableHead>
-                    <TableHead className="text-right">แข่ง</TableHead>
+                    <TableHead>{en ? "Team" : "ทีม"}</TableHead>
+                    <TableHead className="text-right">{en ? "Played" : "แข่ง"}</TableHead>
                     <TableHead className="text-right">GD</TableHead>
-                    <TableHead className="text-right">แต้ม</TableHead>
+                    <TableHead className="text-right">{en ? "Points" : "แต้ม"}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -224,7 +225,7 @@ export default async function LeaguePage({
                       <TableCell>
                         <Link
                           className="font-semibold hover:text-primary"
-                          href={`/team/${row.team.id}`}
+                          href={footballHref("team", row.team.id, en)}
                         >
                           {row.team.name}
                           {row.groupName && (
@@ -248,10 +249,10 @@ export default async function LeaguePage({
             </div>
           )}
         </FootballProfilePanel>
-        <FootballProfilePanel title="โปรแกรมล่าสุด">
-          {profile.fixturesIncomplete && <FixturesIncomplete />}
+        <FootballProfilePanel title={en ? "Fixtures and results" : "โปรแกรมล่าสุด"}>
+          {profile.fixturesIncomplete && <FixturesIncomplete en={en} />}
           {(!profile.fixturesIncomplete || profile.fixtures.length > 0) && (
-            <FixtureList fixtures={profile.fixtures} />
+            <FixtureList en={en} fixtures={profile.fixtures} />
           )}
         </FootballProfilePanel>
       </div>

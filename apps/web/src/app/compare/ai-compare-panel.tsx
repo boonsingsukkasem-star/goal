@@ -31,6 +31,7 @@ import {
   WarningTriangle as TriangleAlert,
 } from "iconoir-react";
 import Link from "next/link";
+import { footballHref } from "@/lib/football-links";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 
 import { aiUnavailable, pollAiResult } from "@/components/ai/poll-ai-result";
@@ -589,6 +590,7 @@ export function AiComparePanel({
 
         <section className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-[1fr_4rem_1fr]">
           <ComparisonSide
+            en={language === "en"}
             entityType={entityType}
             excludedId={rightId ?? null}
             {...initialCatalog}
@@ -606,6 +608,7 @@ export function AiComparePanel({
           </div>
 
           <ComparisonSide
+            en={language === "en"}
             entityType={entityType}
             excludedId={leftId ?? null}
             {...initialCatalog}
@@ -658,6 +661,7 @@ export function AiComparePanel({
 
         <section className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           <RecentContext
+            en={language === "en"}
             item={left}
             profile={leftProfile}
             side="A"
@@ -665,6 +669,7 @@ export function AiComparePanel({
             onRetry={() => retryProfile("left", left)}
           />
           <RecentContext
+            en={language === "en"}
             item={right}
             profile={rightProfile}
             side="B"
@@ -740,6 +745,7 @@ function AiVerdict({
 }
 
 type ComparisonSideProps = {
+  en: boolean;
   entityType: EntityType;
   excludedId: number | null;
   initialHasMore: boolean;
@@ -756,7 +762,7 @@ function ComparisonSide(props: ComparisonSideProps) {
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <EntitySearch {...props} key={`${entityType}-${label}`} />
-      <EntityProfileCard entityType={entityType} item={item} label={label} />
+      <EntityProfileCard en={props.en} entityType={entityType} item={item} label={label} />
     </div>
   );
 }
@@ -1024,10 +1030,12 @@ function EntitySearch({
 }
 
 function EntityProfileCard({
+  en,
   entityType,
   item,
   label,
 }: {
+  en: boolean;
   entityType: EntityType;
   item: ComparableItem | null;
   label: "A" | "B";
@@ -1047,7 +1055,7 @@ function EntityProfileCard({
           <p className="mt-2 truncate font-headline text-3xl leading-none uppercase sm:text-4xl">
             {item ? (
               <Link
-                href={`/${item.entityType}/${item.id}`}
+                href={footballHref(item.entityType, item.id, en)}
                 prefetch={false}
                 className="hover:text-primary hover:underline"
               >
@@ -1147,12 +1155,14 @@ function ComparisonDimensions({
 }
 
 function RecentContext({
+  en,
   restoring,
   item,
   onRetry,
   profile,
   side,
 }: {
+  en: boolean;
   item: ComparableItem | null;
   restoring: boolean;
   onRetry: () => void;
@@ -1168,13 +1178,13 @@ function RecentContext({
           name: fixture.fixtureName,
           startsAt: fixture.startsAt,
           score: fixture.jerseyNumber == null ? null : "#" + fixture.jerseyNumber,
-          stats: playerMatchStats(fixture),
+          stats: playerMatchStats(fixture, en),
         }))
       : recentTeamFixtures(valid.fixtures).map((fixture) => ({
           id: fixture.id,
           name: fixture.name,
           startsAt: fixture.startsAt,
-          score: recentMatchScore(fixture),
+          score: recentMatchScore(fixture, en),
           stats: null,
         }));
   return (
@@ -1224,12 +1234,12 @@ function RecentContext({
             {recent.map((fixture) => (
               <Link
                 className="grid grid-cols-[4.5rem_minmax(0,1fr)_auto] gap-x-3 gap-y-1 py-3 hover:text-primary"
-                href={`/match/${fixture.id}`}
+                href={footballHref("match", fixture.id, en)}
                 prefetch={false}
                 key={fixture.id}
               >
                 <time dateTime={fixture.startsAt}>
-                  {new Intl.DateTimeFormat("th-TH", {
+                  {new Intl.DateTimeFormat(en ? "en-GB" : "th-TH", {
                     day: "2-digit",
                     month: "short",
                     timeZone: defaultTimeZone,

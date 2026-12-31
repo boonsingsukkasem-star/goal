@@ -9,6 +9,7 @@ import {
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
+import { footballHref } from "@/lib/football-links";
 import { Button } from "@/components/ui/button";
 import { useCommunityUser } from "./use-community-user";
 
@@ -16,32 +17,35 @@ export function FavoriteButton({
   entityId,
   entityType,
   seasonId,
+  en = false,
 }: {
   entityId: number;
   entityType: "league" | "player" | "team";
   seasonId?: number;
+  en?: boolean;
 }) {
   const userId = useCommunityUser();
   if (userId === null) {
-    const next =
-      entityType === "league" && seasonId
-        ? encodeURIComponent(`/league/${entityId}?seasonId=${seasonId}`)
-        : `/${entityType}/${entityId}`;
+    const target = footballHref(entityType, entityId, en, seasonId);
+    const next = target.includes("?") ? encodeURIComponent(target) : target;
     return (
       <Button asChild variant="outline">
-        <Link href={`/login?next=${next}`}>เข้าสู่ระบบเพื่อเพิ่มรายการโปรด</Link>
+        <Link href={`/login?next=${next}`}>
+          {en ? "Sign in to add to favorites" : "เข้าสู่ระบบเพื่อเพิ่มรายการโปรด"}
+        </Link>
       </Button>
     );
   }
   if (!userId)
     return (
       <Button disabled variant="outline">
-        กำลังโหลด…
+        {en ? "Loading…" : "กำลังโหลด…"}
       </Button>
     );
   return (
     <FavoriteToggle
       key={`${userId}:${entityType}:${entityId}`}
+      en={en}
       entityId={entityId}
       entityType={entityType}
     />
@@ -49,9 +53,11 @@ export function FavoriteButton({
 }
 
 function FavoriteToggle({
+  en,
   entityId,
   entityType,
 }: {
+  en: boolean;
   entityId: number;
   entityType: "league" | "player" | "team";
 }) {
@@ -90,7 +96,13 @@ function FavoriteToggle({
         type="button"
         variant="outline"
       >
-        {failed ? "โหลดรายการโปรดไม่สำเร็จ · ลองใหม่" : "กำลังโหลด…"}
+        {failed
+          ? en
+            ? "Could not load favorites · Retry"
+            : "โหลดรายการโปรดไม่สำเร็จ · ลองใหม่"
+          : en
+            ? "Loading…"
+            : "กำลังโหลด…"}
       </Button>
     );
 
@@ -120,17 +132,33 @@ function FavoriteToggle({
         type="button"
         variant={active ? "default" : "outline"}
       >
-        {busy ? "กำลังบันทึก…" : active ? "★ อยู่ในรายการโปรด" : "☆ เพิ่มในรายการโปรด"}
+        {en
+          ? busy
+            ? "Saving…"
+            : active
+              ? "★ In favorites"
+              : "☆ Add to favorites"
+          : busy
+            ? "กำลังบันทึก…"
+            : active
+              ? "★ อยู่ในรายการโปรด"
+              : "☆ เพิ่มในรายการโปรด"}
       </Button>
       {full && (
         <span role="status" className="text-sm text-muted-foreground">
-          รายการโปรดครบ 100 รายการแล้ว ลบรายการเดิมก่อนเพิ่มใหม่{" "}
+          {en
+            ? "You have 100 favorites. Remove one before adding another."
+            : "รายการโปรดครบ 100 รายการแล้ว ลบรายการเดิมก่อนเพิ่มใหม่"}{" "}
           <Link className="text-primary underline" href="/community">
-            จัดการรายการโปรด
+            {en ? "Manage favorites" : "จัดการรายการโปรด"}
           </Link>
         </span>
       )}
-      {failed && <span className="text-sm text-destructive">บันทึกไม่สำเร็จ กรุณาลองใหม่</span>}
+      {failed && (
+        <span className="text-sm text-destructive">
+          {en ? "Could not save. Please try again." : "บันทึกไม่สำเร็จ กรุณาลองใหม่"}
+        </span>
+      )}
     </div>
   );
 }

@@ -242,7 +242,7 @@ describe("profile navigation", () => {
       ],
     });
     const screen = await renderRouter(seasonRoutes, { initialUrl: "/league/39?language=en" });
-    expect(screen.getByText(/Cancelled/)).toBeTruthy();
+    expect(screen.getByText("Cancelled")).toBeTruthy();
     expect(screen.queryByText(/22:00|0 : 0/)).toBeNull();
   });
   it("opens a result from saved form in the selected season without presenting a league table", async () => {
