@@ -15,6 +15,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { configureGoalBrowserApi } from "@/lib/api-browser";
 import { storyHref, type NewsMode } from "./news-links";
+import type { MatchView } from "@/app/match/match-ai-link";
 
 export const NEWS_IMAGES = [
   "https://lh3.googleusercontent.com/aida-public/AB6AXuBHT1lW5scY9j-p0k7k3v4YNJ8iSMFqdQ8QwUnyDcDgvADPG55qEpVmnsUwtpc57NQ4SOULv8D-avLC_MV58g1GjL8f9BHK90SQ8TlTYkbzTW3GbvsBJl9ewUtUZ2mi1JMi_GaW2gfK2qdByuSiqzS4dPnc3bN8S5RLYa4paEj2eD8dfhzImMWwKOKvKuNCTdhQVLTpIZr6VPO_HNAoqv5avxg56mxSVBWyy_KShWA_Ks-mxhKlY4SBIA",
@@ -58,6 +59,7 @@ export function NewsCard({
   signedIn,
   mode,
   fixtureId,
+  matchView,
 }: {
   article: NewsArticle;
   expanded?: boolean;
@@ -66,6 +68,7 @@ export function NewsCard({
   signedIn?: boolean;
   mode?: NewsMode;
   fixtureId?: number;
+  matchView?: MatchView;
 }) {
   const link = expanded
     ? {
@@ -73,7 +76,7 @@ export function NewsCard({
         rel: "noopener noreferrer",
         target: "_blank",
       }
-    : { href: storyHref(article, mode, fixtureId) };
+    : { href: storyHref(article, mode, fixtureId, matchView) };
   const english = article.language === "en";
   return (
     <Card

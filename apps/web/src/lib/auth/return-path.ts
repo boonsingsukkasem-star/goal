@@ -21,13 +21,15 @@ export function authReturnPath(input: unknown): string {
   const match = profile.exec(input);
   if (!match || !Number.isSafeInteger(Number(match[2]))) return "/account";
   const [, kind, , query] = match;
-  if (
-    !query ||
-    (kind === "match" &&
-      (analysis.test(query) ||
-        /^\?(?:tab=(?:lineups|stats)(?:&language=en)?|language=en)$/.test(query)))
-  )
-    return input;
+  if (!query) return input;
+  if (kind === "match") {
+    if (/^\?newsLanguage=(?:en|th)$/.test(query)) return input;
+    const view = query.replace(/&newsLanguage=(?:en|th)$/, "");
+    return analysis.test(view) ||
+      /^\?(?:tab=(?:lineups|stats)(?:&language=en)?|language=en)$/.test(view)
+      ? input
+      : "/account";
+  }
   const season = kind === "league" && /^\?seasonId=([1-9]\d{0,15})$/.exec(query);
   return season && Number.isSafeInteger(Number(season[1])) ? input : "/account";
 }

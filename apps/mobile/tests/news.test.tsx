@@ -83,18 +83,16 @@ describe("NewsScreen", () => {
   it.each(["team", "league", "player"] as const)(
     "opens the %s in the headline in the story language",
     async (entityType) => {
-      jest
-        .mocked(goalApi.listFootballNews)
-        .mockResolvedValueOnce({
-          data: [
-            {
-              ...enArticle,
-              entities: [{ entityType: "league", entityId: 2257, relevance: 1 }],
-              headlineProfiles: [{ entityType, entityId: 8, name: "Example United" }],
-            },
-          ],
-          nextCursor: null,
-        });
+      jest.mocked(goalApi.listFootballNews).mockResolvedValueOnce({
+        data: [
+          {
+            ...enArticle,
+            entities: [{ entityType: "league", entityId: 2257, relevance: 1 }],
+            headlineProfiles: [{ entityType, entityId: 8, name: "Example United" }],
+          },
+        ],
+        nextCursor: null,
+      });
       function Destination() {
         const params = useLocalSearchParams();
         return <Text>{String(params[entityType + "Id"]) + " / " + String(params.language)}</Text>;
@@ -300,6 +298,39 @@ describe("NewsScreen", () => {
     expect(screen.getByText("44/news/en")).toBeTruthy();
   });
 
+  it.each([
+    ["ai", "th", enArticle.id, "ai/th/en/" + enArticle.id],
+    ["stats", "en", enArticle.id, "stats/en/en/"],
+    ["ai", "en", "not-an-id", "ai/en/en/"],
+    ["//example.org", "bad", enArticle.id, "news//en/"],
+  ])(
+    "restores only a valid match view from an external story with tab %s",
+    async (tab, lang, id, expected) => {
+      jest
+        .mocked(goalApi.listFootballNews)
+        .mockResolvedValueOnce({ data: [enArticle], nextCursor: null });
+      function MatchTarget() {
+        const p = useLocalSearchParams();
+        return <Text>{[p.tab, p.language, p.newsLanguage, p.analysisId].join("/")}</Text>;
+      }
+      const screen = await renderRouter(
+        { news: NewsScreen, "match/[fixtureId]": MatchTarget },
+        {
+          initialUrl:
+            "/news?fixtureId=44&articleId=" +
+            enArticle.id +
+            "&matchTab=" +
+            encodeURIComponent(tab) +
+            "&matchLanguage=" +
+            lang +
+            "&analysisId=" +
+            id,
+        },
+      );
+      await fireEvent.press(screen.getByText(/← Related news/));
+      expect(screen.getByText(expected)).toBeTruthy();
+    },
+  );
   it("returns from an English article notification to the corresponding language feed", async () => {
     jest
       .mocked(goalApi.listFootballNews)

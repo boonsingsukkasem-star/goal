@@ -8,7 +8,10 @@ import MatchPage from "./page";
 const api = vi.hoisted(() => ({ related: vi.fn(), refresh: vi.fn() }));
 vi.mock("next/server", () => ({ connection: async () => {} }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: api.refresh }) }));
-vi.mock("./match-workspace", () => ({ MatchWorkspace: () => null, MatchHero: () => null }));
+vi.mock("./match-workspace", () => ({
+  MatchWorkspace: ({ children }: { children: React.ReactNode }) => children,
+  MatchHero: () => null,
+}));
 vi.mock("./match-community-panel", () => ({ MatchCommunityPanel: () => null }));
 vi.mock("./live-refresh", () => ({ LiveRefresh: () => null }));
 vi.mock("@/lib/api", () => ({

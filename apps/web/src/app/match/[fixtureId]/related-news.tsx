@@ -1,3 +1,5 @@
+"use client";
+
 import type { RelatedNewsResponse } from "@goal-app/api-client";
 import type { NewsLanguage } from "@goal-app/contracts";
 import Link from "next/link";
@@ -8,6 +10,7 @@ import { ReloadNews } from "@/components/news/reload-news";
 import { SectionHeading } from "@/components/shared/section-heading";
 import { StatePanel } from "@/components/shared/state-panel";
 import { Button } from "@/components/ui/button";
+import { useMatchView } from "./match-view";
 
 export function RelatedNews({
   fixtureId,
@@ -18,6 +21,7 @@ export function RelatedNews({
   language: NewsLanguage;
   result: RelatedNewsResponse | null;
 }) {
+  const view = useMatchView();
   const english = language === "en";
   const unavailable = result?.feedStatus === "unavailable";
   const failed = !result || unavailable;
@@ -37,7 +41,7 @@ export function RelatedNews({
         {(["th", "en"] as const).map((code) => (
           <Button asChild key={code} size="sm" variant={language === code ? "default" : "outline"}>
             <Link
-              href={relatedHref(fixtureId, code)}
+              href={relatedHref(fixtureId, code, view)}
               aria-current={language === code ? "page" : undefined}
               prefetch={false}
               scroll={false}
@@ -74,7 +78,7 @@ export function RelatedNews({
       ) : (
         <div className="mt-4 grid gap-4 lg:grid-cols-2">
           {result.data.slice(0, 4).map((article) => (
-            <NewsCard article={article} fixtureId={fixtureId} key={article.id} />
+            <NewsCard article={article} fixtureId={fixtureId} matchView={view} key={article.id} />
           ))}
         </div>
       )}

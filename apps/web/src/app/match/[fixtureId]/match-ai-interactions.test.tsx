@@ -19,13 +19,13 @@ const api = vi.hoisted(() => ({
 }));
 vi.mock("next/server", () => ({ connection: async () => {} }));
 vi.mock("./live-refresh", () => ({ LiveRefresh: () => null }));
-vi.mock("./match-community-panel", () => ({ MatchCommunityPanel: () => null }));
-vi.mock("./related-news", () => ({ RelatedNews: () => null }));
+vi.mock("@/components/community/use-community-user", () => ({ useCommunityUser: () => null }));
+vi.mock("@/components/news/reload-news", () => ({ ReloadNews: () => null }));
 vi.mock("@/lib/api", () => ({
   goalApi: () => ({
     getFootballFixture: async () => fixture,
     getAiMatchAnalysis: api.serverRead,
-    listMatchRelatedNews: async () => null,
+    listMatchRelatedNews: async () => ({ data: [] }),
   }),
 }));
 vi.mock("@/lib/api-browser", () => ({
@@ -146,6 +146,50 @@ async function openMatch(url: string) {
   );
 }
 
+it("keeps Follow login, reload and AI links on the tab actually selected", async () => {
+  api.auth.mockImplementation((listener) => {
+    listener("INITIAL_SESSION", null);
+    return { data: { subscription: { unsubscribe: vi.fn() } } };
+  });
+  api.serverRead.mockResolvedValueOnce(enDone);
+  await openMatch(aiUrl + "&newsLanguage=th");
+  const follow = () => [...document.links].find((a) => a.textContent?.includes("Follow"))!;
+  for (const [label, target] of [
+    ["Stats", "/match/42?tab=stats&language=en&newsLanguage=th"],
+    ["Lineups", "/match/42?tab=lineups&language=en&newsLanguage=th"],
+    ["Overview", "/match/42?language=en&newsLanguage=th"],
+    ["AI Tactics", aiUrl + "&newsLanguage=th"],
+  ] as const) {
+    const tab = [...document.querySelectorAll('[role="tab"]')].find((node) =>
+      node.textContent?.includes(label),
+    )!;
+    await act(async () => {
+      tab.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    });
+    expect(new URL(follow().href).searchParams.get("next")).toBe(target);
+    expect(window.location.pathname + window.location.search).toBe(target);
+    expect(
+      document.querySelector('a[aria-current="page"][href*="related-news"]')?.getAttribute("href"),
+    ).toBe(target + "#related-news");
+    expect(
+      document.querySelector('a[href*="related-news"]:not([aria-current])')?.getAttribute("href"),
+    ).toBe(target.replace("&newsLanguage=th", "") + "#related-news");
+    if (label === "AI Tactics")
+      expect(new URL(loginLink()!.href).searchParams.get("next")).toBe(target);
+  }
+  expect(api.request).not.toHaveBeenCalled();
+  expect(api.serverRead).toHaveBeenCalledTimes(1);
+});
+
+it.each(["1e2", "0x2a", "042", "42.0", "9007199254740992"])(
+  "rejects non-canonical match ID %s before loading match data",
+  async (fixtureId) => {
+    await expect(
+      MatchPage({ params: Promise.resolve({ fixtureId }), searchParams: Promise.resolve({}) }),
+    ).rejects.toMatchObject({ digest: "NEXT_HTTP_ERROR_FALLBACK;404" });
+    expect(api.serverRead).not.toHaveBeenCalled();
+  },
+);
 it("opens a notified English analysis directly and preserves the exact destination through login", async () => {
   api.auth.mockImplementation((listener) => {
     listener("INITIAL_SESSION", null);
@@ -192,6 +236,28 @@ it.each(["missing", "not-found", "invalid"])(
     expect(api.request).not.toHaveBeenCalled();
   },
 );
+
+it("does not return to AI when a reservation is accepted after switching to stats", async () => {
+  api.serverRead.mockResolvedValueOnce(enDone);
+  await openMatch(aiUrl + "&newsLanguage=th");
+  let finish!: (value: unknown) => void;
+  api.request.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  await submit();
+  const stats = [...document.querySelectorAll('[role="tab"]')].find((node) =>
+    node.textContent?.includes("Stats"),
+  )!;
+  await act(async () => {
+    stats.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+  });
+  await act(async () => finish({ fixtureId: 42, quotaRemaining: 3, status: "queued" }));
+  expect(window.location.search).toBe("?tab=stats&language=en&newsLanguage=th");
+  expect(api.request).toHaveBeenCalledOnce();
+});
 
 it("polls the linked analysis, then follows latest in the same language after a new reservation", async () => {
   api.serverRead.mockResolvedValueOnce({ ...empty, status: "queued" });

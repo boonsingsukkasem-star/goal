@@ -9,6 +9,7 @@ import { ReloadNews } from "@/components/news/reload-news";
 import { StatePanel } from "@/components/shared/state-panel";
 import { Button } from "@/components/ui/button";
 import { goalApi } from "@/lib/api";
+import { matchAnalysisId, matchTab, type MatchView } from "../match/match-ai-link";
 
 import { getNewsPageData } from "./news-data";
 import { NewsFeed } from "./news-feed";
@@ -28,6 +29,9 @@ export default async function NewsPage({
     tab?: string | string[];
     category?: string | string[];
     fixtureId?: string | string[];
+    matchTab?: string | string[];
+    matchLanguage?: string | string[];
+    analysisId?: string | string[];
   }>;
 }) {
   await connection();
@@ -59,6 +63,11 @@ export default async function NewsPage({
         ? Number(params.fixtureId)
         : null;
     const fromMatch = fixtureId && Number.isSafeInteger(fixtureId);
+    const view: MatchView = {
+      tab: matchTab(params.matchTab),
+      language: params.matchLanguage === "en" ? "en" : "th",
+      analysisId: matchAnalysisId(params.analysisId),
+    };
     const translationId = result?.translationId;
     const alternate = english ? "th" : "en";
     return (
@@ -67,7 +76,9 @@ export default async function NewsPage({
           <Button asChild variant="link">
             <Link
               href={
-                fromMatch ? relatedHref(fixtureId, storyLanguage) : newsHref(storyLanguage, mode)
+                fromMatch
+                  ? relatedHref(fixtureId, storyLanguage, view)
+                  : newsHref(storyLanguage, mode)
               }
             >
               ←{" "}
@@ -87,6 +98,7 @@ export default async function NewsPage({
                   { id: translationId, language: alternate },
                   mode,
                   fromMatch ? fixtureId : undefined,
+                  view,
                 )}
                 hrefLang={alternate}
                 lang={alternate}

@@ -297,6 +297,32 @@ it.each(["11111111-1111-1111-1111-111111111111", "11111111-1111-9111-8111-111111
   },
 );
 
+it("preserves an English pinned analysis through translation and a Thai match briefing", async () => {
+  const thai = { ...story, language: "th" as const };
+  const id = "0198b135-d9d0-7000-8000-000000000042";
+  api.read.mockResolvedValueOnce({ data: [thai], translationId: id });
+  await act(async () =>
+    root.render(
+      await NewsPage({
+        searchParams: Promise.resolve({
+          articleId: thai.id,
+          fixtureId: "42",
+          matchTab: "ai",
+          matchLanguage: "en",
+          analysisId: id,
+        }),
+      }),
+    ),
+  );
+  expect(link("ข่าวที่เกี่ยวข้อง").getAttribute("href")).toBe(
+    "/match/42?tab=ai&language=en&analysisId=" + id + "&newsLanguage=th#related-news",
+  );
+  const translated = new URL(link("English").href);
+  expect(translated.searchParams.get("matchTab")).toBe("ai");
+  expect(translated.searchParams.get("matchLanguage")).toBe("en");
+  expect(translated.searchParams.get("analysisId")).toBe(id);
+});
+
 it("keeps the original match and language on an article error, retry and return", async () => {
   api.read.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce({ data: [story] });
   const params = { language: "en", fixtureId: "42", articleId: story.id };

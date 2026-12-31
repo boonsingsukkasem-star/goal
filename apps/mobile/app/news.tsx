@@ -9,38 +9,15 @@ import { ScoreShell } from "@/components/score-shell";
 import { NewsLanguagePicker } from "@/components/news-language-picker";
 import { goalApi } from "@/lib/api";
 import { useAuth } from "@/lib/auth/auth-context";
-import { footballRouteId, isArticleId } from "@/lib/route-ids";
+import { footballRouteId, isArticleId, isUuid } from "@/lib/route-ids";
 import { newsWarning } from "@/lib/news-status";
 import { MobileNewsCard } from "@/lib/news-card";
 
 import type { NewsLanguage, PersonalizedNewsResponse } from "@goal-app/contracts";
 
-type Mode = "latest" | "trending" | "personalized";
+import { categories, feedFilters, type Mode } from "@/lib/news-filters";
 
 type NewsItem = PersonalizedNewsResponse["data"][number];
-const categories = [
-  ["all", "ทุกหมวด", "All"],
-  ["breaking", "ข่าวด่วน", "Breaking"],
-  ["transfer", "ซื้อขาย", "Transfers"],
-  ["match", "ผลแข่ง", "Matches"],
-  ["injury", "บาดเจ็บ", "Injuries"],
-  ["lineup", "รายชื่อ", "Lineups"],
-  ["interview", "สัมภาษณ์", "Interviews"],
-  ["general", "ทั่วไป", "General"],
-] as const;
-
-function feedFilters(params: Record<string, unknown>) {
-  // Web uses a single mode. Native links use tab and the optional Latest category.
-  const requested = params.mode ?? params.tab;
-  const mode: Mode =
-    requested === "trending" || requested === "personalized" ? requested : "latest";
-  const category =
-    mode === "latest"
-      ? (categories.find(([value]) => value === (params.mode ?? params.category))?.[0] ?? "all")
-      : "all";
-  return { mode, category };
-}
-
 export default function NewsScreen() {
   const params = useLocalSearchParams<{
     articleId?: string;
@@ -78,6 +55,7 @@ function NewsFeed({
   category: ListFootballNewsCategory | "all";
 }) {
   const navigation = useNavigation();
+  const { matchTab, matchLanguage, analysisId } = useLocalSearchParams();
   const mode = articleId ? "latest" : originTab;
   const { session, loading: authLoading } = useAuth();
   const focused = useIsFocused();
@@ -111,6 +89,9 @@ function NewsFeed({
     router.setParams({
       tab,
       fixtureId: undefined,
+      matchTab: undefined,
+      matchLanguage: undefined,
+      analysisId: undefined,
       mode: undefined,
       articleId: undefined,
       language: displayLanguage,
@@ -131,9 +112,17 @@ function NewsFeed({
       ) {
         router.back();
       } else {
+        const tab =
+          matchTab === "ai" || matchTab === "lineups" || matchTab === "stats" ? matchTab : "news";
         router.replace({
           pathname: "/match/[fixtureId]",
-          params: { fixtureId: String(fixtureId), newsLanguage: displayLanguage, tab: "news" },
+          params: {
+            fixtureId: String(fixtureId),
+            newsLanguage: displayLanguage,
+            tab,
+            ...((matchLanguage === "en" || matchLanguage === "th") && { language: matchLanguage }),
+            ...(tab === "ai" && isUuid(analysisId) && { analysisId }),
+          },
         });
       }
       return;

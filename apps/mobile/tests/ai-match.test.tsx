@@ -190,6 +190,19 @@ describe("AI match companion", () => {
     expect(screen.getByText("Time to be confirmed")).toBeTruthy();
     expect(screen.queryByText(/Kickoff|0 : 0/)).toBeNull();
   });
+  it("opens match statistics first from a web stats link, without duplicating or requesting analysis", async () => {
+    const screen = await renderRouter(matchRoutes, {
+      initialUrl: "/match/42?tab=stats&language=en&newsLanguage=th",
+    });
+    const headings = () =>
+      screen
+        .getAllByText(/Match statistics|Formations and lineups|Key events/)
+        .map((node) => node.props.children);
+    expect(headings()).toEqual(["Match statistics", "Key events", "Formations and lineups"]);
+    await act(async () => router.setParams({ tab: "overview" }));
+    expect(headings()).toEqual(["Key events", "Formations and lineups", "Match statistics"]);
+    expect(request).not.toHaveBeenCalled();
+  });
   it("shows lineups first only for a lineup alert and never submits AI", async () => {
     const screen = await renderRouter(matchRoutes, {
       initialUrl: "/match/42?tab=lineups&language=en",

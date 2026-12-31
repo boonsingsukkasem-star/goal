@@ -4,7 +4,7 @@ import { connection } from "next/server";
 
 import { goalApi } from "@/lib/api";
 
-import { matchAnalysisId } from "../match-ai-link";
+import { matchAnalysisId, matchTab } from "../match-ai-link";
 import { MatchCommunityPanel } from "./match-community-panel";
 import { MatchHero, MatchWorkspace } from "./match-workspace";
 import { LiveRefresh } from "./live-refresh";
@@ -26,7 +26,7 @@ export default async function MatchPage({
   await connection();
   const { fixtureId } = await params;
   const requestedId = Number(fixtureId);
-  if (!Number.isSafeInteger(requestedId) || requestedId <= 0) notFound();
+  if (!/^[1-9]\d*$/.test(fixtureId) || !Number.isSafeInteger(requestedId)) notFound();
   let fixture;
   try {
     fixture = await goalApi().getFootballFixture(requestedId);
@@ -36,8 +36,7 @@ export default async function MatchPage({
   }
   const id = fixture.id;
   const query = await searchParams;
-  const initialTab =
-    query.tab === "ai" || query.tab === "lineups" || query.tab === "stats" ? query.tab : "overview";
+  const initialTab = matchTab(query.tab);
   const language = query.language === "en" ? "en" : "th";
   const pinned = initialTab === "ai" && query.analysisId !== undefined;
   const analysisId = pinned ? matchAnalysisId(query.analysisId) : undefined;
@@ -73,23 +72,22 @@ export default async function MatchPage({
           language={language}
           analysisId={analysisId}
           pinned={pinned}
-        />
-
-        <div className="mt-8 grid gap-8 lg:grid-cols-12">
-          <div className="lg:col-span-5">
-            <MatchCommunityPanel
-              fixtureId={id}
-              language={language}
-              analysisId={analysisId}
-              initialTab={initialTab}
-              startsAt={fixture.startsAt}
-              teams={fixture.participants.map(({ team }) => ({ id: team.id, name: team.name }))}
-            />
+          newsLanguage={newsLanguage}
+        >
+          <div className="mt-8 grid gap-8 lg:grid-cols-12">
+            <div className="lg:col-span-5">
+              <MatchCommunityPanel
+                fixtureId={id}
+                newsLanguage={newsLanguage}
+                startsAt={fixture.startsAt}
+                teams={fixture.participants.map(({ team }) => ({ id: team.id, name: team.name }))}
+              />
+            </div>
+            <div className="lg:col-span-7">
+              <RelatedNews fixtureId={id} language={newsLanguage} result={relatedNews} />
+            </div>
           </div>
-          <div className="lg:col-span-7">
-            <RelatedNews fixtureId={id} language={newsLanguage} result={relatedNews} />
-          </div>
-        </div>
+        </MatchWorkspace>
       </main>
     </>
   );

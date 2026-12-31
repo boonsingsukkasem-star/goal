@@ -1,4 +1,5 @@
 import type { NewsArticle, NewsCategory, NewsLanguage } from "@goal-app/contracts";
+import { matchAnalysisId, matchViewHref, type MatchView } from "@/app/match/match-ai-link";
 
 export type NewsMode = NewsCategory | "latest" | "trending" | "personalized";
 
@@ -35,15 +36,22 @@ export function storyHref(
   article: Pick<NewsArticle, "id" | "language">,
   mode: NewsMode = "personalized",
   fixtureId?: number,
+  view?: MatchView,
 ) {
   const params = newsParams(article.language, mode);
   // The native feed defaults to Latest when no origin is specified.
   if (!fixtureId && mode === "personalized") params.set("mode", mode);
   params.set("articleId", article.id);
-  if (fixtureId) params.set("fixtureId", String(fixtureId));
+  if (fixtureId) {
+    params.set("fixtureId", String(fixtureId));
+    if (view?.tab && view.tab !== "overview") params.set("matchTab", view.tab);
+    if (view?.language === "en") params.set("matchLanguage", "en");
+    const id = view?.tab === "ai" && matchAnalysisId(view.analysisId);
+    if (id) params.set("analysisId", id);
+  }
   return `/news?${params}`;
 }
 
-export function relatedHref(fixtureId: number, language: NewsLanguage) {
-  return `/match/${fixtureId}${language === "en" ? "?newsLanguage=en" : ""}#related-news`;
+export function relatedHref(fixtureId: number, language: NewsLanguage, view: MatchView) {
+  return matchViewHref(fixtureId, view, language) + "#related-news";
 }

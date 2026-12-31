@@ -20,11 +20,11 @@ function EventPlayer({ id, name, en }: { en: boolean; id: number | null; name: s
 export function MatchData({
   fixture,
   en = false,
-  lineupsFirst = false,
+  first,
 }: {
   fixture: FootballFixtureDetail;
   en?: boolean;
-  lineupsFirst?: boolean;
+  first?: "lineups" | "stats";
 }) {
   const eventCheck = eventCheckLabel(fixture, en);
   const scores = fixture.scores.filter((score) => score.goals != null);
@@ -145,6 +145,40 @@ export function MatchData({
       )}
     </View>
   );
+  const statistics = (
+    <View className="mt-4 border border-border bg-surface p-4">
+      <Text
+        className={
+          en
+            ? "font-headline text-2xl text-foreground"
+            : "font-headline-thai text-2xl text-foreground"
+        }
+      >
+        {en ? "Match statistics" : "สถิติการแข่งขัน"}
+      </Text>
+      {stats.size === 0 ? (
+        <Text className="mt-4 font-body-thai text-sm text-muted">
+          {emptySection("statistics", "สถิติการแข่งขัน", "ยังไม่มีสถิติการแข่งขัน")}
+        </Text>
+      ) : (
+        <View className="mt-4">
+          {[...stats.entries()].map(([key, group]) => (
+            <View className="flex-row items-center border-b border-border py-3" key={key}>
+              <Text className="w-16 text-center font-headline text-xl text-foreground">
+                {valueLabel(home ? group.values.get(home.id) : null)}
+              </Text>
+              <Text className="flex-1 text-center font-body-thai text-sm text-muted">
+                {group.label}
+              </Text>
+              <Text className="w-16 text-center font-headline text-xl text-foreground">
+                {valueLabel(away ? group.values.get(away.id) : null)}
+              </Text>
+            </View>
+          ))}
+        </View>
+      )}
+    </View>
+  );
   return (
     <>
       {fixture.detailIssue && (
@@ -162,7 +196,8 @@ export function MatchData({
                 : "อัปเดตรายละเอียดไม่ได้ชั่วคราว แสดงข้อมูลที่บันทึกไว้"}
         </Text>
       )}
-      {lineupsFirst && lineups}
+      {first === "stats" && statistics}
+      {first === "lineups" && lineups}
       <View className="mt-4 border border-border bg-surface p-4">
         <Text
           className={
@@ -215,39 +250,8 @@ export function MatchData({
           )}
         </View>
       </View>
-      {!lineupsFirst && lineups}
-      <View className="mt-4 border border-border bg-surface p-4">
-        <Text
-          className={
-            en
-              ? "font-headline text-2xl text-foreground"
-              : "font-headline-thai text-2xl text-foreground"
-          }
-        >
-          {en ? "Match statistics" : "สถิติการแข่งขัน"}
-        </Text>
-        {stats.size === 0 ? (
-          <Text className="mt-4 font-body-thai text-sm text-muted">
-            {emptySection("statistics", "สถิติการแข่งขัน", "ยังไม่มีสถิติการแข่งขัน")}
-          </Text>
-        ) : (
-          <View className="mt-4">
-            {[...stats.entries()].map(([key, group]) => (
-              <View className="flex-row items-center border-b border-border py-3" key={key}>
-                <Text className="w-16 text-center font-headline text-xl text-foreground">
-                  {valueLabel(home ? group.values.get(home.id) : null)}
-                </Text>
-                <Text className="flex-1 text-center font-body-thai text-sm text-muted">
-                  {group.label}
-                </Text>
-                <Text className="w-16 text-center font-headline text-xl text-foreground">
-                  {valueLabel(away ? group.values.get(away.id) : null)}
-                </Text>
-              </View>
-            ))}
-          </View>
-        )}
-      </View>
+      {first !== "lineups" && lineups}
+      {first !== "stats" && statistics}
       <View className="mt-4 border border-border bg-surface p-4">
         <Text
           className={

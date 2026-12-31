@@ -19,30 +19,24 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { configureGoalBrowserApi } from "@/lib/api-browser";
-import { matchAiHref, matchAlertHref } from "../match-ai-link";
+import { matchViewHref } from "../match-ai-link";
+import { useMatchView } from "./match-view";
 
 type Team = { id: number; name: string };
 
 export function MatchCommunityPanel({
   fixtureId,
-  initialTab,
-  language,
-  analysisId,
+  newsLanguage,
   teams,
   startsAt,
 }: {
   fixtureId: number;
-  initialTab?: "lineups" | "stats" | "overview" | "ai";
-  language?: "en" | "th";
-  analysisId?: string;
+  newsLanguage?: "en" | "th";
   teams: Team[];
   startsAt: string;
 }) {
   const userId = useCommunityUser();
-  const target =
-    initialTab === "ai"
-      ? matchAiHref(fixtureId, language, analysisId)
-      : matchAlertHref(fixtureId, language, initialTab === "overview" ? undefined : initialTab);
+  const target = matchViewHref(fixtureId, useMatchView(), newsLanguage);
   return (
     <FanPanel
       key={`${fixtureId}:${startsAt}:${userId ?? "guest"}`}

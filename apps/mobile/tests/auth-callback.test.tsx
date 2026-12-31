@@ -67,7 +67,13 @@ jest.mock("@/lib/auth/supabase", () => ({
 }));
 
 function SignupMatch() {
-  const { fixtureId, tab, language, analysisId } = useLocalSearchParams();
+  const { fixtureId, tab, language, analysisId, newsLanguage } = useLocalSearchParams();
+  if (tab === "news")
+    return (
+      <Pressable onPress={() => router.push("/auth")}>
+        <Text>{`ACCESS MATCH ${fixtureId} NEWS ${language} ${newsLanguage}`}</Text>
+      </Pressable>
+    );
   if (tab === "ai")
     return (
       <Pressable onPress={() => router.push("/auth")}>
@@ -85,6 +91,14 @@ function SignupMatch() {
 }
 const routes = {
   "auth/callback": AuthCallback,
+  news: function News() {
+    const { tab, mode, language, category } = useLocalSearchParams();
+    return (
+      <Pressable onPress={() => router.push("/auth")}>
+        <Text>{`READ ${mode ?? tab} ${language} ${category ?? "all"}`}</Text>
+      </Pressable>
+    );
+  },
   account: function Account() {
     const { language } = useLocalSearchParams();
     return <Text>MY PROFILE{language === "en" ? " EN" : ""}</Text>;
@@ -105,6 +119,7 @@ async function signup(initialUrl: string) {
     { initialUrl },
   );
   if (initialUrl.startsWith("/match")) await fireEvent.press(screen.getByText(/ACCESS MATCH/));
+  if (initialUrl.startsWith("/news")) await fireEvent.press(screen.getByText(/READ /));
   const en = initialUrl.startsWith("/auth") && initialUrl.includes("language=en");
   await fireEvent.press(
     screen.getByText(en ? "New here? Create an account" : "ยังไม่มีบัญชี? สร้างบัญชี"),
@@ -167,6 +182,20 @@ async function enterNewPassword(code: string, en = false) {
   return screen;
 }
 describe("mobile auth callback", () => {
+  it.each([
+    ["/news?mode=personalized&language=en", "READ personalized en all"],
+    ["/news?tab=personalized&language=th", "READ personalized th all"],
+    ["/news?mode=transfer&language=en", "READ latest en transfer"],
+    ["/match/42?tab=news&language=en&newsLanguage=th", "ACCESS MATCH 42 NEWS en th"],
+  ])("preserves the trusted feed when confirming via email from %s", async (url, expected) => {
+    await signup(url);
+    mockExchange.mockResolvedValueOnce({ data: { session: {} }, error: null });
+    const screen = await renderRouter(routes, {
+      initialUrl:
+        "/auth/callback?code=feed-" + encodeURIComponent(expected) + "&mode=trending&tab=ai",
+    });
+    expect(await screen.findByText(expected)).toBeTruthy();
+  });
   it("requires a nonblank display name before signing up by email", async () => {
     const screen = await renderRouter(routes, { initialUrl: "/auth?language=en" });
     await fireEvent.press(screen.getByText("New here? Create an account"));
@@ -526,3 +555,34 @@ it.each(["team", "player", "league"])(
     });
   },
 );
+
+it("does not copy untrusted match, language or feed parameters into a stored destination", () => {
+  expect(
+    authDestination(undefined, {
+      name: "match/[fixtureId]",
+      params: {
+        fixtureId: "9",
+        tab: "stats",
+        language: "en",
+        newsLanguage: "bad",
+        analysisId: "bad",
+        next: "//example.org",
+      },
+    }),
+  ).toEqual({
+    pathname: "/match/[fixtureId]",
+    params: { fixtureId: 9, tab: "stats", language: "en" },
+  });
+  expect(
+    authDestination(undefined, {
+      name: "news",
+      params: {
+        tab: "trending",
+        mode: "//example.org",
+        category: "breaking",
+        language: ["en"],
+        next: "/other",
+      },
+    }),
+  ).toEqual({ pathname: "/news", params: { tab: "latest", language: "th" } });
+});

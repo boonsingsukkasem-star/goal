@@ -1,7 +1,7 @@
 import { semanticColors } from "@goal-app/design-tokens";
 import type { RelatedNewsResponse } from "@goal-app/api-client";
 import type { NewsLanguage } from "@goal-app/contracts";
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
 
@@ -10,6 +10,7 @@ import { useAuth } from "@/lib/auth/auth-context";
 import { goalApi } from "@/lib/api";
 import { MobileNewsCard } from "@/lib/news-card";
 import { newsWarning } from "@/lib/news-status";
+import { isUuid } from "@/lib/route-ids";
 
 export function RelatedNews({
   fixtureId,
@@ -18,20 +19,30 @@ export function RelatedNews({
   fixtureId: number;
   initialLanguage?: NewsLanguage;
 }) {
-  const [language, setLanguage] = useState<NewsLanguage>(initialLanguage);
+  const { tab, newsLanguage } = useLocalSearchParams();
+  const language = newsLanguage === "en" || newsLanguage === "th" ? newsLanguage : initialLanguage;
   return (
     <View className="mt-4">
       <Text className="font-label text-xs tracking-[2px] text-accent">MATCH BRIEFING</Text>
       <Text className="mb-3 mt-1 font-headline-thai text-3xl text-foreground">
         {language === "en" ? "Related news" : "ข่าวที่เกี่ยวข้อง"}
       </Text>
-      <NewsLanguagePicker language={language} onChange={setLanguage} />
+      <NewsLanguagePicker
+        language={language}
+        onChange={(next) => {
+          router.setParams({
+            newsLanguage: next,
+            ...(tab == null && { tab: newsLanguage == null ? "overview" : "news" }),
+          });
+        }}
+      />
       <RelatedStories key={fixtureId + language} fixtureId={fixtureId} language={language} />
     </View>
   );
 }
 
 function RelatedStories({ fixtureId, language }: { fixtureId: number; language: NewsLanguage }) {
+  const origin = useLocalSearchParams();
   const { session } = useAuth();
   const [retry, setRetry] = useState(0);
   const [page, setPage] = useState<RelatedNewsResponse | null>(null);
@@ -94,6 +105,12 @@ function RelatedStories({ fixtureId, language }: { fixtureId: number; language: 
                   articleId: article.id,
                   language: article.language,
                   fixtureId: String(fixtureId),
+                  ...(origin.language === "en" && { matchLanguage: "en" }),
+                  ...((origin.tab === "ai" ||
+                    origin.tab === "stats" ||
+                    origin.tab === "lineups") && { matchTab: origin.tab }),
+                  ...(origin.tab === "ai" &&
+                    isUuid(origin.analysisId) && { analysisId: origin.analysisId }),
                 },
               })
             }

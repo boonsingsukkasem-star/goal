@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from "vitest";
 import { ApiRequestError } from "@goal-app/api-client";
 import { canCheer } from "@goal-app/config";
 import { MatchCommunityPanel } from "./match-community-panel";
+import { MatchViewContext } from "./match-view";
 
 const api = vi.hoisted(() => ({
   user: vi.fn<() => string | null>(() => null),
@@ -70,13 +71,9 @@ describe("MatchCommunityPanel", () => {
   });
   it("keeps the lineup destination when following from an alert requires login", () => {
     const html = renderToStaticMarkup(
-      <MatchCommunityPanel
-        fixtureId={42}
-        startsAt="2020-01-01T02:00:00Z"
-        teams={[]}
-        initialTab="lineups"
-        language="en"
-      />,
+      <MatchViewContext.Provider value={{ tab: "lineups", language: "en" }}>
+        <MatchCommunityPanel fixtureId={42} startsAt="2020-01-01T02:00:00Z" teams={[]} />
+      </MatchViewContext.Provider>,
     );
     expect(html).toContain("next=%2Fmatch%2F42%3Ftab%3Dlineups%26language%3Den");
   });

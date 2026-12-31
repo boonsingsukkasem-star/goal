@@ -27,7 +27,7 @@ import {
   Flash as Zap,
 } from "iconoir-react";
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { aiUnavailable, pollAiResult } from "@/components/ai/poll-ai-result";
 import { reservationTimeout, useAiReservation } from "@/components/ai/use-ai-reservation";
@@ -43,10 +43,10 @@ import { fixtureStatus } from "@/lib/fixture-status";
 import { configureGoalBrowserApi } from "@/lib/api-browser";
 
 import { comparisonHref } from "@/app/compare/comparison-link";
-import { matchAiHref } from "../match-ai-link";
+import { matchTab, matchViewHref, type MatchTab } from "../match-ai-link";
+import { MatchViewContext } from "./match-view";
 import { formatKickoff, isPreMatch } from "./match-presentation";
 
-type MatchTab = "ai" | "lineups" | "overview" | "stats";
 type Analysis = NonNullable<AiMatchAnalysisResponse["analysis"]>;
 
 const tabs: ReadonlyArray<{ icon: typeof Activity; label: string; value: MatchTab }> = [
@@ -262,6 +262,8 @@ export function freshestAnalysis(
 }
 
 export function MatchWorkspace({
+  children,
+  newsLanguage,
   fixture,
   initialAi,
   initialTab = "overview",
@@ -275,12 +277,24 @@ export function MatchWorkspace({
   language?: AiLanguage;
   analysisId?: string;
   pinned?: boolean;
+  children?: ReactNode;
+  newsLanguage?: AiLanguage;
 }) {
   const [activeTab, setActiveTab] = useState<MatchTab>(initialTab);
   const [localAi, setLocalAi] = useState<AiMatchAnalysisResponse | null>(null);
   const [followLatest, setFollowLatest] = useState(false);
   const pinnedId = followLatest ? undefined : analysisId;
-  const latestHref = matchAiHref(fixture.id, language);
+  const latestHref = matchViewHref(fixture.id, { tab: "ai", language }, newsLanguage);
+  const view = { tab: activeTab, language, analysisId: activeTab === "ai" ? pinnedId : undefined };
+  function changeTab(value: string) {
+    const tab = matchTab(value);
+    setActiveTab(tab);
+    window.history.replaceState(
+      null,
+      "",
+      matchViewHref(fixture.id, { tab, language, analysisId: pinnedId }, newsLanguage),
+    );
+  }
   // After a new reservation the server props may still refer to the notification.
   const ai =
     followLatest && localAi ? localAi : initialAi ? freshestAnalysis(initialAi, localAi) : localAi;
@@ -372,7 +386,9 @@ export function MatchWorkspace({
   function switchToLatest() {
     if (!pinned || followLatest) return;
     setFollowLatest(true);
-    window.history.replaceState(null, "", latestHref);
+    // A reservation can finish after the user has already switched tabs.
+    const current = new URLSearchParams(window.location.search);
+    if (current.get("tab") === "ai") window.history.replaceState(null, "", latestHref);
   }
 
   const requestAnalysis = async () => {
@@ -421,82 +437,85 @@ export function MatchWorkspace({
   };
 
   return (
-    <Tabs
-      className="mt-4 gap-0"
-      onValueChange={(value) => setActiveTab(value as MatchTab)}
-      value={activeTab}
-    >
-      <TabsList className="flex h-auto w-full overflow-x-auto border-x-0 border-t-0 bg-transparent p-0">
-        {tabs.map((tab) => (
-          <TabsTrigger
-            className="min-h-14 flex-1 shrink-0 border-x-0 border-t-0 border-b-2 border-transparent bg-transparent px-3 text-[0.65rem] text-muted-foreground data-[state=active]:border-primary data-[state=active]:bg-surface/50 data-[state=active]:text-primary sm:px-5 sm:text-xs"
-            key={tab.value}
-            value={tab.value}
-          >
-            <tab.icon className="hidden size-4 sm:block" /> {tab.label}
-          </TabsTrigger>
-        ))}
-      </TabsList>
+    <>
+      <Tabs className="mt-4 gap-0" onValueChange={changeTab} value={activeTab}>
+        <TabsList className="flex h-auto w-full overflow-x-auto border-x-0 border-t-0 bg-transparent p-0">
+          {tabs.map((tab) => (
+            <TabsTrigger
+              className="min-h-14 flex-1 shrink-0 border-x-0 border-t-0 border-b-2 border-transparent bg-transparent px-3 text-[0.65rem] text-muted-foreground data-[state=active]:border-primary data-[state=active]:bg-surface/50 data-[state=active]:text-primary sm:px-5 sm:text-xs"
+              key={tab.value}
+              value={tab.value}
+            >
+              <tab.icon className="hidden size-4 sm:block" /> {tab.label}
+            </TabsTrigger>
+          ))}
+        </TabsList>
 
-      <TabsContent value="overview">
-        <OverviewPanel fixture={fixture} en={language === "en"} />
-      </TabsContent>
-      <TabsContent value="lineups">
-        <LineupsPanel fixture={fixture} />
-      </TabsContent>
-      <TabsContent value="stats">
-        <StatsPanel fixture={fixture} />
-      </TabsContent>
-      <TabsContent value="ai">
-        {missingPinned ? (
-          <Alert className="mt-4">
-            <CircleAlert />
-            <AlertDescription>
-              {ai?.status === "failed"
-                ? "บทวิเคราะห์จากการแจ้งเตือนไม่พร้อมใช้งาน"
-                : "ไม่พบบทวิเคราะห์จากการแจ้งเตือน"}
-              <Link className="ml-2 text-primary underline" href={latestHref} prefetch={false}>
-                ดูผลวิเคราะห์ล่าสุด
-              </Link>
-            </AlertDescription>
-          </Alert>
-        ) : initialTab === "ai" &&
-          ai?.status === null &&
-          !ai.analysis &&
-          !polling &&
-          !requesting ? (
-          <p className="mt-4 text-sm text-muted-foreground" role="status">
-            ยังไม่มีบทวิเคราะห์ในภาษานี้
-          </p>
-        ) : null}
-        <AiTacticsPanel
-          loginNext={matchAiHref(fixture.id, language, pinnedId)}
-          analysis={ai?.analysis ?? null}
-          error={
-            error ??
-            (timedOut && !requesting
-              ? "ยังไม่ได้รับผลวิเคราะห์ ตรวจสอบงานเดิมได้โดยไม่ใช้สิทธิ์เพิ่ม"
-              : !ai && !polling && !missingPinned
-                ? "โหลดบทวิเคราะห์ไม่ได้ กรุณาตรวจสอบผลอีกครั้ง"
-                : ai?.status === "failed" && !requesting && !polling
-                  ? serviceUnavailable
-                    ? aiUnavailable
-                    : "วิเคราะห์แมตช์ไม่สำเร็จ กรุณาลองอีกครั้ง"
-                  : null)
-          }
-          fixture={fixture}
-          isWorking={requesting || polling}
-          onRequest={() => void requestAnalysis()}
-          quota={
-            quota?.revision === updatedAt && (polling || ai?.status === "completed")
-              ? quota.remaining
-              : null
-          }
-          recheck={!missingPinned && (timedOut || !ai) && (signedIn || !error)}
-          signedIn={signedIn}
-        />
-      </TabsContent>
-    </Tabs>
+        <TabsContent value="overview">
+          <OverviewPanel fixture={fixture} en={language === "en"} />
+        </TabsContent>
+        <TabsContent value="lineups">
+          <LineupsPanel fixture={fixture} />
+        </TabsContent>
+        <TabsContent value="stats">
+          <StatsPanel fixture={fixture} />
+        </TabsContent>
+        <TabsContent value="ai">
+          {missingPinned ? (
+            <Alert className="mt-4">
+              <CircleAlert />
+              <AlertDescription>
+                {ai?.status === "failed"
+                  ? "บทวิเคราะห์จากการแจ้งเตือนไม่พร้อมใช้งาน"
+                  : "ไม่พบบทวิเคราะห์จากการแจ้งเตือน"}
+                <Link className="ml-2 text-primary underline" href={latestHref} prefetch={false}>
+                  ดูผลวิเคราะห์ล่าสุด
+                </Link>
+              </AlertDescription>
+            </Alert>
+          ) : initialTab === "ai" &&
+            ai?.status === null &&
+            !ai.analysis &&
+            !polling &&
+            !requesting ? (
+            <p className="mt-4 text-sm text-muted-foreground" role="status">
+              ยังไม่มีบทวิเคราะห์ในภาษานี้
+            </p>
+          ) : null}
+          <AiTacticsPanel
+            loginNext={matchViewHref(
+              fixture.id,
+              { tab: "ai", language, analysisId: pinnedId },
+              newsLanguage,
+            )}
+            analysis={ai?.analysis ?? null}
+            error={
+              error ??
+              (timedOut && !requesting
+                ? "ยังไม่ได้รับผลวิเคราะห์ ตรวจสอบงานเดิมได้โดยไม่ใช้สิทธิ์เพิ่ม"
+                : !ai && !polling && !missingPinned
+                  ? "โหลดบทวิเคราะห์ไม่ได้ กรุณาตรวจสอบผลอีกครั้ง"
+                  : ai?.status === "failed" && !requesting && !polling
+                    ? serviceUnavailable
+                      ? aiUnavailable
+                      : "วิเคราะห์แมตช์ไม่สำเร็จ กรุณาลองอีกครั้ง"
+                    : null)
+            }
+            fixture={fixture}
+            isWorking={requesting || polling}
+            onRequest={() => void requestAnalysis()}
+            quota={
+              quota?.revision === updatedAt && (polling || ai?.status === "completed")
+                ? quota.remaining
+                : null
+            }
+            recheck={!missingPinned && (timedOut || !ai) && (signedIn || !error)}
+            signedIn={signedIn}
+          />
+        </TabsContent>
+      </Tabs>
+      <MatchViewContext.Provider value={view}>{children}</MatchViewContext.Provider>
+    </>
   );
 }
 

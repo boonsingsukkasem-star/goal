@@ -29,11 +29,12 @@ export default function MatchScreen() {
     <MatchDetail
       key={id}
       id={id}
-      aiFirst={tab === "ai"}
-      lineupsFirst={tab === "lineups"}
-      newsFirst={
-        tab === "news" ||
-        (tab !== "ai" && tab !== "lineups" && (newsLanguage === "en" || newsLanguage === "th"))
+      first={
+        tab === "ai" || tab === "lineups" || tab === "stats" || tab === "news" || tab === "overview"
+          ? tab
+          : newsLanguage === "en" || newsLanguage === "th"
+            ? "news"
+            : "overview"
       }
       newsLanguage={
         newsLanguage === "en" || (newsLanguage === undefined && language === "en") ? "en" : "th"
@@ -46,17 +47,13 @@ export default function MatchScreen() {
 
 function MatchDetail({
   id,
-  aiFirst,
-  lineupsFirst,
-  newsFirst,
+  first,
   newsLanguage,
   language,
   analysisId,
 }: {
   id: number | null;
-  aiFirst: boolean;
-  lineupsFirst: boolean;
-  newsFirst: boolean;
+  first: "ai" | "lineups" | "stats" | "news" | "overview";
   newsLanguage: "th" | "en";
   language: "th" | "en";
   analysisId?: string;
@@ -113,9 +110,7 @@ function MatchDetail({
   const aiPanel = fixture && (
     <AiMatchPanel fixtureId={fixture.id} language={language} analysisId={analysisId} />
   );
-  const related = fixture && (
-    <RelatedNews key={newsLanguage} fixtureId={fixture.id} initialLanguage={newsLanguage} />
-  );
+  const related = fixture && <RelatedNews fixtureId={fixture.id} initialLanguage={newsLanguage} />;
 
   return (
     <SafeAreaView className="flex-1 bg-background">
@@ -227,17 +222,21 @@ function MatchDetail({
                 </Link>
               )}
             </View>
-            {aiFirst && aiPanel}
-            {newsFirst && related}
-            <MatchData lineupsFirst={lineupsFirst} en={en} fixture={fixture} />
+            {first === "ai" && aiPanel}
+            {first === "news" && related}
+            <MatchData
+              first={first === "lineups" || first === "stats" ? first : undefined}
+              en={en}
+              fixture={fixture}
+            />
             <MatchCommunityPanel
               en={en}
               startsAt={fixture.startsAt}
               fixtureId={fixture.id}
               teams={fixture.participants.map(({ team }) => ({ id: team.id, name: team.name }))}
             />
-            {!aiFirst && aiPanel}
-            {!newsFirst && related}
+            {first !== "ai" && aiPanel}
+            {first !== "news" && related}
           </>
         )}
       </ScrollView>

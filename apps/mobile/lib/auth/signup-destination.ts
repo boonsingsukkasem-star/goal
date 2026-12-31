@@ -1,6 +1,7 @@
 import type { Href } from "expo-router";
 
 import { leagueHref, playerHref, teamHref } from "@/lib/football-links";
+import { feedFilters } from "@/lib/news-filters";
 import { secureSessionStorage } from "@/lib/auth/secure-storage";
 import { comparisonRouteIds, footballRouteId, isUuid } from "@/lib/route-ids";
 
@@ -26,23 +27,34 @@ function allowedDestination(pathname: unknown, params: Record<string, unknown> =
           language: params.language === "en" ? "en" : "th",
         },
       };
-    case "/news":
+    case "/news": {
+      const { mode, category } = feedFilters(params);
       return {
         pathname,
         params: {
-          tab: params.tab === "personalized" || params.tab === "trending" ? params.tab : "latest",
+          tab: mode,
+          ...(category !== "all" && { category }),
           language: params.language === "en" ? "en" : "th",
         },
       };
+    }
     case "/match/[fixtureId]": {
       const fixtureId = footballRouteId(params.fixtureId);
       if (!fixtureId) return null;
+      const news =
+        params.newsLanguage === "en" || params.newsLanguage === "th"
+          ? { newsLanguage: params.newsLanguage }
+          : {};
       if (params.tab !== "ai")
         return {
           pathname,
           params: {
             fixtureId,
-            ...(params.tab === "lineups" && { tab: "lineups" }),
+            ...news,
+            ...((params.tab === "lineups" ||
+              params.tab === "news" ||
+              params.tab === "stats" ||
+              params.tab === "overview") && { tab: params.tab }),
             ...(params.language === "en" ? { language: "en" } : {}),
           },
         };
@@ -51,6 +63,7 @@ function allowedDestination(pathname: unknown, params: Record<string, unknown> =
         params: {
           fixtureId,
           tab: "ai",
+          ...news,
           ...(params.language === "th" || params.language === "en"
             ? { language: params.language }
             : {}),
