@@ -45,6 +45,60 @@ beforeEach(() => {
   store.set.mockClear();
   auth.exchangeCodeForSession.mockReset();
 });
+it.each([
+  [signInWithPassword, auth.signInWithPassword, { status: 503 }, "auth-unavailable", ""],
+  [
+    signInWithPassword,
+    auth.signInWithPassword,
+    { code: "invalid_credentials" },
+    "invalid-credentials",
+    "",
+  ],
+  [
+    signUpWithPassword,
+    auth.signUp,
+    { code: "email_address_not_authorized" },
+    "email-delivery",
+    "&mode=signup",
+  ],
+  [
+    resendConfirmation,
+    auth.resend,
+    { code: "over_email_send_rate_limit" },
+    "auth-rate-limit",
+    "&mode=resend",
+  ],
+  [
+    requestPasswordReset,
+    auth.resetPasswordForEmail,
+    { status: 429 },
+    "auth-rate-limit",
+    "&mode=forgot",
+  ],
+] as const)(
+  "preserves a safe retry destination without provider messages (case %#)",
+  async (action, method, error, reason, mode) => {
+    const form = new FormData();
+    form.set("next", "/match/42?tab=stats");
+    form.set("email", "member@example.com");
+    form.set("displayName", "Member");
+    form.set("password", "test-password");
+    method.mockResolvedValueOnce({ data: {}, error: { ...error, message: "private details" } });
+    await expect(action(form)).rejects.toMatchObject({
+      digest: expect.stringContaining(
+        "/login?error=" + reason + "&next=%2Fmatch%2F42%3Ftab%3Dstats" + mode + ";",
+      ),
+    });
+    expect(store.set).not.toHaveBeenCalled();
+  },
+);
+it("keeps the resend form available when a confirmation link has expired", async () => {
+  await begin(false);
+  const result = await GET(request("error_code=otp_expired"));
+  expect(result.headers.get("location")).toBe(
+    "https://goal.test/login?error=callback&mode=resend&next=%2Fmatch%2F42",
+  );
+});
 it("resends an unconfirmed email without exposing it in a redirect and returns only its owner", async () => {
   const form = new FormData();
   form.set("email", "MEMBER@example.com");

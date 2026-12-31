@@ -106,6 +106,18 @@ it("warns about incomplete revocation after password reset when the cookie has b
   expect(html).toContain("ทุกอุปกรณ์");
 });
 
+it.each([
+  ["email-delivery", "ยังส่งอีเมลไปยังที่อยู่นี้ไม่ได้"],
+  ["auth-rate-limit", "ส่งคำขอถี่เกินไป"],
+  ["auth-unavailable", "เชื่อมต่อระบบบัญชีไม่ได้"],
+  ["password-reused", "กรุณาใช้รหัสผ่านใหม่ที่ต่างจากรหัสเดิม"],
+])("explains %s and preserves the requested match", async (error, message) => {
+  const html = renderToStaticMarkup(
+    await LoginPage({ searchParams: Promise.resolve({ error, next: "/match/42" }) }),
+  );
+  expect(html).toContain(message);
+  expect(html).toContain('value="/match/42"');
+});
 it("renders a generic notice for an unknown error and keeps the requested match", async () => {
   const html = renderToStaticMarkup(
     await LoginPage({

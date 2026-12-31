@@ -72,6 +72,10 @@ export async function GET(request: NextRequest) {
   }
   if (intent?.kind === "link") return noStoreRedirect(new URL("/account?error=link", request.url));
   const retry =
-    intent?.kind === "recovery" ? "/login?error=callback&mode=forgot" : "/login?error=callback";
+    intent?.kind === "recovery"
+      ? "/login?error=callback&mode=forgot"
+      : intent?.kind === "signup" || intent?.kind === "resend"
+        ? "/login?error=callback&mode=resend"
+        : "/login?error=callback";
   return noStoreRedirect(new URL(withReturnPath(retry, intent?.next ?? "/account"), request.url));
 }

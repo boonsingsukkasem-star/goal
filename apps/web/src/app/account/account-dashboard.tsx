@@ -1,6 +1,6 @@
 "use client";
 
-import { favoriteLabel } from "@goal-app/config";
+import { authNotice, favoriteLabel } from "@goal-app/config";
 import {
   ApiRequestError,
   addMyFavorite,
@@ -617,6 +617,7 @@ export function AccountDashboard({
           <AlertDescription className="text-current">
             {feedback.error
               ? (signOutWarning(feedback.error) ??
+                authNotice(feedback.error) ??
                 accountErrors.get(feedback.error) ??
                 "ดำเนินการไม่สำเร็จ กรุณาตรวจสอบข้อมูลแล้วลองใหม่")
               : feedback.reset

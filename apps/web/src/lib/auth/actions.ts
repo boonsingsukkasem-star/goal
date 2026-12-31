@@ -1,6 +1,7 @@
 "use server";
 
 import { configureGoalApi, deleteMyAccount } from "@goal-app/api-client";
+import { authNoticeCode } from "@goal-app/config";
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
 
@@ -66,9 +67,11 @@ export async function signInWithPassword(formData: FormData): Promise<void> {
   const email = value(formData, "email");
   const password = value(formData, "password");
   const supabase = await createSupabaseServerClient();
-  const { error } = await supabase.auth.signInWithPassword({ email, password });
+  const { error } = await supabase.auth
+    .signInWithPassword({ email, password })
+    .catch(() => loginError("auth-unavailable", undefined, next));
   if (error?.code === "email_not_confirmed") loginError("email-not-confirmed", "resend", next);
-  if (error) loginError("invalid-credentials", undefined, next);
+  if (error) loginError(authNoticeCode(error) ?? "invalid-credentials", undefined, next);
   redirect(next);
 }
 
@@ -82,8 +85,8 @@ export async function resendConfirmation(formData: FormData): Promise<void> {
       email,
       options: { emailRedirectTo: callbackUrl().toString() },
     })
-    .catch(() => ({ error: true }));
-  if (error) loginError("resend-failed", "resend", next);
+    .catch(() => loginError("auth-unavailable", "resend", next));
+  if (error) loginError(authNoticeCode(error) ?? "resend-failed", "resend", next);
   await rememberReturnPath({ kind: "resend", owner: emailOwner(email), next });
   redirect(withReturnPath("/login?message=check-email", next));
 }
@@ -97,12 +100,14 @@ export async function signUpWithPassword(formData: FormData): Promise<void> {
   if (password.length < 8) loginError("password-length", "signup", next);
 
   const supabase = await createSupabaseServerClient();
-  const { data, error } = await supabase.auth.signUp({
-    email,
-    options: { data: { display_name: displayName }, emailRedirectTo: callbackUrl().toString() },
-    password,
-  });
-  if (error) loginError("signup-failed", "signup", next);
+  const { data, error } = await supabase.auth
+    .signUp({
+      email,
+      options: { data: { display_name: displayName }, emailRedirectTo: callbackUrl().toString() },
+      password,
+    })
+    .catch(() => loginError("auth-unavailable", "signup", next));
+  if (error) loginError(authNoticeCode(error) ?? "signup-failed", "signup", next);
   if (data.session) redirect(next);
   await rememberReturnPath({ kind: "signup", owner: data.user?.id ?? "", next });
   redirect(`/login?message=check-email&next=${encodeURIComponent(next)}`);
@@ -133,10 +138,12 @@ export async function requestPasswordReset(formData: FormData): Promise<void> {
   const next = authReturnPath(formData.get("next"));
 
   const supabase = await createSupabaseServerClient();
-  const { error } = await supabase.auth.resetPasswordForEmail(email, {
-    redirectTo: callbackUrl().toString(),
-  });
-  if (error) loginError("reset-request", "forgot", next);
+  const { error } = await supabase.auth
+    .resetPasswordForEmail(email, {
+      redirectTo: callbackUrl().toString(),
+    })
+    .catch(() => loginError("auth-unavailable", "forgot", next));
+  if (error) loginError(authNoticeCode(error) ?? "reset-request", "forgot", next);
   await rememberReturnPath({ kind: "recovery", owner: emailOwner(email), next });
   redirect(withReturnPath("/login?message=reset-email", next));
 }
@@ -148,8 +155,8 @@ export async function requestAccountPasswordReset(formData: FormData): Promise<v
     .resetPasswordForEmail(user.email, {
       redirectTo: callbackUrl().toString(),
     })
-    .catch(() => ({ error: true }));
-  if (error) redirect("/account?error=reset-request");
+    .catch(() => redirect("/account?error=auth-unavailable"));
+  if (error) redirect("/account?error=" + (authNoticeCode(error) ?? "reset-request"));
   await rememberReturnPath({ kind: "recovery", owner: emailOwner(user.email), next: "/account" });
   redirect("/account?reset=sent");
 }
@@ -172,8 +179,10 @@ export async function updatePassword(formData: FormData): Promise<void> {
   ) {
     loginError("reset-session", "forgot");
   }
-  const { error } = await supabase.auth.updateUser({ password });
-  if (error) loginError("password-update", "reset", next);
+  const { error } = await supabase.auth
+    .updateUser({ password })
+    .catch(() => loginError("auth-unavailable", "reset", next));
+  if (error) loginError(authNoticeCode(error) ?? "password-update", "reset", next);
   store.set(resetOwnerCookie, "", { ...callbackCookieOptions, path: "/login", maxAge: 0 });
   await endSession(supabase, "global", next);
   redirect(withReturnPath("/login?message=password-updated", next));

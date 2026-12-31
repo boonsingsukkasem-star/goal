@@ -1,3 +1,4 @@
+import { authNotice } from "@goal-app/config";
 import { AppleMac, Facebook, Google, Lock as LockKeyhole, ShieldCheck } from "iconoir-react";
 import type { Metadata } from "next";
 import Image from "next/image";
@@ -37,7 +38,6 @@ const errorMessages: Record<string, string> = {
   "display-name": "กรุณากรอกชื่อที่แสดงไม่เกิน 80 ตัวอักษร",
   "email-not-confirmed": "กรุณายืนยันอีเมลก่อนเข้าสู่ระบบ โดยเปิดลิงก์เดิมหรือขอลิงก์ใหม่",
   "resend-failed": "ส่งลิงก์ยืนยันไม่ได้ กรุณาตรวจสอบอีเมลแล้วลองอีกครั้งในภายหลัง",
-  "invalid-credentials": "อีเมลหรือรหัสผ่านไม่ถูกต้อง",
   "invalid-provider": "ช่องทางเข้าสู่ระบบไม่ถูกต้อง",
   "oauth-start": "ไม่สามารถเริ่มการเข้าสู่ระบบด้วยบัญชีภายนอกได้",
   "password-length": "รหัสผ่านต้องมีอย่างน้อย 8 ตัวอักษร",
@@ -58,7 +58,7 @@ const messageContent: Record<string, { body: string; title: string }> = {
     title: "เปลี่ยนรหัสผ่านแล้ว",
   },
   "reset-email": {
-    body: "หากอีเมลนี้มีบัญชีอยู่ ระบบจะส่งลิงก์สำหรับตั้งรหัสผ่านใหม่ให้คุณ",
+    body: "หากอีเมลนี้มีบัญชีอยู่ ให้เปิดลิงก์ในอีเมลด้วยเบราว์เซอร์นี้เพื่อตั้งรหัสผ่านใหม่",
     title: "ตรวจสอบอีเมลของคุณ",
   },
 };
@@ -192,6 +192,7 @@ export default async function LoginPage({
   const emailEnabled = auth?.email !== false;
   const error =
     logoutWarning ??
+    authNotice(params.error) ??
     (params.error
       ? typeof params.error === "string" && Object.hasOwn(errorMessages, params.error)
         ? errorMessages[params.error]

@@ -101,7 +101,7 @@ export function authDestination(next: unknown, previous?: Previous, language?: u
 }
 
 async function remember(storageKey: string, owner: string | undefined, destination: Href) {
-  if (!owner || destination === "/account") return;
+  if (!owner) return;
   await secureSessionStorage.setItem(
     storageKey,
     JSON.stringify({ owner, destination, expires: Date.now() + lifetime }),
@@ -128,6 +128,42 @@ export async function clearAuthDestinations() {
   );
 }
 
+function readPending(raw: string | null) {
+  if (!raw) return null;
+  const { owner, expires, destination } = JSON.parse(raw);
+  if (typeof owner !== "string" || !owner || !Number.isFinite(expires) || expires <= Date.now())
+    return null;
+  const target =
+    destination === "/account"
+      ? destination
+      : allowedDestination(destination?.pathname, destination?.params);
+  return target ? { owner, destination: target } : null;
+}
+
+// A failed deep link cannot choose the action, destination or email address.
+// Keep the original owner check even if a different address is typed on retry.
+export async function pendingEmailRetry() {
+  try {
+    for (const name of [key, resendKey, recoveryKey]) {
+      const raw = await secureSessionStorage.getItem(name);
+      const pending = readPending(raw);
+      if (!pending) continue;
+      const destination = pending.destination;
+      return {
+        recovery: name === recoveryKey,
+        en: typeof destination === "object" && destination.params?.language === "en",
+        async renew() {
+          if ((await secureSessionStorage.getItem(name)) === raw)
+            await remember(name, pending.owner, destination);
+        },
+      };
+    }
+  } catch {
+    // Storage is optional. The sign-in screen still offers both email actions.
+  }
+  return null;
+}
+
 async function consume(
   storageKey: string,
   account: string | undefined,
@@ -140,11 +176,8 @@ async function consume(
       account = resendEmail.trim().toLowerCase();
     }
     await clearAuthDestinations();
-    if (!pending) return "/account";
-    const { expires, destination, owner } = JSON.parse(pending);
-    if (account && owner === account && Number.isFinite(expires) && expires > Date.now()) {
-      return allowedDestination(destination.pathname, destination.params) ?? "/account";
-    }
+    const saved = readPending(pending);
+    if (account && saved?.owner === account) return saved.destination;
   } catch {
     // A missing or unreadable return path must not invalidate a confirmed login.
   }

@@ -1,13 +1,16 @@
+import { authNotice, authNoticeCode } from "@goal-app/config";
 import { semanticColors } from "@goal-app/design-tokens";
 import { Link, router, useLocalSearchParams, type Href } from "expo-router";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, Text, TextInput } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-import { browserDestination, callbackOwner, exchangeCallback } from "@/lib/auth/oauth";
+import { browserDestination, callbackOwner, exchangeCallback, redirectTo } from "@/lib/auth/oauth";
+import { authHref } from "@/lib/football-links";
 import {
   consumeRecoveryDestination,
   consumeSignupDestination,
+  pendingEmailRetry,
 } from "@/lib/auth/signup-destination";
 import { getSupabaseClient } from "@/lib/auth/supabase";
 
@@ -21,18 +24,20 @@ export default function AuthCallback() {
 }
 
 function CallbackForm({ code }: { code?: string }) {
+  const [retry, setRetry] = useState<Awaited<ReturnType<typeof pendingEmailRetry>>>(null);
   const [state, setState] = useState<"checking" | "invalid" | "recovery">("checking");
   const [recovery, setRecovery] = useState<{ owner: string; destination: Href } | null>(null);
   const destination = recovery?.destination;
   const en =
-    typeof destination === "object" &&
-    "params" in destination &&
-    destination.params?.language === "en";
+    retry?.en ??
+    (typeof destination === "object" &&
+      "params" in destination &&
+      destination.params?.language === "en");
   const [password, setPassword] = useState("");
   const [confirmation, setConfirmation] = useState("");
   const mismatch = password !== confirmation;
   const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [failure, setFailure] = useState("");
   useEffect(() => {
     let active = true;
     async function finish() {
@@ -49,7 +54,10 @@ function CallbackForm({ code }: { code?: string }) {
         if (!active) return;
         const user = session?.data.session?.user;
         const owner = callbackOwner(code);
-        if (owner && user && owner !== user.id) throw new Error("Session changed");
+        if (owner && user && owner !== user.id) {
+          setState("invalid");
+          return;
+        }
         if (recovering) {
           if (!user) throw new Error("Recovery session unavailable");
           const destination = await consumeRecoveryDestination(user.email);
@@ -66,7 +74,11 @@ function CallbackForm({ code }: { code?: string }) {
         const destination = await consumeSignupDestination(user?.id, user?.email);
         if (active) router.replace(destination);
       } catch {
-        if (active) setState("invalid");
+        const pending = await pendingEmailRetry();
+        if (active) {
+          setRetry(pending);
+          setState("invalid");
+        }
       }
     }
     void finish();
@@ -88,8 +100,13 @@ function CallbackForm({ code }: { code?: string }) {
       const { error } = await client.auth.updateUser({ password });
       if (error) throw error;
       router.replace(recovery.destination);
-    } catch {
-      setFailed(true);
+    } catch (error) {
+      setFailure(
+        authNotice(authNoticeCode(error), en) ??
+          (en
+            ? "Could not change your password. Try again."
+            : "เปลี่ยนรหัสผ่านไม่ได้ กรุณาลองอีกครั้ง"),
+      );
     } finally {
       setBusy(false);
     }
@@ -106,10 +123,13 @@ function CallbackForm({ code }: { code?: string }) {
         ) : state === "invalid" ? (
           <>
             <Text className="font-body-thai text-foreground">
-              ลิงก์ไม่ถูกต้องหรือหมดอายุ กรุณาขอลิงก์ใหม่และเปิดบนอุปกรณ์เดิม
+              {en
+                ? "This link is invalid or expired. Request a new one and open it on this device."
+                : "ลิงก์ไม่ถูกต้องหรือหมดอายุ กรุณาขอลิงก์ใหม่และเปิดบนอุปกรณ์เดิม"}
             </Text>
-            <Link className="font-body-thai text-primary" replace href="/auth">
-              กลับไปเข้าสู่ระบบ
+            {retry && <RetryEmail retry={retry} />}
+            <Link className="font-body-thai text-primary" replace href={authHref(en)}>
+              {en ? "Back to sign in" : "กลับไปเข้าสู่ระบบ"}
             </Link>
           </>
         ) : (
@@ -124,7 +144,10 @@ function CallbackForm({ code }: { code?: string }) {
               secureTextEntry
               placeholder={en ? "New password (8+ characters)" : "รหัสผ่านใหม่อย่างน้อย 8 ตัวอักษร"}
               placeholderTextColor={semanticColors.muted}
-              onChangeText={setPassword}
+              onChangeText={(value) => {
+                setFailure("");
+                setPassword(value);
+              }}
               value={password}
             />
             <TextInput
@@ -142,11 +165,9 @@ function CallbackForm({ code }: { code?: string }) {
                 {en ? "Passwords do not match." : "รหัสผ่านไม่ตรงกัน"}
               </Text>
             ) : (
-              failed && (
-                <Text className="font-body-thai text-primary">
-                  {en
-                    ? "Could not change your password. Try again."
-                    : "เปลี่ยนรหัสผ่านไม่ได้ กรุณาลองอีกครั้ง"}
+              !!failure && (
+                <Text accessibilityRole="alert" className="font-body-thai text-primary">
+                  {failure}
                 </Text>
               )
             )}
@@ -163,5 +184,95 @@ function CallbackForm({ code }: { code?: string }) {
         )}
       </ScrollView>
     </SafeAreaView>
+  );
+}
+
+function RetryEmail({
+  retry,
+}: {
+  retry: NonNullable<Awaited<ReturnType<typeof pendingEmailRetry>>>;
+}) {
+  const { en, recovery } = retry;
+  const [email, setEmail] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [sent, setSent] = useState(false);
+  const [failure, setFailure] = useState("");
+  async function send() {
+    const address = email.trim();
+    if (!address || busy) return;
+    setBusy(true);
+    setFailure("");
+    try {
+      const client = getSupabaseClient();
+      if (!client) throw new Error("Unavailable");
+      const { error } = recovery
+        ? await client.auth.resetPasswordForEmail(address, { redirectTo })
+        : await client.auth.resend({
+            type: "signup",
+            email: address,
+            options: { emailRedirectTo: redirectTo },
+          });
+      if (error) throw error;
+      await retry.renew().catch(() => undefined);
+      setSent(true);
+    } catch (error) {
+      setFailure(
+        authNotice(authNoticeCode(error), en) ??
+          (en
+            ? "Could not send the link. Try again later."
+            : "ส่งลิงก์ไม่ได้ กรุณาลองอีกครั้งในภายหลัง"),
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+  if (sent)
+    return (
+      <Text accessibilityLiveRegion="polite" className="font-body-thai text-foreground">
+        {en
+          ? "Check your email. Open the new link on this device if it arrives."
+          : "ตรวจสอบอีเมลของคุณ หากได้รับลิงก์ใหม่ ให้เปิดบนอุปกรณ์นี้"}
+      </Text>
+    );
+  return (
+    <>
+      <TextInput
+        editable={!busy}
+        autoCapitalize="none"
+        autoComplete="email"
+        keyboardType="email-address"
+        className="rounded-sm border border-border bg-surface p-4 font-body text-foreground"
+        placeholder="Email"
+        accessibilityLabel="Email"
+        placeholderTextColor={semanticColors.muted}
+        value={email}
+        onChangeText={setEmail}
+      />
+      {!!failure && (
+        <Text accessibilityRole="alert" className="font-body-thai text-primary">
+          {failure}
+        </Text>
+      )}
+      <Pressable
+        accessibilityRole="button"
+        disabled={busy || !email.trim()}
+        onPress={() => void send()}
+        className="items-center rounded-sm bg-primary p-4 disabled:opacity-50"
+      >
+        {busy ? (
+          <ActivityIndicator color={semanticColors.onPrimary} />
+        ) : (
+          <Text className="font-body-thai text-primary-foreground">
+            {recovery
+              ? en
+                ? "Send new reset link"
+                : "ส่งลิงก์ตั้งรหัสผ่านใหม่"
+              : en
+                ? "Resend confirmation email"
+                : "ส่งลิงก์ยืนยันอีเมลอีกครั้ง"}
+          </Text>
+        )}
+      </Pressable>
+    </>
   );
 }

@@ -1,3 +1,4 @@
+import { authNotice, authNoticeCode } from "@goal-app/config";
 import { semanticColors } from "@goal-app/design-tokens";
 import { profileAvatarSchema } from "@goal-app/contracts";
 import { Link, router, useIsFocused, useLocalSearchParams } from "expo-router";
@@ -137,23 +138,29 @@ export default function AccountScreen() {
       await clearAuthDestinations();
       const { error } = await client.auth.resetPasswordForEmail(current.user.email, { redirectTo });
       if (error) throw error;
-      if (en)
-        await rememberRecoveryDestination(current.user.email, {
-          pathname: "/account",
-          params: { language: "en" },
-        }).catch(() => undefined);
+      await rememberRecoveryDestination(
+        current.user.email,
+        en
+          ? {
+              pathname: "/account",
+              params: { language: "en" },
+            }
+          : "/account",
+      ).catch(() => undefined);
       setPasswordNotice({
         owner,
         text: en
           ? "Open the email link on this device to change your password."
           : "เปิดลิงก์ในอีเมลบนอุปกรณ์นี้เพื่อเปลี่ยนรหัสผ่าน",
       });
-    } catch {
+    } catch (error) {
       setPasswordNotice({
         owner,
-        text: en
-          ? "Could not send the password reset link. Try again."
-          : "ส่งลิงก์เปลี่ยนรหัสผ่านไม่ได้ กรุณาลองอีกครั้ง",
+        text:
+          authNotice(authNoticeCode(error), en) ??
+          (en
+            ? "Could not send the password reset link. Try again."
+            : "ส่งลิงก์เปลี่ยนรหัสผ่านไม่ได้ กรุณาลองอีกครั้ง"),
       });
     } finally {
       setBusy(false);

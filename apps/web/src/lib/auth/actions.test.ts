@@ -136,6 +136,28 @@ describe("web account actions", () => {
     );
   });
 
+  it("can retry another password without requesting another recovery email", async () => {
+    auth.updateUser.mockResolvedValueOnce({ error: { code: "same_password" } });
+    await expect(updatePassword(resetForm())).rejects.toThrow(
+      "/login?error=password-reused&mode=reset",
+    );
+    expect(store.set).not.toHaveBeenCalled();
+    expect(auth.signOut).not.toHaveBeenCalled();
+  });
+  it("handles a rejected email request and avoids claiming it was sent", async () => {
+    auth.resetPasswordForEmail.mockRejectedValueOnce(new Error("network failure"));
+    await expect(requestPasswordReset(new FormData())).rejects.toThrow(
+      "/login?error=auth-unavailable&mode=forgot",
+    );
+    expect(store.set).not.toHaveBeenCalled();
+    auth.resetPasswordForEmail.mockResolvedValueOnce({
+      error: { code: "email_address_not_authorized" },
+    });
+    await expect(requestAccountPasswordReset(accountForm())).rejects.toThrow(
+      "/account?error=email-delivery",
+    );
+  });
+
   it("cannot change a different user's password if another tab replaced the session", async () => {
     store.get.mockReturnValue({ value: "other" });
     await expect(updatePassword(resetForm())).rejects.toThrow("/login?error=reset-session");

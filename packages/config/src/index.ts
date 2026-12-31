@@ -9,6 +9,57 @@ export const appConfig = {
 
 export const defaultTimeZone = "Asia/Bangkok";
 
+// Only these public reasons may cross redirects or reach UI. Never display a
+// provider message, or disclose whether an email address belongs to an account.
+const authNotices = {
+  "email-delivery": [
+    "ยังส่งอีเมลไปยังที่อยู่นี้ไม่ได้ กรุณาตรวจสอบอีเมลหรือติดต่อทีมช่วยเหลือ",
+    "Email delivery to this address is unavailable. Check the address or contact support.",
+  ],
+  "email-invalid": ["กรุณาตรวจสอบรูปแบบอีเมล", "Check the email address format."],
+  "auth-rate-limit": [
+    "ส่งคำขอถี่เกินไป กรุณารอสักครู่แล้วลองอีกครั้ง",
+    "Too many requests. Wait a moment and try again.",
+  ],
+  "auth-unavailable": [
+    "เชื่อมต่อระบบบัญชีไม่ได้ กรุณาลองอีกครั้งในภายหลัง",
+    "Could not reach the account service. Please try again later.",
+  ],
+  "password-reused": [
+    "กรุณาใช้รหัสผ่านใหม่ที่ต่างจากรหัสเดิม",
+    "Choose a password different from your current one.",
+  ],
+  "password-weak": [
+    "กรุณาใช้รหัสผ่านที่ยาวขึ้นและคาดเดายากขึ้น",
+    "Choose a longer, harder-to-guess password.",
+  ],
+  "invalid-credentials": ["อีเมลหรือรหัสผ่านไม่ถูกต้อง", "Incorrect email or password."],
+} as const;
+
+export function authNoticeCode(error: unknown): keyof typeof authNotices | undefined {
+  if (!error || typeof error !== "object") return;
+  const { code, status, name } = error as { code?: unknown; status?: unknown; name?: unknown };
+  if (status === 429 || code === "over_request_rate_limit" || code === "over_email_send_rate_limit")
+    return "auth-rate-limit";
+  if (code === "email_address_not_authorized") return "email-delivery";
+  if (code === "email_address_invalid") return "email-invalid";
+  if (code === "same_password") return "password-reused";
+  if (code === "weak_password") return "password-weak";
+  if (code === "invalid_credentials") return "invalid-credentials";
+  if (
+    code === "request_timeout" ||
+    name === "AuthRetryableFetchError" ||
+    status === 0 ||
+    (typeof status === "number" && status >= 500)
+  )
+    return "auth-unavailable";
+}
+
+export function authNotice(code: unknown, en = false) {
+  if (typeof code === "string" && Object.hasOwn(authNotices, code))
+    return authNotices[code as keyof typeof authNotices][en ? 1 : 0];
+}
+
 type LeagueLabel = { name: string; country?: string };
 
 export function leagueLabel(league: LeagueLabel) {

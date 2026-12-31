@@ -1,3 +1,4 @@
+import { authNotice, authNoticeCode } from "@goal-app/config";
 import { semanticColors } from "@goal-app/design-tokens";
 import { router, useLocalSearchParams, useNavigation } from "expo-router";
 import { Apple, ArrowLeft, Facebook, Google } from "iconoir-react-native";
@@ -73,11 +74,12 @@ export default function AuthScreen() {
           router.replace(authDestination(next, undefined, language));
         else router.back();
       }
-    } catch {
+    } catch (error) {
       setMessage(
-        en
-          ? "Check your details and try again."
-          : "ทำรายการไม่สำเร็จ กรุณาตรวจสอบข้อมูลแล้วลองอีกครั้ง",
+        authNotice(authNoticeCode(error), en) ??
+          (en
+            ? "Check your details and try again."
+            : "ทำรายการไม่สำเร็จ กรุณาตรวจสอบข้อมูลแล้วลองอีกครั้ง"),
       );
     } finally {
       setBusy(false);
@@ -143,12 +145,13 @@ export default function AuthScreen() {
         email: email.trim(),
         options: { emailRedirectTo: redirectTo },
       })
-      .catch(() => ({ error: true }));
+      .catch((error: unknown) => ({ error: error ?? true }));
     if (error) {
       setMessage(
-        en
-          ? "Could not send the confirmation link. Check your email address and try again later."
-          : "ส่งลิงก์ยืนยันไม่ได้ กรุณาตรวจสอบอีเมลแล้วลองอีกครั้งในภายหลัง",
+        authNotice(authNoticeCode(error), en) ??
+          (en
+            ? "Could not send the confirmation link. Check your email address and try again later."
+            : "ส่งลิงก์ยืนยันไม่ได้ กรุณาตรวจสอบอีเมลแล้วลองอีกครั้งในภายหลัง"),
       );
       return false;
     }

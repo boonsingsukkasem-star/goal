@@ -44,7 +44,7 @@ const mockExchange =
   jest.fn<
     (code: string) => Promise<{ data: { session: object; redirectType?: string }; error: null }>
   >();
-const mockUpdate = jest.fn(async () => ({ error: null }));
+const mockUpdate = jest.fn(async () => ({ error: null as null | { code: string } }));
 jest.mock("expo-auth-session", () => ({ makeRedirectUri: () => "goal://auth/callback" }));
 jest.mock("expo-web-browser", () => ({
   maybeCompleteAuthSession: jest.fn(),
@@ -182,6 +182,36 @@ async function enterNewPassword(code: string, en = false) {
   return screen;
 }
 describe("mobile auth callback", () => {
+  it("explains delivery restrictions and throttling in English without displaying provider details", async () => {
+    const screen = await renderRouter(routes, { initialUrl: "/auth?language=en" });
+    await fireEvent.changeText(screen.getByPlaceholderText("Email"), "member@example.com");
+    mockResend.mockResolvedValueOnce({
+      error: Object.assign(new Error("private details"), { code: "email_address_not_authorized" }),
+    });
+    await fireEvent.press(screen.getByText("Resend confirmation email"));
+    expect(await screen.findByText(/Email delivery to this address is unavailable/)).toBeTruthy();
+    expect(screen.queryByText(/private details/)).toBeNull();
+    mockRequest.mockRejectedValueOnce({ status: 429 });
+    await fireEvent.press(screen.getByText("Forgot password?"));
+    expect(await screen.findByText(/Too many requests/)).toBeTruthy();
+  });
+  it("lets a member retry a reused password on the same recovery form", async () => {
+    const screen = await enterNewPassword("reused-password");
+    mockUpdate.mockResolvedValueOnce({ error: { code: "same_password" } });
+    await fireEvent.press(screen.getByText("บันทึกรหัสผ่าน"));
+    expect(await screen.findByText(/กรุณาใช้รหัสผ่านใหม่ที่ต่างจากรหัสเดิม/)).toBeTruthy();
+    await fireEvent.changeText(
+      screen.getByPlaceholderText("รหัสผ่านใหม่อย่างน้อย 8 ตัวอักษร"),
+      "another-password",
+    );
+    await fireEvent.changeText(
+      screen.getByPlaceholderText("ยืนยันรหัสผ่านใหม่"),
+      "another-password",
+    );
+    expect(screen.queryByText(/ต่างจากรหัสเดิม/)).toBeNull();
+    await fireEvent.press(screen.getByText("บันทึกรหัสผ่าน"));
+    expect(await screen.findByText("MY PROFILE")).toBeTruthy();
+  });
   it.each([
     ["/news?mode=personalized&language=en", "READ personalized en all"],
     ["/news?tab=personalized&language=th", "READ personalized th all"],
@@ -208,6 +238,53 @@ describe("mobile auth callback", () => {
     await fireEvent.press(screen.getByText("CREATE ACCOUNT"));
     expect(mockSignup).not.toHaveBeenCalled();
     expect(screen.getByText("Enter a display name.")).toBeTruthy();
+  });
+  it("requests a replacement confirmation without trusting callback parameters or displaying the stored account", async () => {
+    await signup("/auth?next=community&language=en");
+    const screen = await renderRouter(routes, {
+      initialUrl: "/auth/callback?error_code=otp_expired&language=th&next=account",
+    });
+    expect(await screen.findByText(/This link is invalid or expired/)).toBeTruthy();
+    expect(screen.getByPlaceholderText("Email").props.value).toBe("");
+    expect(mockResend).not.toHaveBeenCalled();
+    await fireEvent.changeText(screen.getByPlaceholderText("Email"), "member@example.com");
+    await fireEvent.press(screen.getByText("Resend confirmation email"));
+    expect(await screen.findByText(/Open the new link/)).toBeTruthy();
+    expect(mockResend).toHaveBeenCalledWith({
+      type: "signup",
+      email: "member@example.com",
+      options: { emailRedirectTo: "goal://auth/callback" },
+    });
+    await screen.unmount();
+    mockExchange.mockResolvedValueOnce({ data: { session: {} }, error: null });
+    const after = await renderRouter(routes, { initialUrl: "/auth/callback?code=retry-confirmed" });
+    expect(await after.findByText("MY COMMUNITY EN")).toBeTruthy();
+  });
+  it("keeps recovery separate from signup, retries a throttled email and resumes the original match", async () => {
+    const id = "e1b36b79-56f4-4324-b19a-69cb25046a22";
+    await reset("/match/42?tab=ai&language=en&analysisId=" + id);
+    const screen = await renderRouter(routes, {
+      initialUrl: "/auth/callback?error=denied&next=account",
+    });
+    const button = await screen.findByText("Send new reset link");
+    expect(screen.queryByText("Resend confirmation email")).toBeNull();
+    await fireEvent.changeText(screen.getByPlaceholderText("Email"), "MEMBER@example.com");
+    mockRequest.mockRejectedValueOnce({ status: 429 });
+    await fireEvent.press(button);
+    expect(await screen.findByText(/Too many requests/)).toBeTruthy();
+    await fireEvent.press(screen.getByText("Send new reset link"));
+    expect(await screen.findByText(/Open the new link/)).toBeTruthy();
+    await screen.unmount();
+    const after = await enterNewPassword("retry-recovery", true);
+    await fireEvent.press(after.getByText("Save password"));
+    expect(await after.findByText("ACCESS MATCH 42 en " + id)).toBeTruthy();
+  });
+  it("does not offer an email action without a recent request from this device", async () => {
+    const screen = await renderRouter(routes, {
+      initialUrl: "/auth/callback?error=denied&mode=recovery&language=en",
+    });
+    expect(await screen.findByText(/ลิงก์ไม่ถูกต้อง/)).toBeTruthy();
+    expect(screen.queryByPlaceholderText("Email")).toBeNull();
   });
   it("rejects email callbacks containing an empty error parameter", async () => {
     const screen = await renderRouter(routes, {

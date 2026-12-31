@@ -137,6 +137,7 @@ describe("Account actions", () => {
       redirectTo: "goal://auth/callback",
     });
     expect(mockClear).toHaveBeenCalled();
+    expect(mockRemember).toHaveBeenCalledWith("member@example.com", "/account");
     mockReset.mockResolvedValueOnce({ error: new Error("offline") });
     await fireEvent.press(screen.getByText("เปลี่ยนรหัสผ่าน"));
     expect(await screen.findByText(/ส่งลิงก์เปลี่ยนรหัสผ่านไม่ได้/)).toBeTruthy();
