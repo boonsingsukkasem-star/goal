@@ -1,4 +1,5 @@
 import { ApiRequestError } from "@goal-app/api-client";
+import { canRetryMatchDetails } from "@goal-app/config";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 
@@ -61,9 +62,13 @@ export default async function MatchPage({
 
   return (
     <>
-      <LiveRefresh intervalMs={matchRefreshInterval(fixture)} />
       <main className="mx-auto flex min-h-screen w-full max-w-[1440px] flex-col px-4 py-6 md:px-8 md:py-8">
         <MatchHero fixture={fixture} en={language === "en"} />
+        <LiveRefresh
+          intervalMs={matchRefreshInterval(fixture)}
+          retryable={canRetryMatchDetails(fixture)}
+          en={language === "en"}
+        />
         <MatchWorkspace
           key={`${id}:${initialTab}:${language}:${analysisId ?? (pinned ? "invalid" : "latest")}`}
           fixture={fixture}

@@ -1,6 +1,7 @@
 import { semanticColors } from "@goal-app/design-tokens";
 import {
   canShowMatchScore,
+  canRetryMatchDetails,
   hasConfirmedKickoff,
   savedScoreLabel,
   shootoutLabel,
@@ -69,6 +70,7 @@ function MatchDetail({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<"not_found" | "unavailable" | null>(null);
   const [retryKey, setRetryKey] = useState(0);
+  const [refreshing, setRefreshing] = useState(false);
 
   useEffect(() => {
     if (!focused) return;
@@ -81,6 +83,7 @@ function MatchDetail({
     let active = true;
     let timer: ReturnType<typeof setTimeout>;
     const refresh = async () => {
+      setRefreshing(true);
       try {
         const value = await goalApi.getFootballFixture(id);
         if (!active) return;
@@ -98,7 +101,10 @@ function MatchDetail({
           timer = setTimeout(refresh, 60_000);
         }
       } finally {
-        if (active) setLoading(false);
+        if (active) {
+          setRefreshing(false);
+          setLoading(false);
+        }
       }
     };
     void refresh();
@@ -157,11 +163,26 @@ function MatchDetail({
                   : "ข้อมูลจากคลังการแข่งขัน ไม่มีการอัปเดตสด"}
               </Text>
             )}
-            {(error === "unavailable" ||
-              Object.values(fixture.dataStatus ?? {}).some(({ state }) => state === "error")) && (
-              <Pressable className="mt-4" onPress={() => setRetryKey((n) => n + 1)}>
+            {(error === "unavailable" || canRetryMatchDetails(fixture)) && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ busy: refreshing, disabled: refreshing }}
+                disabled={refreshing}
+                className="mt-4 min-h-11 justify-center"
+                onPress={() => setRetryKey((n) => n + 1)}
+              >
                 <Text className="font-body-thai text-primary">
-                  {en ? "Could not update match details · Retry" : "อัปเดตข้อมูลไม่ได้ · ลองใหม่"}
+                  {refreshing
+                    ? en
+                      ? "Refreshing…"
+                      : "กำลังโหลด…"
+                    : error === "unavailable" || !fixture.detailIssue
+                      ? en
+                        ? "Could not update match details · Retry"
+                        : "อัปเดตข้อมูลไม่ได้ · ลองใหม่"
+                      : en
+                        ? "Refresh match details"
+                        : "โหลดรายละเอียดอีกครั้ง"}
                 </Text>
               </Pressable>
             )}

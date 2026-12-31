@@ -562,40 +562,53 @@ describe("FootballReadService", () => {
     ).resolves.toMatchObject({ availability: { state: "unsupported" }, data: [] });
   });
 
-  it("keeps the match readable when optional statistics fail and normalizes database timestamps", async () => {
-    const row = {
-      id: 7,
-      league: { id: 8, name: "League", image_url: null },
-      name: "Home vs Away",
-      home_score: 1,
-      away_score: 0,
-      is_live: false,
-      season_id: 9,
-      starts_at: "2026-09-18T00:00:00Z",
-      state_id: 5,
-      state_code: "FT",
-      state_name: "Finished",
-      length_minutes: null,
-      result_info: null,
-      data_status: { events: { state: "available", checkedAt: "2026-09-18T01:00:00+00:00" } },
-    };
-    const failed = queryResult([]);
-    failed.then = (resolve) => resolve({ data: null, error: { code: "57014" } });
-    const from = vi.fn((table: string) =>
-      table === "football_fixtures"
-        ? queryResult(row)
-        : table === "football_fixture_statistics"
-          ? failed
-          : queryResult([]),
-    );
-    const result = await service({ from } as unknown as Partial<SupabaseClient>).getFixture(7);
-    expect(result.homeScore).toBe(1);
-    expect(result.statistics).toEqual([]);
-    expect(result.dataStatus).toMatchObject({
-      statistics: { state: "error" },
-      events: { checkedAt: "2026-09-18T01:00:00.000Z" },
-    });
-  });
+  it.each([true, false])(
+    "preserves zeros, ignores missing statistics and normalizes timestamps (failure %s)",
+    async (failure) => {
+      const row = {
+        id: 7,
+        league: { id: 8, name: "League", image_url: null },
+        name: "Home vs Away",
+        home_score: 1,
+        away_score: 0,
+        is_live: false,
+        season_id: 9,
+        starts_at: "2026-09-18T00:00:00Z",
+        state_id: 5,
+        state_code: "FT",
+        state_name: "Finished",
+        length_minutes: null,
+        result_info: null,
+        data_status: { events: { state: "available", checkedAt: "2026-09-18T01:00:00+00:00" } },
+      };
+      const failed = queryResult([]);
+      failed.then = (resolve) => resolve({ data: null, error: { code: "57014" } });
+      const from = vi.fn((table: string) =>
+        table === "football_fixtures"
+          ? queryResult(row)
+          : table === "football_fixture_statistics"
+            ? failure
+              ? failed
+              : queryResult(
+                  [0, null, " ", "0%"].map((value, i) => ({
+                    type_id: i + 1,
+                    type_code: "SHOTS",
+                    type_name: "Shots",
+                    team_id: 12,
+                    value,
+                  })),
+                )
+            : queryResult([]),
+      );
+      const result = await service({ from } as unknown as Partial<SupabaseClient>).getFixture(7);
+      expect(result.homeScore).toBe(1);
+      expect(result.statistics.map((row) => row.value)).toEqual(failure ? [] : [0, "0%"]);
+      expect(result.dataStatus).toMatchObject({
+        ...(failure ? { statistics: { state: "error" } } : {}),
+        events: { checkedAt: "2026-09-18T01:00:00.000Z" },
+      });
+    },
+  );
 
   it("filters teams through an indexed relation without loading every historical fixture ID", async () => {
     const fixtureQuery = queryResult([]);

@@ -473,13 +473,19 @@ export class FootballReadService {
         location: row.location,
         teamId: row.team_id,
       })),
-      statistics: (statistics.data ?? []).map((row) => ({
-        teamId: row.team_id,
-        typeCode: row.type_code,
-        typeId: row.type_id,
-        typeName: row.type_name,
-        value: typeof row.value === "number" || typeof row.value === "string" ? row.value : null,
-      })),
+      statistics: (statistics.data ?? []).flatMap((row) => {
+        const value = row.value;
+        if (typeof value !== "number" && (typeof value !== "string" || !value.trim())) return [];
+        return [
+          {
+            teamId: row.team_id,
+            typeCode: row.type_code,
+            typeId: row.type_id,
+            typeName: row.type_name,
+            value,
+          },
+        ];
+      }),
     });
   }
 

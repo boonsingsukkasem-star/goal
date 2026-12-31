@@ -128,9 +128,21 @@ describe("match presentation", () => {
       detailIssue: undefined,
       dataStatus: { statistics: { state: "available" as const } },
     };
-    expect(renderToStaticMarkup(createElement(MatchHero, { fixture: checked }))).toContain(
+    expect(renderToStaticMarkup(createElement(MatchHero, { fixture: checked }))).not.toContain(
       "ผู้ให้บริการยังไม่มีค่า xG",
     );
+    const withShots = {
+      ...checked,
+      statistics: [
+        { teamId: 1, typeId: 2, typeCode: "TOTAL_SHOTS", typeName: "Total Shots", value: 0 },
+      ],
+    };
+    expect(renderToStaticMarkup(createElement(MatchHero, { fixture: withShots }))).toContain(
+      "ผู้ให้บริการยังไม่มีค่า xG",
+    );
+    expect(
+      renderToStaticMarkup(createElement(MatchHero, { fixture: limited, en: true })),
+    ).toContain("Match detail quota");
   });
   it("opens the league in the season of the selected match", () => {
     expect(renderToStaticMarkup(createElement(MatchHero, { fixture }))).toContain(

@@ -187,6 +187,28 @@ describe("AI match companion", () => {
       expect(screen.queryByText(/22:56/)).toBeNull();
     },
   );
+  it.each(["pending", "quota", "unavailable"] as const)(
+    "retries %s details for a final without requesting AI",
+    async (detailIssue) => {
+      const final = { ...match(42), homeScore: 1, awayScore: 0 };
+      fixture.mockResolvedValueOnce({ ...final, detailIssue }).mockResolvedValueOnce({
+        ...final,
+        statistics: [
+          { teamId: 1, typeId: 2, typeCode: "TOTAL_SHOTS", typeName: "Total Shots", value: 0 },
+        ],
+      });
+      const screen = await renderRouter(matchRoutes, {
+        initialUrl: "/match/42?language=en&tab=stats",
+      });
+      expect(screen.getByText("1 : 0")).toBeTruthy();
+      await fireEvent.press(screen.getByText("Refresh match details"));
+      expect(fixture).toHaveBeenCalledTimes(2);
+      expect(screen.getByText("Total Shots")).toBeTruthy();
+      expect(screen.getByText("1 : 0")).toBeTruthy();
+      expect(screen.queryByText("Refresh match details")).toBeNull();
+      expect(request).not.toHaveBeenCalled();
+    },
+  );
   it("keeps a stale score without a live badge after a failed refresh and restores the current clock on retry", async () => {
     const current = {
       ...match(42),
@@ -220,6 +242,7 @@ describe("AI match companion", () => {
     });
     const screen = await renderRouter(matchRoutes, { initialUrl: "/match/42?language=en" });
     expect(screen.getByText(label)).toBeTruthy();
+    expect(screen.getByText("No lineups available for this match.")).toBeTruthy();
     expect(screen.queryByText(/Kickoff|0 : 0/)).toBeNull();
   });
   it("does not show a score for a scheduled match and does not invent a time for TBD", async () => {

@@ -422,6 +422,59 @@ export function communityMatchInfo(
 
 // Scores and event lists can come from different provider requests.
 // Only display a separate check time when the difference is visible in the UI.
+export function matchDetailNotice(issue: "quota" | "pending" | "unavailable", en: boolean) {
+  if (issue === "quota")
+    return en
+      ? "Match detail quota reached. Showing saved data."
+      : "โควตาดึงรายละเอียดไม่เพียงพอ แสดงข้อมูลที่บันทึกไว้";
+  if (issue === "pending")
+    return en
+      ? "Waiting for the next update. Showing saved data."
+      : "รอตรวจรายละเอียดอีกครั้ง แสดงข้อมูลที่บันทึกไว้";
+  return en
+    ? "Could not refresh match details. Showing saved data."
+    : "อัปเดตรายละเอียดไม่ได้ชั่วคราว แสดงข้อมูลที่บันทึกไว้";
+}
+
+type MatchDetails = {
+  detailIssue?: string;
+  dataStatus?: Record<string, { state: string }>;
+};
+
+export function canRetryMatchDetails(fixture: MatchDetails) {
+  return (
+    Boolean(fixture.detailIssue) ||
+    Object.values(fixture.dataStatus ?? {}).some((section) => section.state === "error")
+  );
+}
+
+export function emptyMatchSection(
+  fixture: MatchDetails & { state: { code: string | null }; isLive: boolean },
+  key: "lineups" | "statistics",
+  en: boolean,
+) {
+  const state = fixture.dataStatus?.[key]?.state;
+  const lineups = key === "lineups";
+  const label = lineups ? "รายชื่อผู้เล่น" : "สถิติการแข่งขัน";
+  const section = lineups ? "Lineups" : "Match statistics";
+  if (state === "error")
+    return en ? section + " are temporarily unavailable." : "โหลด" + label + "ไม่ได้ชั่วคราว";
+  if (state === "unsupported")
+    return en
+      ? section + " are unavailable from the provider for this match."
+      : "ผู้ให้บริการไม่มีข้อมูล" + label + "สำหรับนัดนี้";
+  if (fixture.detailIssue && !state)
+    return en ? section + " are temporarily unavailable." : "ยังไม่ได้ตรวจข้อมูล" + label;
+  if (!fixture.isLive && ["NS", "TBD"].includes(fixture.state.code ?? "")) {
+    if (lineups) return en ? "Waiting for lineups." : "รอประกาศรายชื่อก่อนเริ่มเกม";
+    return en ? "Statistics will update during the match." : "สถิติจะเริ่มอัปเดตระหว่างการแข่งขัน";
+  }
+  if (fixture.isLive) return en ? "No " + section.toLowerCase() + " yet." : "ยังไม่มี" + label;
+  return en
+    ? "No " + section.toLowerCase() + " available for this match."
+    : "ไม่มีข้อมูล" + label + "สำหรับนัดนี้";
+}
+
 export function eventCheckLabel(
   fixture: {
     sourceUpdatedAt?: string | null;

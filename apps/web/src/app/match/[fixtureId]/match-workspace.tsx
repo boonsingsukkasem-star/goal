@@ -9,6 +9,8 @@ import {
 } from "@goal-app/api-client";
 import {
   canShowMatchScore,
+  emptyMatchSection,
+  matchDetailNotice,
   eventCheckLabel,
   hasConfirmedKickoff,
   matchEventText,
@@ -173,15 +175,15 @@ export function MatchHero({
             </p>
           )}
           {Object.values(fixture.dataStatus ?? {}).some((section) => section.state === "error") && (
-            <p className="mt-2 text-xs text-destructive">ข้อมูลบางส่วนโหลดไม่สำเร็จ กรุณาลองใหม่</p>
+            <p className="mt-2 text-xs text-destructive">
+              {en
+                ? "Some match details could not be loaded."
+                : "ข้อมูลบางส่วนโหลดไม่สำเร็จ กรุณาลองใหม่"}
+            </p>
           )}
           {fixture.detailIssue && (
             <p role="status" className="mt-2 max-w-56 text-center text-xs text-muted-foreground">
-              {fixture.detailIssue === "quota"
-                ? "โควตาดึงรายละเอียดไม่เพียงพอ แสดงข้อมูลที่บันทึกไว้"
-                : fixture.detailIssue === "pending"
-                  ? "รอตรวจรายละเอียดอีกครั้ง แสดงข้อมูลที่บันทึกไว้"
-                  : "อัปเดตรายละเอียดไม่ได้ชั่วคราว แสดงข้อมูลที่บันทึกไว้"}
+              {matchDetailNotice(fixture.detailIssue, en)}
             </p>
           )}
           {homeXg !== null || awayXg !== null ? (
@@ -189,12 +191,15 @@ export function MatchHero({
               xG · {homeXg ?? "–"} - {awayXg ?? "–"} ·{" "}
               {fixture.source === "archived" ? "ข้อมูลเดิม" : "API-Football"}
             </p>
-          ) : !isPreMatch(fixture) &&
+          ) : (fixture.isLive || ["FT", "AET", "PEN"].includes(fixture.state.code ?? "")) &&
             !fixture.detailIssue &&
-            (fixture.dataStatus?.statistics?.state === "available" ||
-              fixture.statistics.length > 0) ? (
+            fixture.statistics.some(
+              (row) => row.value != null && String(row.value).trim() !== "",
+            ) ? (
             <p className="mt-2 text-xs text-muted-foreground">
-              ผู้ให้บริการยังไม่มีค่า xG สำหรับแมตช์นี้
+              {en
+                ? "The provider has no xG for this match."
+                : "ผู้ให้บริการยังไม่มีค่า xG สำหรับแมตช์นี้"}
             </p>
           ) : null}
           <Link
@@ -476,10 +481,10 @@ export function MatchWorkspace({
           <OverviewPanel fixture={fixture} en={language === "en"} />
         </TabsContent>
         <TabsContent value="lineups">
-          <LineupsPanel fixture={fixture} />
+          <LineupsPanel fixture={fixture} en={language === "en"} />
         </TabsContent>
         <TabsContent value="stats">
-          <StatsPanel fixture={fixture} />
+          <StatsPanel fixture={fixture} en={language === "en"} />
         </TabsContent>
         <TabsContent value="ai">
           {missingPinned ? (
@@ -681,7 +686,7 @@ function OverviewPanel({ fixture, en }: { fixture: FootballFixtureDetail; en: bo
   );
 }
 
-function LineupsPanel({ fixture }: { fixture: FootballFixtureDetail }) {
+function LineupsPanel({ fixture, en }: { fixture: FootballFixtureDetail; en: boolean }) {
   const { away, home } = getTeams(fixture);
   const teams = [home, away].filter((team): team is NonNullable<typeof team> => Boolean(team));
   return (
@@ -759,17 +764,7 @@ function LineupsPanel({ fixture }: { fixture: FootballFixtureDetail }) {
                 <StatePanel
                   className="min-h-32 border-0"
                   icon={Zap}
-                  title={
-                    fixture.dataStatus?.lineups?.state === "unsupported"
-                      ? "ผู้ให้บริการไม่ครอบคลุมรายชื่อผู้เล่นสำหรับรายการนี้"
-                      : fixture.dataStatus?.lineups?.state === "error"
-                        ? "โหลดรายชื่อผู้เล่นไม่สำเร็จ"
-                        : isPreMatch(fixture)
-                          ? "รอประกาศรายชื่อก่อนเริ่มเกม"
-                          : fixture.detailIssue && !fixture.dataStatus?.lineups
-                            ? "ยังไม่ได้ตรวจรายชื่อผู้เล่น"
-                            : "ยังไม่มีรายชื่อผู้เล่นสำหรับแมตช์นี้"
-                  }
+                  title={emptyMatchSection(fixture, "lineups", en)}
                 />
               )}
             </CardContent>
@@ -791,7 +786,7 @@ function LineupsPanel({ fixture }: { fixture: FootballFixtureDetail }) {
   );
 }
 
-function StatsPanel({ fixture }: { fixture: FootballFixtureDetail }) {
+function StatsPanel({ fixture, en }: { fixture: FootballFixtureDetail; en: boolean }) {
   const { away, home } = getTeams(fixture);
   const groups = new Map<string, { label: string; values: Map<number, number | string | null> }>();
   for (const statistic of fixture.statistics) {
@@ -847,22 +842,7 @@ function StatsPanel({ fixture }: { fixture: FootballFixtureDetail }) {
           <StatePanel
             className="min-h-32 border-0"
             icon={Zap}
-            title={
-              isPreMatch(fixture)
-                ? "สถิติจะเริ่มอัปเดตระหว่างการแข่งขัน"
-                : fixture.dataStatus?.statistics?.state === "unsupported"
-                  ? "รายการนี้ไม่มีสถิติจากผู้ให้บริการ"
-                  : fixture.detailIssue && !fixture.dataStatus?.statistics
-                    ? "ยังไม่ได้ตรวจสถิติสำหรับแมตช์นี้"
-                    : "ยังไม่มีสถิติสำหรับแมตช์นี้"
-            }
-            description={
-              isPreMatch(fixture)
-                ? "ขณะนี้เกมยังไม่เริ่ม สามารถดูรายชื่อผู้เล่นและแผนการเล่นได้ในแท็บ Lineups"
-                : fixture.detailIssue || fixture.dataStatus?.statistics?.state === "unsupported"
-                  ? undefined
-                  : "จะแสดงเมื่อผู้ให้บริการส่งข้อมูลของแมตช์นี้"
-            }
+            title={emptyMatchSection(fixture, "statistics", en)}
           />
         )}
       </CardContent>

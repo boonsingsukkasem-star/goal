@@ -1,5 +1,11 @@
 import type { FootballFixtureDetail } from "@goal-app/api-client";
-import { eventCheckLabel, matchEventText, matchMinute } from "@goal-app/config";
+import {
+  emptyMatchSection,
+  matchDetailNotice,
+  eventCheckLabel,
+  matchEventText,
+  matchMinute,
+} from "@goal-app/config";
 import { Link } from "expo-router";
 import { Text, View } from "react-native";
 import { playerHref, teamHref } from "@/lib/football-links";
@@ -28,18 +34,12 @@ export function MatchData({
 }) {
   const eventCheck = eventCheckLabel(fixture, en);
   const scores = fixture.scores.filter((score) => score.goals != null);
-  function emptySection(
-    key: "events" | "lineups" | "statistics" | "scores",
-    label: string,
-    fallback: string,
-  ) {
+  function emptySection(key: "events" | "scores", label: string, fallback: string) {
     const state = fixture.dataStatus?.[key]?.state;
     const unchecked = fixture.detailIssue && !state && key !== "scores";
     if (en) {
       const section = {
         events: "Key events",
-        lineups: "Lineups",
-        statistics: "Match statistics",
         scores: "Score details",
       }[key];
       if (unchecked || state === "error") return section + " are temporarily unavailable.";
@@ -101,7 +101,7 @@ export function MatchData({
       </Text>
       {fixture.lineups.length === 0 && (
         <Text className="mt-4 font-body-thai text-sm text-muted">
-          {emptySection("lineups", "รายชื่อผู้เล่น", "ยังไม่มีการประกาศรายชื่อ")}
+          {emptyMatchSection(fixture, "lineups", en)}
         </Text>
       )}
       {(fixture.lineups.length > 0 || fixture.formations.length > 0) && (
@@ -158,7 +158,7 @@ export function MatchData({
       </Text>
       {stats.size === 0 ? (
         <Text className="mt-4 font-body-thai text-sm text-muted">
-          {emptySection("statistics", "สถิติการแข่งขัน", "ยังไม่มีสถิติการแข่งขัน")}
+          {emptyMatchSection(fixture, "statistics", en)}
         </Text>
       ) : (
         <View className="mt-4">
@@ -183,17 +183,7 @@ export function MatchData({
     <>
       {fixture.detailIssue && (
         <Text accessibilityRole="alert" className="mt-4 font-body-thai text-primary">
-          {fixture.detailIssue === "quota"
-            ? en
-              ? "Match detail quota reached. Showing saved data."
-              : "โควตาดึงรายละเอียดไม่เพียงพอ แสดงข้อมูลที่บันทึกไว้"
-            : fixture.detailIssue === "pending"
-              ? en
-                ? "Waiting for the next update. Showing saved data."
-                : "รอตรวจรายละเอียดอีกครั้ง แสดงข้อมูลที่บันทึกไว้"
-              : en
-                ? "Could not refresh match details. Showing saved data."
-                : "อัปเดตรายละเอียดไม่ได้ชั่วคราว แสดงข้อมูลที่บันทึกไว้"}
+          {matchDetailNotice(fixture.detailIssue, en)}
         </Text>
       )}
       {first === "stats" && statistics}
