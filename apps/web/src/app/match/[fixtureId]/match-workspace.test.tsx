@@ -118,6 +118,73 @@ describe("match presentation", () => {
     expect(html).not.toContain("ก่อนการแข่งขัน");
   });
 
+  it("refreshes current provider observations awaiting confirmation but leaves archives alone", () => {
+    for (const code of [null, "INT", "SUSP"]) {
+      const waiting = {
+        ...fixture,
+        state: { id: 3, code, name: "รออัปเดตผล" },
+        source: "api-football" as const,
+      };
+      expect(matchRefreshInterval(waiting)).toBe(60_000);
+      expect(matchRefreshInterval({ ...waiting, source: "archived" })).toBeNull();
+    }
+  });
+  it("never renders a placeholder kickoff for a time still to be confirmed", () => {
+    const pending = { ...fixture, state: { id: 1, code: "TBD", name: "TBD" } };
+    const html =
+      renderMatch(pending) + renderToStaticMarkup(createElement(MatchHero, { fixture: pending }));
+    expect(html).not.toContain(formatKickoff(pending.startsAt));
+    expect(html).toContain("รอยืนยันเวลา");
+  });
+  it("links named participants only and labels the event, team and added time on the timeline", () => {
+    const example = {
+      id: 1,
+      minute: 45,
+      extraMinute: 2,
+      typeCode: "GOAL",
+      typeId: 1,
+      typeName: "Normal Goal",
+      result: null,
+      info: null,
+      teamId: 8,
+      playerId: 65,
+      playerName: "A. Smith",
+      relatedPlayerId: 78,
+      relatedPlayerName: "J. Doe",
+    };
+    const html = renderMatch({
+      ...fixture,
+      state: { id: 5, code: "FT", name: "Finished" },
+      participants: [
+        {
+          team: { id: 8, name: "United", imageUrl: null, shortCode: null, founded: null },
+          location: "home",
+          winner: null,
+        },
+      ],
+      events: [
+        example,
+        {
+          ...example,
+          id: 2,
+          minute: 77,
+          extraMinute: null,
+          typeName: "Yellow Card",
+          playerName: null,
+          playerId: 99,
+          relatedPlayerId: null,
+          relatedPlayerName: null,
+        },
+      ],
+    });
+    expect(html).toContain('href="/player/65"');
+    expect(html).toContain('href="/player/78"');
+    expect(html).not.toContain('href="/player/99"');
+    expect(html).toContain("45+2′");
+    expect(html).toContain("ทำประตู");
+    expect(html).toContain("United");
+    expect(html.match(/ใบเหลือง/g)).toHaveLength(1);
+  });
   it("continues refreshing from pre-match into live and stops for terminal states", () => {
     expect(matchRefreshInterval(fixture)).toBe(60_000);
     expect(matchRefreshInterval({ ...fixture, isLive: true })).toBe(10_000);

@@ -86,6 +86,63 @@ describe("AI match companion", () => {
   afterEach(() => {
     jest.useRealTimers();
   });
+  it.each([
+    ["en", "Awaiting result", "Last updated", "Kickoff"],
+    ["th", "รออัปเดตผล", "ข้อมูลล่าสุด", "เวลาแข่งขัน"],
+  ])(
+    "localizes a recorded score and separates kickoff from observation in %s",
+    async (language, label, updated, start) => {
+      fixture.mockResolvedValueOnce({
+        ...match(42),
+        homeScore: 0,
+        awayScore: 0,
+        state: { id: 3, code: null, name: "รออัปเดตผล" },
+        sourceUpdatedAt: "2026-12-31T15:56:45Z",
+        startsAt: "2026-12-31T14:30:00Z",
+      });
+      const screen = await renderRouter(matchRoutes, {
+        initialUrl: "/match/42?language=" + language,
+      });
+      expect(screen.getByText("0 : 0")).toBeTruthy();
+      expect(screen.getByText(label)).toBeTruthy();
+      expect(screen.getByText(new RegExp(updated + ".*22:56"))).toBeTruthy();
+      expect(screen.getByText(new RegExp(start + ".*21:30"))).toBeTruthy();
+      if (language === "en") expect(screen.queryByText("รออัปเดตผล")).toBeNull();
+    },
+  );
+  it("keeps a stale score without a live badge after a failed refresh and restores the current clock on retry", async () => {
+    const current = {
+      ...match(42),
+      isLive: true,
+      state: { id: 2, code: "2H", name: "Second Half" },
+      elapsed: 56,
+      homeScore: 0,
+      awayScore: 1,
+    };
+    fixture
+      .mockResolvedValueOnce(current)
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce({ ...current, elapsed: 58 });
+    const screen = await renderRouter(matchRoutes, { initialUrl: "/match/42?language=en" });
+    expect(screen.getByText("56′ LIVE")).toBeTruthy();
+    await act(async () => jest.advanceTimersByTimeAsync(10000));
+    expect(screen.queryByText(/56′ LIVE/)).toBeNull();
+    expect(screen.getByText("Saved score")).toBeTruthy();
+    await fireEvent.press(screen.getByText(/Could not update match details/));
+    expect(screen.getByText("58′ LIVE")).toBeTruthy();
+  });
+  it("does not show a score for a scheduled match and does not invent a time for TBD", async () => {
+    fixture.mockResolvedValueOnce({
+      ...match(42),
+      homeScore: 0,
+      awayScore: 0,
+      state: { id: 1, code: "TBD", name: "Time TBD" },
+    });
+    const screen = await renderRouter(matchRoutes, { initialUrl: "/match/42?language=en" });
+    expect(screen.getByText("VS")).toBeTruthy();
+    expect(screen.getByText("Time to be confirmed")).toBeTruthy();
+    expect(screen.queryByText(/Kickoff|0 : 0/)).toBeNull();
+  });
   it("shows lineups first only for a lineup alert and never submits AI", async () => {
     const screen = await renderRouter(matchRoutes, {
       initialUrl: "/match/42?tab=lineups&language=en",

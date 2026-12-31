@@ -15,6 +15,47 @@ export function fixtureLabel({ state, isLive }: FixtureState, en = false) {
   return state.code || state.name || "รออัปเดตผล";
 }
 
+const matchStates: Record<string, [string, string]> = {
+  NS: ["ยังไม่เริ่มแข่งขัน", "Not started"],
+  TBD: ["รอยืนยันเวลา", "Time to be confirmed"],
+  "1H": ["ครึ่งแรก", "First half"],
+  "2H": ["ครึ่งหลัง", "Second half"],
+  HT: ["พักครึ่ง", "Half-time"],
+  ET: ["ต่อเวลา", "Extra time"],
+  BT: ["พักช่วงต่อเวลา", "Extra-time break"],
+  P: ["ดวลจุดโทษ", "Penalty shootout"],
+  FT: ["จบการแข่งขัน", "Full-time"],
+  AET: ["จบหลังต่อเวลา", "After extra time"],
+  PEN: ["จบหลังดวลจุดโทษ", "After penalties"],
+  PST: ["เลื่อนแข่ง", "Postponed"],
+  SUSP: ["พักการแข่งขัน", "Suspended"],
+  INT: ["หยุดชั่วคราว", "Interrupted"],
+  CANC: ["ยกเลิก", "Cancelled"],
+  WO: ["ชนะบาย", "Walkover"],
+  ABD: ["ยุติการแข่งขัน", "Abandoned"],
+  AWD: ["ตัดสินผล", "Awarded"],
+};
+export function matchStatus(fixture: FootballFixtureDetail, en: boolean, offline: boolean) {
+  const { state, isLive, elapsed } = fixture;
+  if (isLive && offline) return en ? "Saved score" : "สกอร์ที่บันทึกไว้";
+  if (isLive && elapsed != null && ["1H", "2H", "ET", "LIVE"].includes(state.code ?? ""))
+    return String(elapsed) + "′ LIVE";
+  if (!state.code) return en ? "Awaiting result" : "รออัปเดตผล";
+  return matchStates[state.code]?.[en ? 1 : 0] ?? fixtureLabel(fixture, en);
+}
+
+export function matchTime(value: string, en: boolean) {
+  return new Date(value).toLocaleString(en ? "en-GB" : "th-TH", {
+    timeZone: defaultTimeZone,
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  });
+}
+
 export function fixtureRefreshMs({
   state,
   isLive,

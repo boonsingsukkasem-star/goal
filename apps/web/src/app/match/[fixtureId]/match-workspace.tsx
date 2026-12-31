@@ -7,6 +7,7 @@ import {
   type AiMatchAnalysisResponse,
   type FootballFixtureDetail,
 } from "@goal-app/api-client";
+import { matchEventText, matchMinute } from "@goal-app/config";
 import type { AiLanguage } from "@goal-app/contracts";
 import {
   Activity,
@@ -85,13 +86,18 @@ function formatStatus(fixture: FootballFixtureDetail) {
   return fixture.state.code === "NS" ? "ยังไม่เริ่มแข่งขัน" : fixtureStatus(fixture);
 }
 
-function eventText(event: FootballFixtureDetail["events"][number]) {
-  const player = event.playerName ?? event.typeName ?? event.info ?? `Event ${event.typeId}`;
-  const related = event.relatedPlayerName ? ` → ${event.relatedPlayerName}` : "";
-  const detail = [event.typeName, event.result, event.info]
-    .filter((value, index, values) => Boolean(value) && values.indexOf(value) === index)
-    .join(" · ");
-  return { detail, title: `${player}${related}` };
+function EventPlayer({ id, name }: { id: number | null; name: string }) {
+  return id ? (
+    <Link
+      prefetch={false}
+      className="text-primary underline-offset-4 hover:underline"
+      href={`/player/${id}`}
+    >
+      {name}
+    </Link>
+  ) : (
+    <>{name}</>
+  );
 }
 
 export function MatchHero({ fixture }: { fixture: FootballFixtureDetail }) {
@@ -121,7 +127,9 @@ export function MatchHero({ fixture }: { fixture: FootballFixtureDetail }) {
               : `${fixture.homeScore ?? "–"} - ${fixture.awayScore ?? "–"}`}
           </div>
           <p className="mt-3 text-xs text-muted-foreground">
-            {formatKickoff(fixture.startsAt)} · เวลาไทย
+            {fixture.state.code === "TBD"
+              ? "รอยืนยันเวลา"
+              : formatKickoff(fixture.startsAt) + " · เวลาไทย"}
           </p>
           {fixture.sourceUpdatedAt && (
             <p className="mt-2 text-[0.65rem] text-muted-foreground">
@@ -399,7 +407,7 @@ export function MatchWorkspace({
       </TabsList>
 
       <TabsContent value="overview">
-        <OverviewPanel fixture={fixture} />
+        <OverviewPanel fixture={fixture} en={language === "en"} />
       </TabsContent>
       <TabsContent value="lineups">
         <LineupsPanel fixture={fixture} />
@@ -460,7 +468,7 @@ export function MatchWorkspace({
   );
 }
 
-function OverviewPanel({ fixture }: { fixture: FootballFixtureDetail }) {
+function OverviewPanel({ fixture, en }: { fixture: FootballFixtureDetail; en: boolean }) {
   if (isPreMatch(fixture)) {
     return (
       <Card className="my-6">
@@ -474,7 +482,11 @@ function OverviewPanel({ fixture }: { fixture: FootballFixtureDetail }) {
           <dl className="grid gap-5 sm:grid-cols-2">
             <div>
               <dt className="text-sm text-muted-foreground">เวลาเริ่มแข่ง</dt>
-              <dd className="mt-1 font-semibold">{formatKickoff(fixture.startsAt)} · เวลาไทย</dd>
+              <dd className="mt-1 font-semibold">
+                {fixture.state.code === "TBD"
+                  ? "รอยืนยันเวลา"
+                  : formatKickoff(fixture.startsAt) + " · เวลาไทย"}
+              </dd>
             </div>
             <div>
               <dt className="text-sm text-muted-foreground">รายการแข่งขัน</dt>
@@ -514,14 +526,29 @@ function OverviewPanel({ fixture }: { fixture: FootballFixtureDetail }) {
           {events.length > 0 ? (
             <div className="divide-y divide-border">
               {events.map((event) => {
-                const text = eventText(event);
+                const text = matchEventText(event, fixture.participants, en);
                 return (
                   <article className="grid grid-cols-[3.5rem_1fr] gap-3 py-4" key={event.id}>
                     <span className="font-label text-xs font-bold text-primary">
-                      {event.minute ?? "–"}&apos;{event.extraMinute ? `+${event.extraMinute}` : ""}
+                      {matchMinute(event.minute, event.extraMinute)}
                     </span>
                     <div>
-                      <p className="font-semibold">{text.title}</p>
+                      <p className="font-semibold">
+                        <EventPlayer
+                          id={event.playerName ? event.playerId : null}
+                          name={text.title}
+                        />
+                        {event.relatedPlayerName && (
+                          <>
+                            {" "}
+                            →{" "}
+                            <EventPlayer
+                              id={event.relatedPlayerId}
+                              name={event.relatedPlayerName}
+                            />
+                          </>
+                        )}
+                      </p>
                       {text.detail ? (
                         <p className="mt-1 text-sm text-muted-foreground">{text.detail}</p>
                       ) : null}
@@ -1086,12 +1113,22 @@ function AiLiveFeed({
       minute: point.minute,
       text: point.explanation,
     })) ?? []),
-    ...fixture.events.map((event) => ({
-      key: `event-${event.id}`,
-      kind: "event" as const,
-      minute: event.minute,
-      text: [eventText(event).title, eventText(event).detail].filter(Boolean).join(" · "),
-    })),
+    ...fixture.events.map((event) => {
+      const { title, detail } = matchEventText(
+        event,
+        fixture.participants,
+        analysis?.language === "en",
+      );
+      return {
+        key: `event-${event.id}`,
+        kind: "event" as const,
+        minute: event.minute,
+        extraMinute: event.extraMinute,
+        text: [[title, event.relatedPlayerName].filter(Boolean).join(" → "), detail]
+          .filter(Boolean)
+          .join(" · "),
+      };
+    }),
   ].sort((left, right) => (right.minute ?? -1) - (left.minute ?? -1));
 
   return (
@@ -1135,7 +1172,7 @@ function AiLiveFeed({
                   ) : (
                     <>
                       <span className="font-label text-xs text-muted-foreground">
-                        {item.minute === null ? "–" : `${item.minute}′`}
+                        {matchMinute(item.minute, item.extraMinute)}
                       </span>
                       <p className="text-sm leading-6 text-foreground-warm">{item.text}</p>
                     </>

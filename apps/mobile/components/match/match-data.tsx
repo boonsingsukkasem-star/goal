@@ -1,4 +1,5 @@
 import type { FootballFixtureDetail } from "@goal-app/api-client";
+import { matchEventText, matchMinute } from "@goal-app/config";
 import { Link } from "expo-router";
 import { Text, View } from "react-native";
 import { playerHref, teamHref } from "@/lib/football-links";
@@ -16,9 +17,6 @@ function EventPlayer({ id, name, en }: { en: boolean; id: number | null; name: s
   );
 }
 
-function minuteLabel(minute: number | null, extra: number | null) {
-  return minute == null ? "–" : String(minute) + (extra ? "+" + extra : "") + "′";
-}
 export function MatchData({
   fixture,
   en = false,
@@ -180,37 +178,38 @@ export function MatchData({
               {emptySection("events", "เหตุการณ์ในเกม", "ยังไม่มีเหตุการณ์ในเกม")}
             </Text>
           ) : (
-            fixture.events.map((event) => (
-              <View className="flex-row gap-4 border-b border-border pb-3" key={event.id}>
-                <Text className="w-16 font-label text-sm text-primary">
-                  {minuteLabel(event.minute, event.extraMinute)}
-                </Text>
-                <View className="flex-1">
-                  <View className="flex-row flex-wrap items-center gap-1">
-                    <EventPlayer
-                      en={en}
-                      id={event.playerName ? event.playerId : null}
-                      name={
-                        event.playerName ?? event.typeName ?? event.info ?? `Event ${event.typeId}`
-                      }
-                    />
-                    {event.relatedPlayerName ? (
-                      <>
-                        <Text className="font-body-thai text-muted">→</Text>
-                        <EventPlayer
-                          en={en}
-                          id={event.relatedPlayerId}
-                          name={event.relatedPlayerName}
-                        />
-                      </>
+            fixture.events.map((event) => {
+              const { title, detail } = matchEventText(event, fixture.participants, en);
+              return (
+                <View className="flex-row gap-4 border-b border-border pb-3" key={event.id}>
+                  <Text className="w-16 font-label text-sm text-primary">
+                    {matchMinute(event.minute, event.extraMinute)}
+                  </Text>
+                  <View className="flex-1">
+                    <View className="flex-row flex-wrap items-center gap-1">
+                      <EventPlayer
+                        en={en}
+                        id={event.playerName ? event.playerId : null}
+                        name={title}
+                      />
+                      {event.relatedPlayerName ? (
+                        <>
+                          <Text className="font-body-thai text-muted">→</Text>
+                          <EventPlayer
+                            en={en}
+                            id={event.relatedPlayerId}
+                            name={event.relatedPlayerName}
+                          />
+                        </>
+                      ) : null}
+                    </View>
+                    {detail ? (
+                      <Text className="font-body-thai text-sm text-muted">{detail}</Text>
                     ) : null}
                   </View>
-                  <Text className="font-label text-sm text-muted">
-                    {[event.typeName, event.result, event.info].filter(Boolean).join(" · ")}
-                  </Text>
                 </View>
-              </View>
-            ))
+              );
+            })
           )}
         </View>
       </View>
@@ -303,7 +302,7 @@ export function MatchData({
                 key={point.id}
               >
                 <Text className="w-16 font-label text-accent">
-                  {minuteLabel(point.minute, point.extraMinute)}
+                  {matchMinute(point.minute, point.extraMinute)}
                 </Text>
                 <Text className="flex-1 font-body-thai text-sm text-foreground">
                   {teamName.get(point.teamId) ?? `Team ${point.teamId}`}

@@ -114,3 +114,56 @@ export function getFixtureRange(mode: FixtureRangeMode, date = new Date()) {
 
   return { from: from.toISOString(), to: to.toISOString() };
 }
+
+const thaiEvents: Record<string, string> = {
+  goal: "ทำประตู",
+  "normal goal": "ทำประตู",
+  "own goal": "ทำเข้าประตูตัวเอง",
+  penalty: "จุดโทษ",
+  "missed penalty": "ยิงจุดโทษไม่เข้า",
+  "yellow card": "ใบเหลือง",
+  "red card": "ใบแดง",
+  "second yellow card": "ใบเหลืองที่สอง",
+  substitution: "เปลี่ยนตัว",
+  "goal cancelled": "ยกเลิกประตู",
+  "goal confirmed": "ยืนยันประตู",
+  "penalty confirmed": "ยืนยันจุดโทษ",
+  "penalty cancelled": "ยกเลิกจุดโทษ",
+  "card upgrade": "เพิ่มระดับโทษ",
+  "red card cancelled": "ยกเลิกใบแดง",
+};
+
+export function matchEventText(
+  event: {
+    typeName: string | null;
+    typeId: number;
+    playerName: string | null;
+    teamId: number | null;
+    result: string | null;
+    info: string | null;
+  },
+  participants: readonly { team: { id: number; name: string } }[],
+  en = false,
+) {
+  const original = event.typeName?.trim();
+  const key = original?.toLowerCase();
+  const substitution = key?.match(/^substitution (\d+)$/);
+  const label =
+    !en && key
+      ? substitution
+        ? "เปลี่ยนตัวครั้งที่ " + substitution[1]
+        : Object.hasOwn(thaiEvents, key)
+          ? thaiEvents[key]
+          : original
+      : original;
+  const title =
+    event.playerName || label || event.info || (en ? "Event " : "เหตุการณ์ ") + event.typeId;
+  const team = participants.find((p) => p.team.id === event.teamId)?.team.name;
+  const parts = [label, team, event.result, event.info === original ? null : event.info];
+  const detail = [...new Set(parts.filter((v) => v && v !== title))].join(" · ");
+  return { title, detail };
+}
+
+export function matchMinute(minute: number | null, extra: number | null) {
+  return minute == null ? "–" : String(minute) + (extra ? "+" + extra : "") + "′";
+}

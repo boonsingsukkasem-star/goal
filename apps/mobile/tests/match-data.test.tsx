@@ -52,6 +52,41 @@ function Player() {
 }
 const routes = { index: Details, "player/[playerId]": Player };
 describe("match data", () => {
+  it.each([false, true])(
+    "labels the event with its team and avoids duplicating a missing player's event (en=%s)",
+    async (en) => {
+      const goal = { ...fixture.events[0]!, typeName: "Normal Goal", teamId: 8 };
+      const screen = await renderRouter({
+        index: () => (
+          <MatchData
+            en={en}
+            fixture={{
+              ...fixture,
+              participants: [
+                {
+                  team: { id: 8, name: "United", founded: null, shortCode: null, imageUrl: null },
+                  location: "home",
+                  winner: null,
+                },
+              ],
+              events: [
+                goal,
+                {
+                  ...goal,
+                  id: 2,
+                  typeName: "Yellow Card",
+                  playerName: null,
+                  relatedPlayerName: null,
+                },
+              ],
+            }}
+          />
+        ),
+      });
+      expect(screen.getByText(en ? "Normal Goal · United" : "ทำประตู · United")).toBeTruthy();
+      expect(screen.getAllByText(en ? /Yellow Card/ : /ใบเหลือง/)).toHaveLength(1);
+    },
+  );
   it("hides unavailable shootout rows, preserving a recorded zero and the quota warning", async () => {
     const screen = await renderRouter({
       index: () => (

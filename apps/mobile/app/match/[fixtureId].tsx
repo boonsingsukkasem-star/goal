@@ -9,7 +9,7 @@ import { leagueHref, teamHref } from "@/lib/football-links";
 import { BackButton } from "@/components/back-button";
 import { goalApi } from "@/lib/api";
 import { footballRouteId, isUuid } from "@/lib/route-ids";
-import { fixtureRefreshMs } from "@/lib/fixture-status";
+import { fixtureRefreshMs, matchTime, matchStatus } from "@/lib/fixture-status";
 import { AiMatchPanel } from "@/components/match/ai-match-panel";
 import { MatchCommunityPanel } from "@/components/match/match-community-panel";
 import { MatchData } from "@/components/match/match-data";
@@ -107,6 +107,7 @@ function MatchDetail({
   const home = fixture?.participants.find((item) => item.location === "home")?.team;
   const away = fixture?.participants.find((item) => item.location === "away")?.team;
   const en = language === "en";
+  const scheduled = fixture?.state.code === "NS" || fixture?.state.code === "TBD";
   const aiPanel = fixture && (
     <AiMatchPanel fixtureId={fixture.id} language={language} analysisId={analysisId} />
   );
@@ -184,7 +185,7 @@ function MatchDetail({
                 )}
                 <View className="rounded-md bg-background px-4 py-3">
                   <Text className="font-headline text-4xl text-primary">
-                    {fixture.homeScore ?? "–"} : {fixture.awayScore ?? "–"}
+                    {scheduled ? "VS" : `${fixture.homeScore ?? "–"} : ${fixture.awayScore ?? "–"}`}
                   </Text>
                 </View>
                 {away ? (
@@ -200,9 +201,21 @@ function MatchDetail({
                   </Text>
                 )}
               </View>
-              <Text className="mt-6 text-center font-label text-sm text-muted">
-                {fixture.state.name ?? fixture.resultInfo ?? "Scheduled"}
+              <Text className="mt-6 text-center font-body-thai text-sm text-foreground">
+                {matchStatus(fixture, en, error === "unavailable")}
               </Text>
+              {fixture.state.code !== "TBD" && (
+                <Text className="mt-2 text-center font-body-thai text-sm text-muted">
+                  {en ? "Kickoff" : "เวลาแข่งขัน"} · {matchTime(fixture.startsAt, en)}{" "}
+                  {en ? "(Bangkok)" : "น. (เวลาไทย)"}
+                </Text>
+              )}
+              {fixture.sourceUpdatedAt && (
+                <Text className="mt-1 text-center font-body-thai text-xs text-muted">
+                  {en ? "Last updated" : "ข้อมูลล่าสุด"} · {matchTime(fixture.sourceUpdatedAt, en)}{" "}
+                  {en ? "(Bangkok)" : "น. (เวลาไทย)"}
+                </Text>
+              )}
             </View>
             {aiFirst && aiPanel}
             {newsFirst && related}
