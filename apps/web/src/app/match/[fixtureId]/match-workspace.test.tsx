@@ -39,6 +39,24 @@ function renderMatch(value: FootballFixtureDetail) {
 }
 
 describe("match presentation", () => {
+  it("links both teams in home/away order only when distinct and preserves language", () => {
+    const team = { id: 19, name: "United", imageUrl: null, shortCode: null, founded: null };
+    const home = { location: "home" as const, team, winner: null };
+    const away = {
+      location: "away" as const,
+      team: { ...team, id: 22, name: "City" },
+      winner: null,
+    };
+    const hero = (participants: FootballFixtureDetail["participants"]) =>
+      renderToStaticMarkup(
+        createElement(MatchHero, { fixture: { ...fixture, participants }, en: true }),
+      );
+    expect(hero([away, home])).toContain(
+      'href="/compare?entityType=team&amp;leftId=19&amp;rightId=22&amp;language=en"',
+    );
+    expect(hero([home])).not.toContain("/compare?");
+    expect(hero([home, { ...away, team }])).not.toContain("/compare?");
+  });
   it.each([
     ["th", "จุดโทษ 2–3"],
     ["en", "Penalties 2–3"],

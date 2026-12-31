@@ -42,6 +42,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { fixtureStatus } from "@/lib/fixture-status";
 import { configureGoalBrowserApi } from "@/lib/api-browser";
 
+import { comparisonHref } from "@/app/compare/comparison-link";
 import { matchAiHref } from "../match-ai-link";
 import { formatKickoff, isPreMatch } from "./match-presentation";
 
@@ -190,6 +191,21 @@ export function MatchHero({
         />
         {penalties && (
           <p className="col-span-full text-center text-sm font-bold text-primary">{penalties}</p>
+        )}
+        {home && away && home.id !== away.id && (
+          <Link
+            href={comparisonHref({
+              entityType: "team",
+              leftId: home.id,
+              rightId: away.id,
+              language: en ? "en" : "th",
+            })}
+            prefetch={false}
+            className="col-span-full inline-flex min-h-11 items-center justify-self-center gap-2 border border-border px-4 text-sm font-semibold text-primary hover:border-primary"
+          >
+            <ChartNoAxesCombined aria-hidden="true" className="size-4" />
+            {en ? "Compare teams" : "เปรียบเทียบสองทีม"}
+          </Link>
         )}
       </CardContent>
     </Card>

@@ -1,3 +1,5 @@
+import { comparisonHref, comparisonRoute } from "@/app/compare/comparison-link";
+
 // Keep redirects local even when a query, hidden form field or cookie is forged.
 const simple = /^\/(?:compare|community|news(?:\?language=en)?|account)$/;
 const profile = /^\/(match|team|league|player)\/([1-9]\d{0,15})(\?.*)?$/;
@@ -9,6 +11,13 @@ export const returnPathCookie = "goal-auth-return";
 export function authReturnPath(input: unknown): string {
   if (typeof input !== "string" || input.length > 160) return "/account";
   if (simple.test(input)) return input;
+  if (input.startsWith("/compare?")) {
+    const draft = comparisonRoute(Object.fromEntries(new URLSearchParams(input.slice(9))));
+    // Exact round-trip also rejects duplicate keys, fragments and unexpected parameters.
+    return draft && (draft.leftId || draft.rightId) && comparisonHref(draft) === input
+      ? input
+      : "/account";
+  }
   const match = profile.exec(input);
   if (!match || !Number.isSafeInteger(Number(match[2]))) return "/account";
   const [, kind, , query] = match;

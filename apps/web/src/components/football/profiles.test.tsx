@@ -116,6 +116,7 @@ it("links real team form, opponent and exact league season, restoring Explore fi
   });
   await act(async () => root.render(await showTeam()));
   expect(href("/explore?q=River&types=team")).toBeTruthy();
+  expect(href("/compare?entityType=team&leftId=12")).toBeTruthy();
   expect(href("/league/7?seasonId=44")).toBeTruthy();
   expect(href("/team/14")).toBeTruthy();
   expect(href("/match/82")).toBeTruthy();
@@ -149,6 +150,7 @@ it("renders per-match player data, retaining zero and distinguishing unknown val
     ],
   });
   await act(async () => root.render(await showPlayer()));
+  expect(href("/compare?entityType=player&leftId=24")).toBeTruthy();
   expect(href("/match/81")).toBeTruthy();
   expect(href("/team/12")?.textContent).toContain(team.name);
   const rows = document.querySelectorAll("article");

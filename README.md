@@ -138,6 +138,9 @@ resuming a job uses no additional allowance. A confirmed provider credential or 
 refusal returns the reserved unit to the original day. Timeouts and invalid generated
 content still count. HTTP 429 on submission means the user's own allowance is exhausted.
 The clients show a temporary service problem separately and keep any previous result dated.
+The match page opens Compare with the home and away teams selected. Team and player
+profiles open it with side A selected. A comparison link carries only the public GOAL IDs,
+entity type and optional language. Opening a link or signing in does not request AI generation.
 An interrupted comparison can be reopened from the same browser tab or the last signed-in
 account on the device. The saved reference contains no generated result.
 

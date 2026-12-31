@@ -179,6 +179,21 @@ describe("profile navigation", () => {
     jest.clearAllMocks();
     league.mockReset().mockResolvedValue(seasonProfile(0));
   });
+  it.each([
+    ["team", "19", "Compare team"],
+    ["player", "29", "Compare player"],
+  ])("preselects the current %s for comparison", async (kind, id, label) => {
+    function Compare() {
+      const p = useLocalSearchParams();
+      return <Text>{[p.entityType, p.leftId, p.language].join("/")}</Text>;
+    }
+    const screen = await renderRouter(
+      { ...routes, compare: Compare },
+      { initialUrl: "/" + kind + "/" + id + "?language=en" },
+    );
+    await fireEvent.press(screen.getByText(label));
+    expect(screen.getByText(kind + "/" + id + "/en")).toBeTruthy();
+  });
   it("opens the correct historical league from a group header and keeps the match link separate", async () => {
     league.mockResolvedValueOnce(seasonProfile(1));
     const screen = await renderRouter(

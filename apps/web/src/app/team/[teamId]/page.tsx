@@ -4,6 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 
+import { comparisonHref } from "@/app/compare/comparison-link";
 import { FavoriteButton } from "@/components/community/favorite-button";
 import { FixtureList } from "@/components/football/fixture-list";
 import { FixtureScoreRow } from "@/components/football/fixture-score-row";
@@ -33,6 +34,13 @@ export default async function TeamPage({ params }: { params: Promise<{ teamId: s
         action={
           <div className="flex flex-wrap items-center gap-4">
             <FavoriteButton entityId={profile.team.id} entityType="team" />
+            <Link
+              href={comparisonHref({ entityType: "team", leftId: profile.team.id })}
+              prefetch={false}
+              className="inline-flex min-h-11 items-center border border-border px-4 text-sm font-semibold text-primary hover:border-primary"
+            >
+              เปรียบเทียบทีม
+            </Link>
             {form.length > 0 && (
               <div>
                 <p className="mb-1 text-xs text-muted-foreground">ฟอร์มล่าสุด · นัดล่าสุดทางซ้าย</p>

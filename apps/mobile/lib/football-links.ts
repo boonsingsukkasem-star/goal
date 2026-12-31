@@ -20,6 +20,23 @@ export function playerHref(playerId: number, en: boolean) {
   return { pathname: "/player/[playerId]" as const, params: { playerId, ...language(en) } };
 }
 
+export function compareHref(
+  entityType: "team" | "player",
+  leftId: number,
+  en: boolean,
+  rightId?: number,
+) {
+  return {
+    pathname: "/compare" as const,
+    params: {
+      entityType,
+      leftId,
+      ...(rightId && rightId !== leftId ? { rightId } : {}),
+      ...language(en),
+    },
+  };
+}
+
 export function matchHref(fixtureId: number, en: boolean) {
   return { pathname: "/match/[fixtureId]" as const, params: { fixtureId, ...language(en) } };
 }

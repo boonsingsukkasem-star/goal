@@ -6,7 +6,7 @@ import { ActivityIndicator, Image, Pressable, ScrollView, Text, View } from "rea
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { playerDetails } from "@/lib/player-match";
-import { matchHref, teamHref } from "@/lib/football-links";
+import { compareHref, matchHref, teamHref } from "@/lib/football-links";
 import { IncompleteFixturesNotice, useFootballProfile } from "@/components/football-profile";
 import { BackButton } from "@/components/back-button";
 import { goalApi } from "@/lib/api";
@@ -65,6 +65,12 @@ function PlayerDetails({ en, id }: { en: boolean; id: number | null }) {
               </Text>
               <View className="mt-5">
                 <FavoriteButton en={en} entityId={profile.player.id} entityType="player" />
+                <Link
+                  href={compareHref("player", profile.player.id, en)}
+                  className="mt-2 self-start py-3 font-headline-thai text-primary"
+                >
+                  {en ? "Compare player" : "เปรียบเทียบนักเตะ"}
+                </Link>
               </View>
             </View>
             <View className="mt-5 rounded-lg border border-border bg-surface p-5">

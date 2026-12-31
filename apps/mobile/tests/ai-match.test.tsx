@@ -86,6 +86,31 @@ describe("AI match companion", () => {
   afterEach(() => {
     jest.useRealTimers();
   });
+  it("opens a comparison in home/away order without requesting analysis", async () => {
+    const team = { id: 19, name: "United", imageUrl: null, shortCode: null, founded: null };
+    fixture.mockResolvedValueOnce({
+      ...match(42),
+      participants: [
+        { location: "away", team: { ...team, id: 22, name: "City" }, winner: null },
+        { location: "home", team, winner: null },
+      ],
+    });
+    function Compare() {
+      const p = useLocalSearchParams();
+      return <Text>{[p.entityType, p.leftId, p.rightId, p.language].join("/")}</Text>;
+    }
+    const screen = await renderRouter(
+      { ...matchRoutes, compare: Compare },
+      { initialUrl: "/match/42?language=en" },
+    );
+    await fireEvent.press(screen.getByText("Compare teams"));
+    expect(screen.getByText("team/19/22/en")).toBeTruthy();
+    expect(request).not.toHaveBeenCalled();
+  });
+  it("does not offer an empty comparison without both teams", async () => {
+    const screen = await renderRouter(matchRoutes, { initialUrl: "/match/42?language=en" });
+    expect(screen.queryByText("Compare teams")).toBeNull();
+  });
   it.each([
     ["th", "จุดโทษ 2–3"],
     ["en", "Penalties 2–3"],

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 
+import { comparisonHref } from "@/app/compare/comparison-link";
 import { FavoriteButton } from "@/components/community/favorite-button";
 import { FixturesIncomplete } from "@/components/football/profile-navigation";
 import {
@@ -27,7 +28,18 @@ export default async function PlayerPage({ params }: { params: Promise<{ playerI
   return (
     <FootballProfilePage>
       <FootballProfileHeader
-        action={<FavoriteButton entityId={profile.player.id} entityType="player" />}
+        action={
+          <div className="flex flex-wrap items-center gap-3">
+            <FavoriteButton entityId={profile.player.id} entityType="player" />
+            <Link
+              href={comparisonHref({ entityType: "player", leftId: profile.player.id })}
+              prefetch={false}
+              className="inline-flex min-h-11 items-center border border-border px-4 text-sm font-semibold text-primary hover:border-primary"
+            >
+              เปรียบเทียบนักเตะ
+            </Link>
+          </div>
+        }
         description={
           profile.player.dateOfBirth
             ? `เกิด ${new Date(profile.player.dateOfBirth).toLocaleDateString("th-TH", { dateStyle: "long", timeZone: "Asia/Bangkok" })}`

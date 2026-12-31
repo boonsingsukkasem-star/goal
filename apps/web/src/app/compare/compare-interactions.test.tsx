@@ -5,6 +5,16 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AiComparePanel } from "./ai-compare-panel";
+import ComparePage from "./page";
+import { authReturnPath } from "@/lib/auth/return-path";
+vi.mock("next/server", () => ({ connection: vi.fn() }));
+vi.mock("@/lib/api", () => ({
+  goalApi: () => ({
+    listFootballComparisonOptions: api.list,
+    getFootballTeam: api.profile,
+    getFootballPlayer: api.profile,
+  }),
+}));
 
 const api = vi.hoisted(() => ({
   list: vi.fn(),
@@ -109,6 +119,121 @@ async function submit() {
 }
 
 describe("comparison interactions", () => {
+  async function openLink(params: Record<string, string | string[]>) {
+    await act(async () =>
+      root.render(await ComparePage({ searchParams: Promise.resolve(params) })),
+    );
+  }
+  const teamProfile = (id: number) => ({
+    team: { id, name: "Club " + id, imageUrl: null, founded: null, shortCode: null },
+    fixtures: [],
+  });
+  it("opens both match profiles before login and keeps their language through email sign-in", async () => {
+    api.auth.mockImplementationOnce((listener) => {
+      listener("INITIAL_SESSION", null);
+      return { data: { subscription: { unsubscribe: vi.fn() } } };
+    });
+    api.profile.mockImplementation(async (id: number) => teamProfile(id));
+    await openLink({ entityType: "team", leftId: "19", rightId: "22", language: "en" });
+    expect(api.profile).toHaveBeenCalledTimes(2);
+    expect(api.list).not.toHaveBeenCalled();
+    expect(document.querySelector('a[href="/team/19"]')?.textContent).toContain("Club 19");
+    expect(document.querySelector('a[href="/team/22"]')?.textContent).toContain("Club 22");
+    const login = new URL(document.querySelector<HTMLAnchorElement>('a[href^="/login?"]')!.href);
+    const next = authReturnPath(login.searchParams.get("next"));
+    expect(next).toBe("/compare?entityType=team&leftId=19&rightId=22&language=en");
+    act(() => root.unmount());
+    root = createRoot(document.getElementById("root")!);
+    sessionStorage.setItem(
+      "goal.last-comparison",
+      JSON.stringify({ owner: "fan-a", comparisonId, language: "th" }),
+    );
+    await openLink(Object.fromEntries(new URL(next, location.origin).searchParams));
+    expect(api.read).not.toHaveBeenCalled();
+    expect(api.request).not.toHaveBeenCalled();
+    api.read.mockResolvedValue({
+      ...done,
+      entityType: "team",
+      leftId: 19,
+      rightId: 22,
+      language: "en",
+    });
+    await submit();
+    expect(api.request.mock.calls[0]?.[0]).toEqual({
+      entityType: "team",
+      leftId: 19,
+      rightId: 22,
+      language: "en",
+    });
+    expect(document.body.textContent).toContain("Private verdict");
+  });
+  it("rejects mismatched IDs and retries only the failed side without using AI", async () => {
+    api.profile
+      .mockResolvedValueOnce(teamProfile(99))
+      .mockResolvedValueOnce(teamProfile(22))
+      .mockResolvedValueOnce(teamProfile(19));
+    await openLink({ entityType: "team", leftId: "19", rightId: "22" });
+    expect(document.body.textContent).not.toContain("Club 99");
+    expect(document.body.textContent).toContain("Club 22");
+    expect(document.querySelector<HTMLButtonElement>("button[type=submit]")!.disabled).toBe(true);
+    await act(async () =>
+      document
+        .querySelector<HTMLButtonElement>('[aria-label="ลองโหลดโปรไฟล์ A อีกครั้ง"]')!
+        .click(),
+    );
+    expect(document.body.textContent).toContain("Club 19");
+    expect(api.profile.mock.calls.map(([id]) => id)).toEqual([19, 22, 19]);
+    expect(api.request).not.toHaveBeenCalled();
+  });
+  it("honors a single linked player instead of restoring a stale login draft", async () => {
+    sessionStorage.setItem(
+      "goal.pending-comparison",
+      JSON.stringify({ left: players[0], right: players[1], savedAt: Date.now() }),
+    );
+    await openLink({ entityType: "player", leftId: "2", rightId: "2" });
+    expect(document.querySelector('a[href="/player/2"]')?.textContent).toContain("Second Player");
+    expect(document.body.textContent).not.toContain("First Player");
+    expect(api.profile).toHaveBeenCalledTimes(1);
+    expect(api.request).not.toHaveBeenCalled();
+    expect(sessionStorage.getItem("goal.pending-comparison")).toBeNull();
+  });
+  it("does not let a late retry overwrite a new search or restore the wrong type", async () => {
+    api.profile.mockRejectedValueOnce(new Error("offline"));
+    await openLink({ entityType: "team", leftId: "19" });
+    let complete!: (data: ReturnType<typeof teamProfile>) => void;
+    api.profile.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          complete = resolve;
+        }),
+    );
+    await act(async () =>
+      document
+        .querySelector<HTMLButtonElement>('[aria-label="ลองโหลดโปรไฟล์ A อีกครั้ง"]')!
+        .click(),
+    );
+    const input = document.querySelector<HTMLInputElement>('input[role="combobox"]')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+        input,
+        "Another",
+      );
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => complete(teamProfile(19)));
+    expect(input.value).toBe("Another");
+    expect(document.body.textContent).not.toContain("Club 19");
+    expect(api.request).not.toHaveBeenCalled();
+  });
+  it.each(["01", "0", "1e2", "-1", "9007199254740992", ["1", "2"]])(
+    "never fetches malformed profile IDs (%j)",
+    async (leftId) => {
+      await openLink({ entityType: "player", leftId });
+      expect(api.profile).not.toHaveBeenCalled();
+      expect(api.request).not.toHaveBeenCalled();
+    },
+  );
+
   it("requests English analysis and reloads it without spending quota twice", async () => {
     await mount();
     api.read.mockResolvedValue({ ...done, language: "en" });
@@ -341,7 +466,9 @@ describe("comparison interactions", () => {
     expect(document.body.textContent).not.toContain("private details");
     expect(document.body.textContent).not.toContain("สิทธิ์ AI คงเหลือ");
     if (status === 401)
-      expect(document.querySelector('a[href="/login?next=/compare"]')).not.toBeNull();
+      expect(document.querySelector('a[href^="/login?next="]')?.getAttribute("href")).toBe(
+        "/login?next=" + encodeURIComponent("/compare?entityType=player&leftId=1&rightId=2"),
+      );
   });
 
   it("searches for two teams and displays the result after a temporary read failure", async () => {
@@ -399,7 +526,9 @@ describe("comparison interactions", () => {
     api.request.mockRejectedValueOnce(new ApiRequestError("expired", 401));
     await submit();
     expect(api.read).not.toHaveBeenCalled();
-    expect(document.querySelector('a[href="/login?next=/compare"]')).not.toBeNull();
+    expect(document.querySelector('a[href^="/login?next="]')?.getAttribute("href")).toBe(
+      "/login?next=" + encodeURIComponent("/compare?entityType=player&leftId=1&rightId=2"),
+    );
   });
 
   it("discards the pending player comparison when switching to teams", async () => {

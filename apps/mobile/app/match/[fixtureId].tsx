@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-import { leagueHref, teamHref } from "@/lib/football-links";
+import { compareHref, leagueHref, teamHref } from "@/lib/football-links";
 import { BackButton } from "@/components/back-button";
 import { goalApi } from "@/lib/api";
 import { footballRouteId, isUuid } from "@/lib/route-ids";
@@ -217,6 +217,14 @@ function MatchDetail({
                   {en ? "Last updated" : "ข้อมูลล่าสุด"} · {matchTime(fixture.sourceUpdatedAt, en)}{" "}
                   {en ? "(Bangkok)" : "น. (เวลาไทย)"}
                 </Text>
+              )}
+              {home && away && home.id !== away.id && (
+                <Link
+                  href={compareHref("team", home.id, en, away.id)}
+                  className="mt-4 self-center border border-border px-4 py-3 font-headline-thai text-primary"
+                >
+                  {en ? "Compare teams" : "เปรียบเทียบสองทีม"}
+                </Link>
               )}
             </View>
             {aiFirst && aiPanel}

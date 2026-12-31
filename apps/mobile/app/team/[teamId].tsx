@@ -5,7 +5,7 @@ import { Link, useLocalSearchParams } from "expo-router";
 import { ActivityIndicator, Pressable, Image, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-import { matchHref } from "@/lib/football-links";
+import { compareHref, matchHref } from "@/lib/football-links";
 import { FootballFixtureList } from "@/components/football-fixture-list";
 import { FavoriteButton } from "@/components/favorite-button";
 import { IncompleteFixturesNotice, useFootballProfile } from "@/components/football-profile";
@@ -106,6 +106,12 @@ function TeamDetails({ en, id }: { en: boolean; id: number | null }) {
               </Text>
               <View className="mt-5">
                 <FavoriteButton en={en} entityId={profile.team.id} entityType="team" />
+                <Link
+                  href={compareHref("team", profile.team.id, en)}
+                  className="mt-2 self-start py-3 font-headline-thai text-primary"
+                >
+                  {en ? "Compare team" : "เปรียบเทียบทีม"}
+                </Link>
               </View>
               <TeamForm en={en} profile={profile} />
             </View>

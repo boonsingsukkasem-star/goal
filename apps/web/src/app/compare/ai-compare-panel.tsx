@@ -41,6 +41,8 @@ import { configureGoalBrowserApi } from "@/lib/api-browser";
 import { isFixtureFinished } from "@/lib/fixture-status";
 import { footballCatalogName as itemName } from "@/lib/football-catalog";
 
+import { comparisonHref, type ComparisonRoute } from "./comparison-link";
+
 type EntityType = "player" | "team";
 type ComparableItem = Extract<
   FootballComparisonOptionsResponseDataItem,
@@ -48,6 +50,13 @@ type ComparableItem = Extract<
 >;
 type EntityProfile = FootballPlayerProfile | FootballTeamProfile;
 type ProfileState = EntityProfile | "error" | null;
+function profileOption(profile: ProfileState): ComparableItem | null {
+  if (!profile || profile === "error") return null;
+  return "player" in profile
+    ? { ...profile.player, entityType: "player" }
+    : { ...profile.team, entityType: "team" };
+}
+
 const emptyCatalogItems: FootballComparisonOptionsResponseDataItem[] = [];
 
 const pendingComparisonKey = "goal.pending-comparison";
@@ -143,11 +152,13 @@ function isPlayerProfile(profile: EntityProfile): profile is FootballPlayerProfi
 }
 
 export function AiComparePanel({
+  initialDraft,
   initialHasMore = false,
   initialItems = emptyCatalogItems,
   initialSource,
   initialMessage,
 }: {
+  initialDraft?: ComparisonRoute & { left: ProfileState; right: ProfileState };
   initialHasMore?: boolean;
   initialItems?: FootballComparisonOptionsResponseDataItem[];
   initialSource?: FootballComparisonOptionsResponse["source"];
@@ -157,12 +168,20 @@ export function AiComparePanel({
     () => initialItems.filter((item): item is ComparableItem => item.entityType === "player"),
     [initialItems],
   );
-  const [language, setLanguage] = useState<OutputLanguage>("th");
-  const [entityType, setEntityType] = useState<EntityType>("player");
-  const [left, setLeft] = useState<ComparableItem | null>(null);
-  const [right, setRight] = useState<ComparableItem | null>(null);
-  const [leftProfile, setLeftProfile] = useState<ProfileState>(null);
-  const [rightProfile, setRightProfile] = useState<ProfileState>(null);
+  const [language, setLanguage] = useState<OutputLanguage>(initialDraft?.language ?? "th");
+  const [entityType, setEntityType] = useState<EntityType>(initialDraft?.entityType ?? "player");
+  const [left, setLeft] = useState<ComparableItem | null>(() =>
+    profileOption(initialDraft?.left ?? null),
+  );
+  const [right, setRight] = useState<ComparableItem | null>(() =>
+    profileOption(initialDraft?.right ?? null),
+  );
+  const [leftProfile, setLeftProfile] = useState<ProfileState>(initialDraft?.left ?? null);
+  const [rightProfile, setRightProfile] = useState<ProfileState>(initialDraft?.right ?? null);
+  const [waiting, setWaiting] = useState<{ left?: number; right?: number }>(() => ({
+    left: initialDraft?.left === "error" ? initialDraft.leftId : undefined,
+    right: initialDraft?.right === "error" ? initialDraft.rightId : undefined,
+  }));
   const [userId, setUserId] = useState<string | null>(null);
   const signedIn = Boolean(userId);
   const [quota, setQuota] = useState<number | null>(null);
@@ -185,9 +204,11 @@ export function AiComparePanel({
     const listener = supabase?.auth.onAuthStateChange((_event, session) => {
       setUserId(session?.user.id ?? null);
       if (!session || owner !== session.user.id) {
-        if (owner || !session) {
+        if (!session) saveComparison();
+        if (owner || (!session && _event !== "INITIAL_SESSION")) {
+          setWaiting({});
           setLanguage("th");
-          saveComparison();
+          if (session) saveComparison();
           current.left?.abort();
           current.right?.abort();
           setLeft(null);
@@ -232,13 +253,15 @@ export function AiComparePanel({
             ? await getFootballPlayer(item.id, { signal })
             : await getFootballTeam(item.id, { signal });
         if (signal.aborted) return;
+        const option = profileOption(profile);
+        if (!option || option.id !== item.id || option.entityType !== item.entityType) {
+          update("error");
+          return;
+        }
         if (restore) {
           const select = side === "left" ? setLeft : setRight;
-          select(
-            isPlayerProfile(profile)
-              ? { ...profile.player, entityType: "player" }
-              : { ...profile.team, entityType: "team" },
-          );
+          select(option);
+          setWaiting((current) => ({ ...current, [side]: undefined }));
         }
         update(profile);
       } catch {
@@ -273,6 +296,7 @@ export function AiComparePanel({
         }
         if (!selection) {
           setEntityType(value.entityType);
+          setWaiting({ left: value.leftId, right: value.rightId });
           void loadProfile("left", { entityType: value.entityType, id: value.leftId }, true);
           void loadProfile("right", { entityType: value.entityType, id: value.rightId }, true);
         }
@@ -313,18 +337,16 @@ export function AiComparePanel({
     );
   }, [comparisonId, timedOut, userId, left, right, entityType, language, loadProfile]);
 
-  const rememberSelection = () => {
-    try {
-      sessionStorage.setItem(
-        pendingComparisonKey,
-        JSON.stringify({ left, right, language, savedAt: Date.now() }),
-      );
-    } catch {
-      // Authentication still works if storage is unavailable.
-    }
-  };
-
   useEffect(() => {
+    // A URL selection supersedes any pending login draft from an earlier build.
+    if (initialDraft) {
+      try {
+        sessionStorage.removeItem(pendingComparisonKey);
+      } catch {
+        /* Storage is optional. */
+      }
+      return;
+    }
     if (!userId || left || right) return;
     let canceled = false;
     void Promise.resolve().then(() => {
@@ -357,7 +379,7 @@ export function AiComparePanel({
     return () => {
       canceled = true;
     };
-  }, [userId, left, right, loadProfile]);
+  }, [userId, left, right, loadProfile, initialDraft]);
 
   const resetRequest = () => {
     saveComparison();
@@ -372,6 +394,7 @@ export function AiComparePanel({
 
   const selectEntity = (side: "left" | "right", item: ComparableItem | null) => {
     resetRequest();
+    setWaiting((current) => ({ ...current, [side]: undefined }));
     if (side === "left") {
       setLeft(item);
       setLeftProfile(null);
@@ -387,6 +410,7 @@ export function AiComparePanel({
     profiles.current.left?.abort();
     profiles.current.right?.abort();
     setEntityType(nextType);
+    setWaiting({});
     setLeft(null);
     setRight(null);
     setLeftProfile(null);
@@ -431,6 +455,14 @@ export function AiComparePanel({
       },
       (queued) => {
         saveComparison(userId, queued.comparisonId, language);
+        // On reload resume this reservation instead of reopening the public draft.
+        if (initialDraft) {
+          try {
+            window.history.replaceState(null, "", "/compare");
+          } catch {
+            /* A restricted browser must still poll the accepted job. */
+          }
+        }
         setQuota(queued.quotaRemaining);
         setComparisonId(queued.comparisonId);
       },
@@ -460,6 +492,19 @@ export function AiComparePanel({
         );
       },
     );
+  };
+
+  const leftId = left?.id ?? waiting.left;
+  const rightId = right?.id ?? waiting.right;
+  const loginPath =
+    leftId || rightId
+      ? "/login?next=" +
+        encodeURIComponent(comparisonHref({ entityType, leftId, rightId, language }))
+      : "/login?next=/compare";
+  const retryProfile = (side: "left" | "right", item: ComparableItem | null) => {
+    const id = waiting[side];
+    if (item) void loadProfile(side, item);
+    else if (id) void loadProfile(side, { entityType, id }, true);
   };
 
   const result = signedIn ? (comparison?.result ?? null) : null;
@@ -536,7 +581,7 @@ export function AiComparePanel({
         <section className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-[1fr_4rem_1fr]">
           <ComparisonSide
             entityType={entityType}
-            excludedId={right?.id ?? null}
+            excludedId={rightId ?? null}
             {...initialCatalog}
             item={left}
             label="A"
@@ -553,7 +598,7 @@ export function AiComparePanel({
 
           <ComparisonSide
             entityType={entityType}
-            excludedId={left?.id ?? null}
+            excludedId={leftId ?? null}
             {...initialCatalog}
             item={right}
             label="B"
@@ -564,9 +609,7 @@ export function AiComparePanel({
         <div className="flex flex-col items-stretch justify-center gap-3 sm:flex-row sm:items-center">
           {!signedIn ? (
             <Button asChild className="rounded-none" size="lg">
-              <Link href="/login?next=/compare" onClick={rememberSelection}>
-                เข้าสู่ระบบเพื่อใช้ AI Compare
-              </Link>
+              <Link href={loginPath}>เข้าสู่ระบบเพื่อใช้ AI Compare</Link>
             </Button>
           ) : (
             <Button
@@ -609,13 +652,15 @@ export function AiComparePanel({
             item={left}
             profile={leftProfile}
             side="A"
-            onRetry={() => left && void loadProfile("left", left)}
+            restoring={!!waiting.left}
+            onRetry={() => retryProfile("left", left)}
           />
           <RecentContext
             item={right}
             profile={rightProfile}
             side="B"
-            onRetry={() => right && void loadProfile("right", right)}
+            restoring={!!waiting.right}
+            onRetry={() => retryProfile("right", right)}
           />
         </section>
 
@@ -888,7 +933,7 @@ function EntitySearch({
         maxLength={80}
         onChange={(event) => {
           const nextQuery = event.target.value;
-          if (item && nextQuery !== itemName(item)) onSelect(null);
+          if (nextQuery !== query) onSelect(null);
           setQuery(nextQuery);
           setOpen(true);
           if (nextQuery.trim() === normalized) return;
@@ -987,7 +1032,17 @@ function EntityProfileCard({
             {entityType} {label}
           </p>
           <p className="mt-2 truncate font-headline text-3xl leading-none uppercase sm:text-4xl">
-            {item ? itemName(item) : `Select ${entityType}`}
+            {item ? (
+              <Link
+                href={`/${item.entityType}/${item.id}`}
+                prefetch={false}
+                className="hover:text-primary hover:underline"
+              >
+                {itemName(item)}
+              </Link>
+            ) : (
+              `Select ${entityType}`
+            )}
           </p>
           {item ? (
             <div className="mt-3 flex flex-wrap gap-2">
@@ -1079,12 +1134,14 @@ function ComparisonDimensions({
 }
 
 function RecentContext({
+  restoring,
   item,
   onRetry,
   profile,
   side,
 }: {
   item: ComparableItem | null;
+  restoring: boolean;
   onRetry: () => void;
   profile: ProfileState;
   side: "A" | "B";
@@ -1107,7 +1164,7 @@ function RecentContext({
         <CalendarDays className="size-4 text-muted-foreground" />
       </CardHeader>
       <CardContent>
-        {!item ? (
+        {!item && !restoring ? (
           <p className="py-8 text-center text-sm text-muted-foreground">
             เลือกข้อมูลเพื่อดูประวัติล่าสุด
           </p>
