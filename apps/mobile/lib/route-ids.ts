@@ -43,7 +43,7 @@ export function notificationDestination(data?: Record<string, unknown>, englishF
     };
   }
   const analysisId = isUuid(data?.analysisId) ? data.analysisId : undefined;
-  if (fixtureId && (analysisId || data?.category === "ai_context")) {
+  if (fixtureId && (data?.category === "ai_context" || (data?.category == null && analysisId))) {
     return {
       pathname: "/match/[fixtureId]" as const,
       params: {

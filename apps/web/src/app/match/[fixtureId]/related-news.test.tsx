@@ -32,16 +32,24 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function render(newsLanguage?: string, fixtureId = "42") {
+async function render(newsLanguage?: string, fixtureId = "42", language?: string) {
   await act(async () =>
     root.render(
       await MatchPage({
         params: Promise.resolve({ fixtureId }),
-        searchParams: Promise.resolve({ newsLanguage }),
+        searchParams: Promise.resolve({ newsLanguage, language }),
       }),
     ),
   );
 }
+
+it("defaults to the alert language but honors a separate news choice", async () => {
+  api.related.mockResolvedValue({ data: [] });
+  await render(undefined, "42", "en");
+  expect(api.related).toHaveBeenLastCalledWith(42, { language: "en", limit: 4 });
+  await render("th", "42", "en");
+  expect(api.related).toHaveBeenLastCalledWith(42, { language: "th", limit: 4 });
+});
 
 it("loads related news with the resolved match ID when opening an archived URL", async () => {
   api.related.mockResolvedValueOnce({ data: [] });

@@ -72,6 +72,30 @@ begin
   update public.match_follows set notifications_enabled=false where user_id=uid;
   if exists(select 1 from public.notification_fixture_schedule(fid))
   then raise exception 'Muted follow was still scheduled'; end if;
+
+  -- Simulate stored event snapshots with a late shootout and a score correction.
+  update public.profiles set locale='en-US' where user_id=uid;
+  update public.match_follows set notifications_enabled=true where user_id=uid and fixture_id=fid;
+  update public.football_fixtures set starts_at=now()-interval '2 hours', state_code='PEN',
+    home_score=1,away_score=1 where id=fid;
+  insert into public.football_fixture_events (id,fixture_id,type_id,type_code,type_name,minute,extra_minute,info,result)
+    values (610005004,fid,1,'GOAL','Normal Goal',45,2,null,'1-0'),
+           (610005005,fid,1,'GOAL','Penalty',121,null,'Penalty Shootout',null),
+           (610005006,fid,1,'GOAL','Missed Penalty',51,null,null,null);
+  if public.stage_fixture_notifications(fid) <> 2 then raise exception 'Expected one goal and full-time'; end if;
+  if not exists(select 1 from public.notifications where fixture_id=fid and category='fulltime'
+    and title like 'Full-time%' and body='1 - 1 (after penalties)' and data->>'language'='en')
+  then raise exception 'Missing localized shootout result'; end if;
+  if not exists(select 1 from public.notifications where fixture_id=fid and category='goal'
+    and body like '%45+2'' 1-0' and data->>'language'='en')
+  then raise exception 'Missing goal score or added time'; end if;
+  update public.football_fixture_events set result=null where id=610005004;
+  if public.stage_fixture_notifications(fid) <> 0 then raise exception 'Missing score is not a correction'; end if;
+  update public.football_fixture_events set result='1-1' where id=610005004;
+  if public.stage_fixture_notifications(fid) <> 1 then raise exception 'Expected one verified correction'; end if;
+  if not exists (
+    select 1 from public.notifications where fixture_id=fid and category='score_correction' and title like 'Score correction%')
+  then raise exception 'Missing verified correction'; end if;
 end;
 $test$;
 rollback;

@@ -14,6 +14,17 @@ describe("notification links", () => {
     ).toMatchObject({ params: { language: "en", tab: "lineups" } });
   });
   it("opens lineups directly and returns from localized news to its feed", () => {
+    expect(
+      notificationDestination({
+        fixtureId: 42,
+        category: "goal",
+        language: "en",
+        analysisId: "0198b135-d9d0-7000-8000-000000000007",
+      }),
+    ).toEqual({
+      pathname: "/match/[fixtureId]",
+      params: { fixtureId: "42", language: "en" },
+    });
     expect(notificationDestination({ category: "lineup", fixtureId: 42 })).toEqual({
       pathname: "/match/[fixtureId]",
       params: { fixtureId: "42", tab: "lineups" },

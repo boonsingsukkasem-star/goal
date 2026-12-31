@@ -71,7 +71,7 @@ describe("match data", () => {
   it.each([false, true])(
     "labels the event with its team and avoids duplicating a missing player's event (en=%s)",
     async (en) => {
-      const goal = { ...fixture.events[0]!, typeName: "Normal Goal", teamId: 8 };
+      const goal = { ...fixture.events[0]!, typeName: "Normal Goal", teamId: 8, result: "1-0" };
       const screen = await renderRouter({
         index: () => (
           <MatchData
@@ -91,6 +91,7 @@ describe("match data", () => {
                   ...goal,
                   id: 2,
                   typeName: "Yellow Card",
+                  result: null,
                   playerName: null,
                   relatedPlayerName: null,
                 },
@@ -99,7 +100,9 @@ describe("match data", () => {
           />
         ),
       });
-      expect(screen.getByText(en ? "Normal Goal · United" : "ทำประตู · United")).toBeTruthy();
+      expect(
+        screen.getByText(en ? "Normal Goal · United · 1-0" : "ทำประตู · United · 1-0"),
+      ).toBeTruthy();
       expect(screen.getAllByText(en ? /Yellow Card/ : /ใบเหลือง/)).toHaveLength(1);
     },
   );

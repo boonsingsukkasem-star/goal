@@ -54,7 +54,8 @@ export default async function MatchPage({
           .catch((error: unknown) =>
             pinned && error instanceof ApiRequestError && error.status === 404 ? missing : null,
           );
-  const newsLanguage = query.newsLanguage === "en" ? "en" : "th";
+  const newsLanguage =
+    query.newsLanguage === undefined ? language : query.newsLanguage === "en" ? "en" : "th";
   const relatedNews = await goalApi()
     .listMatchRelatedNews(id, { language: newsLanguage, limit: 4 })
     .catch(() => null);
@@ -78,6 +79,8 @@ export default async function MatchPage({
           <div className="lg:col-span-5">
             <MatchCommunityPanel
               fixtureId={id}
+              language={language}
+              analysisId={analysisId}
               initialTab={initialTab}
               startsAt={fixture.startsAt}
               teams={fixture.participants.map(({ team }) => ({ id: team.id, name: team.name }))}

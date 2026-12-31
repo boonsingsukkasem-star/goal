@@ -50,9 +50,10 @@ describe("MatchCommunityPanel", () => {
         startsAt="2020-01-01T02:00:00Z"
         teams={[]}
         initialTab="lineups"
+        language="en"
       />,
     );
-    expect(html).toContain("next=%2Fmatch%2F42%3Ftab%3Dlineups");
+    expect(html).toContain("next=%2Fmatch%2F42%3Ftab%3Dlineups%26language%3Den");
   });
   it("renders the anonymous aggregate boundary and signed-in actions", () => {
     const html = renderToStaticMarkup(

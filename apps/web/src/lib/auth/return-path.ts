@@ -14,7 +14,9 @@ export function authReturnPath(input: unknown): string {
   const [, kind, , query] = match;
   if (
     !query ||
-    (kind === "match" && (analysis.test(query) || /^\?tab=(lineups|stats)$/.test(query)))
+    (kind === "match" &&
+      (analysis.test(query) ||
+        /^\?(?:tab=(?:lineups|stats)(?:&language=en)?|language=en)$/.test(query)))
   )
     return input;
   const season = kind === "league" && /^\?seasonId=([1-9]\d{0,15})$/.exec(query);

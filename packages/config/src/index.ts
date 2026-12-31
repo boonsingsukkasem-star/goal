@@ -288,6 +288,23 @@ export function matchEventText(
 ) {
   const original = event.typeName?.trim();
   const key = original?.toLowerCase();
+  const shootout =
+    (key === "penalty" || key === "missed penalty") && /shoot[- ]?out/i.test(event.info ?? "");
+  if (shootout) {
+    const label =
+      key === "penalty"
+        ? en
+          ? "Shootout scored"
+          : "ดวลจุดโทษเข้า"
+        : en
+          ? "Shootout missed"
+          : "ดวลจุดโทษไม่เข้า";
+    const team = participants.find((p) => p.team.id === event.teamId)?.team.name;
+    return {
+      title: event.playerName || label,
+      detail: [event.playerName && label, team].filter(Boolean).join(" · "),
+    };
+  }
   const substitution = key?.match(/^substitution (\d+)$/);
   const label =
     !en && key

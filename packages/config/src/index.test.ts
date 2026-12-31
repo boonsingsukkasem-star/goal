@@ -6,8 +6,35 @@ import {
   getLatestResultQuery,
   getTeamForm,
   getLeagueForm,
+  matchEventText,
   nextCheerBoundary,
 } from "./index";
+
+describe("match event scores", () => {
+  const teams = [{ team: { id: 7, name: "United" } }];
+  const goal = {
+    typeId: 1,
+    typeName: "Penalty",
+    playerName: "A",
+    teamId: 7,
+    result: "2-1",
+    info: null,
+  };
+
+  it("shows a confirmed in-game penalty score and leaves missing scores blank", () => {
+    expect(matchEventText(goal, teams).detail).toBe("จุดโทษ · United · 2-1");
+    expect(matchEventText({ ...goal, result: null }, teams, true).detail).toBe("Penalty · United");
+  });
+
+  it("keeps shootout attempts separate from the match score in both languages", () => {
+    const kick = { ...goal, info: "Penalty Shootout" };
+    expect(matchEventText(kick, teams).detail).toBe("ดวลจุดโทษเข้า · United");
+    expect(matchEventText(kick, teams, true).detail).toBe("Shootout scored · United");
+    const miss = { ...kick, typeName: "Missed Penalty", info: "Penalty shoot-out" };
+    expect(matchEventText(miss, teams).detail).toBe("ดวลจุดโทษไม่เข้า · United");
+    expect(matchEventText(miss, teams, true).detail).toBe("Shootout missed · United");
+  });
+});
 
 describe("followed match status", () => {
   const match = {

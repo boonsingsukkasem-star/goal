@@ -31,7 +31,7 @@ import { communityMatchInfo } from "@goal-app/config";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
-import { matchAiHref } from "@/app/match/match-ai-link";
+import { matchAiHref, matchAlertHref } from "@/app/match/match-ai-link";
 import { newsHref, storyHref } from "@/components/news/news-links";
 import { FavoriteChip } from "@/components/community/favorite-chip";
 import { FollowedMatchRow } from "@/components/community/followed-match-row";
@@ -619,9 +619,11 @@ function PersonalDashboard() {
                       href={
                         item.category === "ai_context"
                           ? matchAiHref(item.fixtureId, item.language, item.analysisId)
-                          : item.category === "lineup"
-                            ? `/match/${item.fixtureId}?tab=lineups`
-                            : `/match/${item.fixtureId}`
+                          : matchAlertHref(
+                              item.fixtureId,
+                              item.language,
+                              item.category === "lineup" ? "lineups" : undefined,
+                            )
                       }
                     >
                       {item.category === "ai_context"

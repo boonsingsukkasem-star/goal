@@ -56,6 +56,18 @@ story ID open the feed directly.
   sending a queued alert, including after quiet hours.
 - Deduplicate by user, fixture/event, category, and score/event version.
 
+Match messages use the profile language and carry that language into the match
+link. Only a live flag checked within ten minutes, from kickoff through six
+hours after kickoff, can override quiet hours. A delayed update must not present
+an old live flag as a new event.
+
+Show the home and away score at the time of a goal only when the ordered
+API-Football events reconcile to both match totals. Count an own goal for
+the team credited by the feed. Exclude missed penalties and shootout kicks.
+Report the shootout separately at full-time. A missing score becoming known,
+or a previously known score becoming unknown, must not generate a second
+alert for the same goal.
+
 Store every device independently. Process Expo push receipts, disable `DeviceNotRegistered` tokens,
 and require an Expo push access token. On Android, create the notification channel before requesting
 permission. When Expo rotates a token, persist the replacement before disabling the previous device.

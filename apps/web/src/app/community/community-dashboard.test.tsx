@@ -195,7 +195,9 @@ it.each([
   ["ai_context", undefined, undefined, "/match/42?tab=ai&language=th"],
   ["ai_context", "xx", "bad-id&next=bad", "/match/42?tab=ai&language=th"],
   ["ai_context", "en", "00000000-0000-0000-0000-000000000000", "/match/42?tab=ai&language=en"],
-  ["goal", "en", "0198b135-d9d0-7000-8000-000000000007", "/match/42"],
+  ["goal", "en", "0198b135-d9d0-7000-8000-000000000007", "/match/42?language=en"],
+  ["goal", "th", undefined, "/match/42"],
+  ["lineup", "en", undefined, "/match/42?tab=lineups&language=en"],
   ["lineup", undefined, undefined, "/match/42?tab=lineups"],
 ] as const)(
   "routes a %s inbox item with language %s to its own destination",

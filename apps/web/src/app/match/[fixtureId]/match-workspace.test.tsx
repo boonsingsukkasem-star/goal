@@ -157,7 +157,7 @@ describe("match presentation", () => {
       typeCode: "GOAL",
       typeId: 1,
       typeName: "Normal Goal",
-      result: null,
+      result: "1-0",
       info: null,
       teamId: 8,
       playerId: 65,
@@ -183,6 +183,7 @@ describe("match presentation", () => {
           minute: 77,
           extraMinute: null,
           typeName: "Yellow Card",
+          result: null,
           playerName: null,
           playerId: 99,
           relatedPlayerId: null,
@@ -194,7 +195,7 @@ describe("match presentation", () => {
     expect(html).toContain('href="/player/78"');
     expect(html).not.toContain('href="/player/99"');
     expect(html).toContain("45+2′");
-    expect(html).toContain("ทำประตู");
+    expect(html).toContain("ทำประตู · United · 1-0");
     expect(html).toContain("United");
     expect(html.match(/ใบเหลือง/g)).toHaveLength(1);
   });

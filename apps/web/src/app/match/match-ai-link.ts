@@ -13,3 +13,14 @@ export function matchAiHref(fixtureId: number, language: AiLanguage = "th", anal
   if (id) params.set("analysisId", id);
   return `/match/${fixtureId}?${params}`;
 }
+
+export function matchAlertHref(
+  fixtureId: number,
+  language?: AiLanguage,
+  tab?: "lineups" | "stats",
+) {
+  const params = new URLSearchParams();
+  if (tab) params.set("tab", tab);
+  if (language === "en") params.set("language", "en");
+  return `/match/${fixtureId}${params.size ? "?" + params : ""}`;
+}
