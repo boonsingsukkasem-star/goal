@@ -39,10 +39,12 @@ export function useFootballProfile<T>(id: number | null, load: (id: number) => P
 }
 
 export function IncompleteFixturesNotice({
+  en,
   pending,
   failed,
   retry,
 }: {
+  en: boolean;
   pending: boolean;
   failed: boolean;
   retry: () => void;
@@ -56,11 +58,17 @@ export function IncompleteFixturesNotice({
       onPress={retry}
     >
       <Text className="font-body-thai text-sm text-primary">
-        {pending
-          ? "กำลังอัปเดตข้อมูลการแข่งขัน…"
-          : failed
-            ? "อัปเดตไม่สำเร็จ · ลองใหม่"
-            : "ข้อมูลการแข่งขันอาจไม่ครบ · ลองใหม่"}
+        {en
+          ? pending
+            ? "Updating fixtures…"
+            : failed
+              ? "Update failed · Retry"
+              : "Fixtures may be incomplete · Retry"
+          : pending
+            ? "กำลังอัปเดตข้อมูลการแข่งขัน…"
+            : failed
+              ? "อัปเดตไม่สำเร็จ · ลองใหม่"
+              : "ข้อมูลการแข่งขันอาจไม่ครบ · ลองใหม่"}
       </Text>
     </Pressable>
   );

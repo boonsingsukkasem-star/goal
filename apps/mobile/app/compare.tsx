@@ -15,6 +15,7 @@ import {
   TextInput,
   View,
 } from "react-native";
+import { playerHref, teamHref } from "@/lib/football-links";
 import { ScoreShell } from "@/components/score-shell";
 
 import { CompareRecentContext } from "@/components/compare-recent-context";
@@ -226,9 +227,7 @@ function EntitySearch({
         <Link
           className="mt-2 py-2 font-body-thai text-sm text-primary"
           href={
-            selected.entityType === "team"
-              ? { pathname: "/team/[teamId]", params: { teamId: selected.id } }
-              : { pathname: "/player/[playerId]", params: { playerId: selected.id } }
+            selected.entityType === "team" ? teamHref(selected.id, en) : playerHref(selected.id, en)
           }
         >
           {en ? "Selected" : "เลือกแล้ว"} · {itemName(selected)} ·{" "}

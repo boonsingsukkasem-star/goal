@@ -1,30 +1,49 @@
 import { router, useIsFocused } from "expo-router";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 
 import { goalApi } from "@/lib/api";
 import { useAuth } from "@/lib/auth/auth-context";
 
-export function FavoriteButton({
-  entityId,
-  entityType,
-}: {
+type FavoriteProps = {
+  en: boolean;
   entityId: number;
   entityType: "league" | "player" | "team";
-}) {
+};
+
+export function FavoriteButton(props: FavoriteProps) {
   const { loading, session } = useAuth();
+  return (
+    <FavoriteControl
+      key={JSON.stringify([session?.user.id, props.entityType, props.entityId])}
+      {...props}
+      loading={loading}
+      signedIn={Boolean(session)}
+    />
+  );
+}
+
+function FavoriteControl({
+  en,
+  entityId,
+  entityType,
+  loading,
+  signedIn,
+}: FavoriteProps & { loading: boolean; signedIn: boolean }) {
   const focused = useIsFocused();
   const [fetching, setFetching] = useState(true);
   const [retry, setRetry] = useState(0);
   const [active, setActive] = useState(false);
+  const saving = useRef(false);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
-    if (!focused) return;
+    // A refocus during a write can return the old list after the mutation confirms.
+    if (!focused || saving.current) return;
     setActive(false);
     setFailed(false);
-    if (!session) return;
+    if (!signedIn) return;
     setFetching(true);
     let mounted = true;
     void goalApi
@@ -42,10 +61,10 @@ export function FavoriteButton({
     return () => {
       mounted = false;
     };
-  }, [entityId, entityType, session, focused, retry]);
+  }, [entityId, entityType, signedIn, focused, retry]);
 
   const toggle = async () => {
-    if (!session) {
+    if (!signedIn) {
       router.push("/auth");
       return;
     }
@@ -53,20 +72,24 @@ export function FavoriteButton({
       setRetry((n) => n + 1);
       return;
     }
+    if (saving.current) return;
+    saving.current = true;
     setBusy(true);
     setFailed(false);
     try {
-      if (active) await goalApi.removeMyFavorite(entityType, entityId);
-      else await goalApi.addMyFavorite(entityType, entityId);
-      setActive((current) => !current);
+      const result = active
+        ? await goalApi.removeMyFavorite(entityType, entityId)
+        : await goalApi.addMyFavorite(entityType, entityId);
+      setActive(result.active);
     } catch {
       setFailed(true);
     } finally {
+      saving.current = false;
       setBusy(false);
     }
   };
 
-  const disabled = busy || loading || Boolean(session && fetching);
+  const disabled = busy || loading || (signedIn && fetching);
   return (
     <View className="items-start">
       <Pressable
@@ -76,21 +99,35 @@ export function FavoriteButton({
         disabled={disabled}
         onPress={() => void toggle()}
       >
-        <Text className={active ? "font-label text-primary-foreground" : "font-label text-primary"}>
-          {busy
-            ? "กำลังบันทึก…"
-            : disabled
-              ? "กำลังโหลด…"
-              : failed
-                ? "ลองใหม่"
-                : active
-                  ? "★ อยู่ในรายการโปรด"
-                  : "☆ เพิ่มในรายการโปรด"}
+        <Text
+          className={`${en ? "font-label" : "font-body-thai"} ${active ? "text-primary-foreground" : "text-primary"}`}
+        >
+          {en
+            ? busy
+              ? "Saving…"
+              : disabled
+                ? "Loading…"
+                : failed
+                  ? "Retry"
+                  : active
+                    ? "★ In favorites"
+                    : "☆ Add to favorites"
+            : busy
+              ? "กำลังบันทึก…"
+              : disabled
+                ? "กำลังโหลด…"
+                : failed
+                  ? "ลองใหม่"
+                  : active
+                    ? "★ อยู่ในรายการโปรด"
+                    : "☆ เพิ่มในรายการโปรด"}
         </Text>
       </Pressable>
       {failed && (
         <Text className="mt-2 font-body-thai text-sm text-destructive">
-          ตรวจสอบรายการโปรดไม่สำเร็จ กรุณาลองใหม่
+          {en
+            ? "Could not check favorites. Please try again."
+            : "ตรวจสอบรายการโปรดไม่สำเร็จ กรุณาลองใหม่"}
         </Text>
       )}
     </View>

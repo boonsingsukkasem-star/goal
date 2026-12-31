@@ -9,6 +9,7 @@ import {
   type FootballPlayerProfile,
   type FootballTeamProfile,
 } from "@goal-app/api-client";
+import { FixtureList } from "@/components/fixture-list";
 import { goalApi } from "@/lib/api";
 import LeagueScreen from "../app/league/[leagueId]";
 import TeamScreen from "../app/team/[teamId]";
@@ -52,8 +53,13 @@ jest.mock("@/lib/api", () => ({
 }));
 
 function Match() {
-  const { fixtureId } = useLocalSearchParams();
-  return <Text>Match {fixtureId}</Text>;
+  const { fixtureId, language } = useLocalSearchParams();
+  return (
+    <Text>
+      Match {fixtureId}
+      {language === "en" ? " EN" : ""}
+    </Text>
+  );
 }
 const routes = {
   "league/[leagueId]": LeagueScreen,
@@ -172,6 +178,60 @@ describe("profile navigation", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     league.mockReset().mockResolvedValue(seasonProfile(0));
+  });
+  it("opens the correct historical league from a group header and keeps the match link separate", async () => {
+    league.mockResolvedValueOnce(seasonProfile(1));
+    const screen = await renderRouter(
+      { ...seasonRoutes, index: () => <FixtureList en fixtures={seasonProfile(1).fixtures} /> },
+      { initialUrl: "/" },
+    );
+    await fireEvent.press(screen.getByText("Premier League"));
+    expect(league).toHaveBeenCalledWith(39, { seasonId: 54 });
+    expect(screen.getByText("Standings")).toBeTruthy();
+    await fireEvent.press(screen.getByText("← Back"));
+    await fireEvent.press(screen.getByText("Home"));
+    expect(screen.getByText("Match 101 EN")).toBeTruthy();
+  });
+  it("preserves English through a season change, saved table, team and match", async () => {
+    league
+      .mockResolvedValueOnce(seasonProfile(0))
+      .mockResolvedValueOnce(seasonProfile(1))
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce({
+        ...seasonProfile(1),
+        standingsStatus: { state: "available", checkedAt: null },
+      });
+    const screen = await renderRouter(seasonRoutes, { initialUrl: "/league/39?language=en" });
+    expect(screen.getByText("☆ Add to favorites")).toBeTruthy();
+    await fireEvent.press(screen.getByRole("tab", { name: "Season 2025/26" }));
+    expect(screen.getByText(/Showing saved standings/)).toBeTruthy();
+    await fireEvent.press(screen.getByText("Retry standings"));
+    expect(screen.getByText("Old United")).toBeTruthy();
+    await fireEvent.press(screen.getByText("Update failed · Retry"));
+    expect(league).toHaveBeenLastCalledWith(39, { seasonId: 54 });
+    expect(screen.queryByText(/Showing saved standings/)).toBeNull();
+    await fireEvent.press(screen.getByText("Old United"));
+    expect(screen.getByText("Fixtures and results")).toBeTruthy();
+    expect(screen.getByText(/Awaiting result/)).toBeTruthy();
+    await fireEvent.press(screen.getByText("United — City"));
+    expect(screen.getByText("Match 78 EN")).toBeTruthy();
+  });
+  it("keeps English player stats and the team link when fixtures are incomplete", async () => {
+    player.mockResolvedValueOnce({
+      ...playerProfile,
+      fixturesIncomplete: true,
+      recentFixtures: [{ ...appearance, goals: 0, assists: 1, participation: "starter" }],
+    });
+    const screen = await renderRouter(seasonRoutes, { initialUrl: "/player/29?language=en" });
+    expect(screen.getByText("Recent matches")).toBeTruthy();
+    expect(screen.getByText("0 goals · 1 assist")).toBeTruthy();
+    expect(screen.getByText(/#6 · Starter/)).toBeTruthy();
+    expect(screen.getByText(/Fixtures may be incomplete/)).toBeTruthy();
+    await fireEvent.press(screen.getByText("Team for this match · United"));
+    expect(screen.getByText("Opponent · City")).toBeTruthy();
+    await fireEvent.press(screen.getByText("← Back"));
+    await fireEvent.press(screen.getByText("United vs City"));
+    expect(screen.getByText("Match 78 EN")).toBeTruthy();
   });
   it("shows selected season standings, stored data and checked date, and preserves them after visiting a team", async () => {
     league.mockResolvedValueOnce(seasonProfile(0)).mockResolvedValueOnce(seasonProfile(1));

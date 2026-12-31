@@ -8,41 +8,11 @@ import { Link } from "expo-router";
 import { useEffect, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 
+import { playerDetails } from "@/lib/player-match";
+import { matchHref } from "@/lib/football-links";
 import { goalApi } from "@/lib/api";
 
 type Profile = FootballPlayerProfile | FootballTeamProfile;
-type PlayerMatch = FootballPlayerProfile["recentFixtures"][number];
-
-function playerDetails(match: PlayerMatch, en: boolean) {
-  const roles = en
-    ? { starter: "Starter", substitute: "Substitute", unused: "Unused substitute", unknown: null }
-    : { starter: "ตัวจริง", substitute: "ลงสำรอง", unused: "สำรองไม่ได้ลงสนาม", unknown: null };
-  return {
-    id: match.fixtureId,
-    name: match.fixtureName,
-    startsAt: match.startsAt,
-    detail: [
-      match.teamName,
-      match.jerseyNumber == null ? null : "#" + match.jerseyNumber,
-      match.participation && roles[match.participation],
-    ]
-      .filter(Boolean)
-      .join(" · "),
-    stats: [
-      match.minutes == null ? null : match.minutes + (en ? " min" : " นาที"),
-      match.goals == null
-        ? null
-        : match.goals + (en ? (match.goals === 1 ? " goal" : " goals") : " ประตู"),
-      match.assists == null
-        ? null
-        : match.assists + (en ? (match.assists === 1 ? " assist" : " assists") : " แอสซิสต์"),
-      match.rating == null ? null : (en ? "Rating " : "เรตติ้ง ") + match.rating,
-    ]
-      .filter(Boolean)
-      .join(" · "),
-  };
-}
-
 function recentMatches(profile: Profile, en: boolean) {
   const matches =
     "player" in profile
@@ -154,14 +124,7 @@ export function CompareRecentContext({
         ) : null}
       </View>
       {matches.map((match) => (
-        <Link
-          key={match.id}
-          asChild
-          href={{
-            pathname: "/match/[fixtureId]",
-            params: { fixtureId: match.id, ...(en && { language: "en" }) },
-          }}
-        >
+        <Link key={match.id} asChild href={matchHref(match.id, en)}>
           <Pressable className="mt-3 border-t border-border pt-3">
             <Text className="font-body-thai text-xs text-muted">
               {new Date(match.startsAt).toLocaleDateString(en ? "en-GB" : "th-TH", {

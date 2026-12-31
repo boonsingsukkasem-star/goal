@@ -31,8 +31,13 @@ jest.mock("@/lib/api", () => ({
 }));
 
 function Profile() {
-  const { teamId, playerId, leagueId } = useLocalSearchParams();
-  return <Text>Profile {teamId ?? playerId ?? leagueId}</Text>;
+  const { teamId, playerId, leagueId, language } = useLocalSearchParams();
+  return (
+    <Text>
+      Profile {teamId ?? playerId ?? leagueId}
+      {language === "en" ? " EN" : ""}
+    </Text>
+  );
 }
 const routes = {
   explore: ExploreScreen,
@@ -193,6 +198,14 @@ describe("ExploreScreen", () => {
     await screen.findByText("Premier League");
     expect(catalog.mock.lastCall?.[0]).toMatchObject({ types: "league" });
     expect(screen.queryByText(/โหลดข้อมูลไม่ได้ครบ/)).toBeNull();
+  });
+  it("keeps the language on profile links from English search results", async () => {
+    catalog.mockResolvedValueOnce(firstPage);
+    const screen = await renderRouter(routes, {
+      initialUrl: "/explore?language=en&q=City&types=team",
+    });
+    await fireEvent.press(await screen.findByText("City"));
+    expect(screen.getByText("Profile 28 EN")).toBeTruthy();
   });
   it("retains the last query, filter and loaded results on back from a profile", async () => {
     catalog.mockResolvedValueOnce(firstPage);

@@ -3,19 +3,22 @@ import { defaultTimeZone } from "@goal-app/config";
 import { Link } from "expo-router";
 import { Pressable, Text, View } from "react-native";
 
+import { leagueHref, matchHref, teamHref } from "@/lib/football-links";
 import { fixtureLabel } from "@/lib/fixture-status";
 
 export function FootballFixtureList({
   fixtures,
   teamId,
+  en,
 }: {
   fixtures: FootballFixturePageDataItem[];
   teamId?: number;
+  en: boolean;
 }) {
   if (fixtures.length === 0) {
     return (
       <Text className="mt-4 font-body-thai text-sm text-muted">
-        ยังไม่มีโปรแกรมการแข่งขันในช่วงนี้
+        {en ? "No fixtures for this period" : "ยังไม่มีโปรแกรมการแข่งขันในช่วงนี้"}
       </Text>
     );
   }
@@ -30,23 +33,17 @@ export function FootballFixtureList({
             {teamId != null && (
               <Link
                 className="pb-2 font-body-thai text-sm text-primary"
-                href={{
-                  pathname: "/league/[leagueId]",
-                  params: { leagueId: fixture.league.id, seasonId: fixture.seasonId },
-                }}
+                href={leagueHref(fixture.league.id, en, fixture.seasonId)}
               >
                 {fixture.league.name}
               </Link>
             )}
-            <Link
-              asChild
-              href={{ pathname: "/match/[fixtureId]", params: { fixtureId: fixture.id } }}
-            >
+            <Link asChild href={matchHref(fixture.id, en)}>
               <Pressable>
                 <Text className="font-body-thai text-xs text-muted">
                   {[
-                    fixtureLabel(fixture),
-                    new Date(fixture.startsAt).toLocaleString("th-TH", {
+                    fixtureLabel(fixture, en),
+                    new Date(fixture.startsAt).toLocaleString(en ? "en-GB" : "th-TH", {
                       timeZone: defaultTimeZone,
                     }),
                   ]
@@ -66,10 +63,10 @@ export function FootballFixtureList({
             {teamId != null && opponent && opponent.id !== teamId && (
               <Link
                 className="pt-3 font-body-thai text-sm text-primary"
-                href={{ pathname: "/team/[teamId]", params: { teamId: opponent.id } }}
+                href={teamHref(opponent.id, en)}
                 push
               >
-                คู่แข่ง · {opponent.name}
+                {en ? "Opponent" : "คู่แข่ง"} · {opponent.name}
               </Link>
             )}
           </View>

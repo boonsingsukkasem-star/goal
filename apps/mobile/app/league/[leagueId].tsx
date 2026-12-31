@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { ActivityIndicator, Image, Pressable, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { teamHref } from "@/lib/football-links";
 import { FootballFixtureList } from "@/components/football-fixture-list";
 import { IncompleteFixturesNotice } from "@/components/football-profile";
 import { FavoriteButton } from "@/components/favorite-button";
@@ -13,32 +14,59 @@ import { BackButton } from "@/components/back-button";
 import { goalApi } from "@/lib/api";
 import { footballRouteId } from "@/lib/route-ids";
 
-function standingsNotice(profile: FootballLeagueProfile) {
+function standingsNotice(profile: FootballLeagueProfile, en: boolean) {
   const state = profile.standingsStatus?.state;
   const hasRows = profile.standings.length > 0;
-  if (state === "available" || state === undefined)
-    return hasRows ? null : "ยังไม่มีข้อมูลตารางคะแนนจากผู้ให้บริการ";
-  const message = {
-    plan_limited: "แพ็กเกจ API-Football ไม่เปิดให้เข้าถึงตารางคะแนนฤดูกาลนี้",
-    unsupported: "ผู้ให้บริการไม่รองรับตารางคะแนนสำหรับรายการและฤดูกาลนี้",
-    error: "อัปเดตตารางคะแนนไม่สำเร็จ",
-    pending: "กำลังรอข้อมูลตารางคะแนนจากผู้ให้บริการ",
-    empty: "ยังไม่มีข้อมูลตารางคะแนนจากผู้ให้บริการ",
-  }[state];
-  return hasRows ? message + " · กำลังแสดงตารางคะแนนที่บันทึกไว้" : message;
+  if ((state === "available" || state === undefined) && hasRows) return null;
+  const message = (
+    en
+      ? {
+          plan_limited: "This API-Football plan does not include standings for this season.",
+          unsupported: "Standings are unavailable for this competition and season.",
+          error: "Could not update standings",
+          pending: "Waiting for standings from the provider",
+          empty: "No standings from the provider yet",
+        }
+      : {
+          plan_limited: "แพ็กเกจ API-Football ไม่เปิดให้เข้าถึงตารางคะแนนฤดูกาลนี้",
+          unsupported: "ผู้ให้บริการไม่รองรับตารางคะแนนสำหรับรายการและฤดูกาลนี้",
+          error: "อัปเดตตารางคะแนนไม่สำเร็จ",
+          pending: "กำลังรอข้อมูลตารางคะแนนจากผู้ให้บริการ",
+          empty: "ยังไม่มีข้อมูลตารางคะแนนจากผู้ให้บริการ",
+        }
+  )[state === undefined || state === "available" ? "empty" : state];
+  return hasRows
+    ? message + (en ? " · Showing saved standings" : " · กำลังแสดงตารางคะแนนที่บันทึกไว้")
+    : message;
 }
 
 export default function LeagueScreen() {
-  const { leagueId, seasonId: seasonParam } = useLocalSearchParams<{
-    leagueId: string;
-    seasonId?: string;
-  }>();
+  const {
+    language,
+    leagueId,
+    seasonId: seasonParam,
+  } = useLocalSearchParams<{ language?: string; leagueId: string; seasonId?: string }>();
   const id = footballRouteId(leagueId);
   const seasonId = seasonParam === undefined ? undefined : footballRouteId(seasonParam);
-  return <LeagueDetails key={JSON.stringify([id, seasonParam])} id={id} seasonId={seasonId} />;
+  return (
+    <LeagueDetails
+      en={language === "en"}
+      key={JSON.stringify([id, seasonParam])}
+      id={id}
+      seasonId={seasonId}
+    />
+  );
 }
 
-function LeagueDetails({ id, seasonId }: { id: number | null; seasonId?: number | null }) {
+function LeagueDetails({
+  en,
+  id,
+  seasonId,
+}: {
+  en: boolean;
+  id: number | null;
+  seasonId?: number | null;
+}) {
   const [profile, setProfile] = useState<FootballLeagueProfile | null>(null);
   const [error, setError] = useState<"absent" | "season" | "unavailable" | null>(
     !id ? "absent" : seasonId === null ? "season" : null,
@@ -77,13 +105,13 @@ function LeagueDetails({ id, seasonId }: { id: number | null; seasonId?: number 
       active = false;
     };
   }, [id, seasonId, retry]);
-  const notice = profile ? standingsNotice(profile) : null;
+  const notice = profile ? standingsNotice(profile, en) : null;
   const checkedAt = profile?.standingsStatus?.checkedAt;
   const showDefault = () => router.setParams({ seasonId: undefined });
   return (
     <SafeAreaView className="flex-1 bg-background">
       <ScrollView contentContainerClassName="px-5 pb-10 pt-4">
-        <BackButton fallback="/explore" />
+        <BackButton en={en} fallback="/explore" />
         {!profile && error ? (
           <View className="mt-10 gap-4">
             {error === "unavailable" ? (
@@ -93,17 +121,25 @@ function LeagueDetails({ id, seasonId }: { id: number | null; seasonId?: number 
                 onPress={() => setRetry((n) => n + 1)}
               >
                 <Text className="text-center font-body-thai text-primary">
-                  โหลดข้อมูลไม่ได้ · ลองใหม่
+                  {en ? "Could not load data · Retry" : "โหลดข้อมูลไม่ได้ · ลองใหม่"}
                 </Text>
               </Pressable>
             ) : (
               <Text className="text-center font-headline-thai text-2xl text-foreground">
-                {error === "season" ? "ไม่พบฤดูกาลนี้ในลีก" : "ไม่พบข้อมูลลีก"}
+                {error === "season"
+                  ? en
+                    ? "Season not found in this league"
+                    : "ไม่พบฤดูกาลนี้ในลีก"
+                  : en
+                    ? "League not found"
+                    : "ไม่พบข้อมูลลีก"}
               </Text>
             )}
             {id && seasonId !== undefined ? (
               <Pressable accessibilityRole="button" className="p-3" onPress={showDefault}>
-                <Text className="text-center font-body-thai text-primary">ดูฤดูกาลหลัก</Text>
+                <Text className="text-center font-body-thai text-primary">
+                  {en ? "View default season" : "ดูฤดูกาลหลัก"}
+                </Text>
               </Pressable>
             ) : null}
           </View>
@@ -114,7 +150,9 @@ function LeagueDetails({ id, seasonId }: { id: number | null; seasonId?: number 
             <View className="mt-7 rounded-lg border border-border bg-surface p-7">
               {profile.league.imageUrl ? (
                 <Image
-                  accessibilityLabel={`ตราสัญลักษณ์ ${profile.league.name}`}
+                  accessibilityLabel={
+                    en ? profile.league.name + " badge" : `ตราสัญลักษณ์ ${profile.league.name}`
+                  }
                   className="mb-5 size-20"
                   resizeMode="contain"
                   source={{ uri: profile.league.imageUrl }}
@@ -130,12 +168,14 @@ function LeagueDetails({ id, seasonId }: { id: number | null; seasonId?: number 
                   .join(" · ")}
               </Text>
               <View className="mt-5">
-                <FavoriteButton entityId={profile.league.id} entityType="league" />
+                <FavoriteButton en={en} entityId={profile.league.id} entityType="league" />
               </View>
             </View>
             {profile.seasons && profile.seasons.length > 1 && (
               <View className="mt-5 gap-2">
-                <Text className="font-body-thai text-sm text-muted">เลือกฤดูกาล</Text>
+                <Text className="font-body-thai text-sm text-muted">
+                  {en ? "Select season" : "เลือกฤดูกาล"}
+                </Text>
                 <ScrollView
                   horizontal
                   showsHorizontalScrollIndicator={false}
@@ -148,7 +188,7 @@ function LeagueDetails({ id, seasonId }: { id: number | null; seasonId?: number 
                         key={season.id}
                         accessibilityRole="tab"
                         accessibilityState={{ selected }}
-                        accessibilityLabel={"ฤดูกาล " + season.name}
+                        accessibilityLabel={(en ? "Season " : "ฤดูกาล ") + season.name}
                         className={
                           selected
                             ? "bg-primary px-4 py-3"
@@ -166,7 +206,7 @@ function LeagueDetails({ id, seasonId }: { id: number | null; seasonId?: number 
                           }
                         >
                           {season.name}
-                          {season.isCurrent ? " · ปัจจุบัน" : ""}
+                          {season.isCurrent ? (en ? " · Current" : " · ปัจจุบัน") : ""}
                         </Text>
                       </Pressable>
                     );
@@ -175,7 +215,9 @@ function LeagueDetails({ id, seasonId }: { id: number | null; seasonId?: number 
               </View>
             )}
             <View className="mt-5 rounded-lg border border-border bg-surface p-5">
-              <Text className="font-headline-thai text-2xl text-foreground">ตารางคะแนน</Text>
+              <Text className="font-headline-thai text-2xl text-foreground">
+                {en ? "Standings" : "ตารางคะแนน"}
+              </Text>
               {notice && (
                 <Text
                   accessibilityRole="alert"
@@ -184,10 +226,32 @@ function LeagueDetails({ id, seasonId }: { id: number | null; seasonId?: number 
                   {notice}
                 </Text>
               )}
+              {!profile.fixturesIncomplete && profile.standingsStatus?.state === "error" && (
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={pending}
+                  className="self-start py-3"
+                  onPress={() => setRetry((n) => n + 1)}
+                >
+                  <Text className="font-body-thai text-sm text-primary">
+                    {pending
+                      ? en
+                        ? "Updating standings…"
+                        : "กำลังอัปเดตตารางคะแนน…"
+                      : error
+                        ? en
+                          ? "Update failed · Retry"
+                          : "อัปเดตไม่สำเร็จ · ลองใหม่"
+                        : en
+                          ? "Retry standings"
+                          : "ลองโหลดตารางคะแนนใหม่"}
+                  </Text>
+                </Pressable>
+              )}
               {checkedAt && (
                 <Text className="mt-2 font-body-thai text-xs text-muted">
-                  ตรวจสอบล่าสุด ·{" "}
-                  {new Date(checkedAt).toLocaleString("th-TH", {
+                  {en ? "Last checked" : "ตรวจสอบล่าสุด"} ·{" "}
+                  {new Date(checkedAt).toLocaleString(en ? "en-GB" : "th-TH", {
                     timeZone: defaultTimeZone,
                     dateStyle: "medium",
                     timeStyle: "short",
@@ -198,20 +262,26 @@ function LeagueDetails({ id, seasonId }: { id: number | null; seasonId?: number 
                 <View className="mt-4 gap-1">
                   <View className="flex-row items-center border border-transparent px-2 py-2">
                     <Text className="w-7 font-label text-xs text-muted">#</Text>
-                    <Text className="flex-1 font-body-thai text-xs text-muted">ทีม</Text>
-                    <Text className="w-10 text-right font-body-thai text-xs text-muted">แข่ง</Text>
+                    <Text className="flex-1 font-body-thai text-xs text-muted">
+                      {en ? "Team" : "ทีม"}
+                    </Text>
+                    <Text className="w-10 text-right font-body-thai text-xs text-muted">
+                      {en ? "Pld" : "แข่ง"}
+                    </Text>
                     <Text
                       className="w-10 text-right font-label text-xs text-muted"
-                      accessibilityLabel="ผลต่างประตู"
+                      accessibilityLabel={en ? "Goal difference" : "ผลต่างประตู"}
                     >
                       GD
                     </Text>
-                    <Text className="w-11 text-right font-body-thai text-xs text-muted">แต้ม</Text>
+                    <Text className="w-11 text-right font-body-thai text-xs text-muted">
+                      {en ? "Pts" : "แต้ม"}
+                    </Text>
                   </View>
                   {profile.standings.map((row) => (
                     <Link
                       asChild
-                      href={{ pathname: "/team/[teamId]", params: { teamId: row.team.id } }}
+                      href={teamHref(row.team.id, en)}
                       key={`${row.groupName ?? ""}:${row.team.id}`}
                     >
                       <Pressable className="flex-row items-center rounded-sm border border-border bg-background px-2 py-3">
@@ -242,16 +312,19 @@ function LeagueDetails({ id, seasonId }: { id: number | null; seasonId?: number 
               )}
             </View>
             <View className="mt-5 rounded-lg border border-border bg-surface p-5">
-              <Text className="font-headline-thai text-2xl text-foreground">โปรแกรมล่าสุด</Text>
+              <Text className="font-headline-thai text-2xl text-foreground">
+                {en ? "Latest fixtures" : "โปรแกรมล่าสุด"}
+              </Text>
               {profile.fixturesIncomplete && (
                 <IncompleteFixturesNotice
+                  en={en}
                   failed={Boolean(error)}
                   pending={pending}
                   retry={() => setRetry((n) => n + 1)}
                 />
               )}
               {(!profile.fixturesIncomplete || profile.fixtures.length > 0) && (
-                <FootballFixtureList fixtures={profile.fixtures} />
+                <FootballFixtureList en={en} fixtures={profile.fixtures} />
               )}
             </View>
           </>

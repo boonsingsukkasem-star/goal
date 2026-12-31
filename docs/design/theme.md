@@ -27,7 +27,8 @@ and keep missing scores distinct from a recorded zero.
 
 Run `pnpm test:theme` after changing the web shell, shared tokens, fonts or mobile
 styles. It checks CSS and NativeWind values, registered typefaces, logo paths,
-Thai tab labels and routes, Expo launch colors and selected text pairs at 4.5:1.
+viewBox and transform, tab order, icons, routes and Thai and English labels.
+It checks Expo launch colors and selected text pairs at 4.5:1.
 It also flags literal colors and custom pixel radii in mobile UI code.
 The check runs inside `pnpm check` and in the Mobile theme workflow on relevant
 pushes to main. No application credentials are needed.

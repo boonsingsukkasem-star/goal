@@ -28,6 +28,7 @@ import {
   TextInput,
   View,
 } from "react-native";
+import { leagueHref, matchHref, playerHref, teamHref } from "@/lib/football-links";
 import { ScoreShell } from "@/components/score-shell";
 
 import { goalApi } from "@/lib/api";
@@ -287,7 +288,10 @@ function CommunityDashboard({ focused, userId }: { focused: boolean; userId: str
               <Text className="mt-2 font-body-thai text-sm text-muted">
                 ค้นหาทีม นักเตะ หรือลีก แล้วกดดาวจากหน้าโปรไฟล์
               </Text>
-              <Link asChild href="/explore">
+              <Link
+                asChild
+                href={en ? { pathname: "/explore", params: { language: "en" } } : "/explore"}
+              >
                 <Pressable className="mt-4 items-center bg-primary px-5 py-3">
                   <Text className="font-label text-primary-foreground">ไปที่ EXPLORE</Text>
                 </Pressable>
@@ -305,16 +309,10 @@ function CommunityDashboard({ focused, userId }: { focused: boolean; userId: str
                         className="px-3 py-2 font-label text-sm text-foreground"
                         href={
                           favorite.entityType === "team"
-                            ? { pathname: "/team/[teamId]", params: { teamId: favorite.entityId } }
+                            ? teamHref(favorite.entityId, en)
                             : favorite.entityType === "player"
-                              ? {
-                                  pathname: "/player/[playerId]",
-                                  params: { playerId: favorite.entityId },
-                                }
-                              : {
-                                  pathname: "/league/[leagueId]",
-                                  params: { leagueId: favorite.entityId },
-                                }
+                              ? playerHref(favorite.entityId, en)
+                              : leagueHref(favorite.entityId, en)
                         }
                       >
                         {favorite.name}
@@ -348,7 +346,7 @@ function CommunityDashboard({ focused, userId }: { focused: boolean; userId: str
                   follows.map((follow) => (
                     <View className="gap-2 rounded-sm bg-background p-4" key={follow.fixtureId}>
                       <View className="flex-row items-center justify-between">
-                        <Link asChild href={`/match/${follow.fixtureId}`}>
+                        <Link asChild href={matchHref(follow.fixtureId, en)}>
                           <Pressable className="min-w-0 flex-1 pr-3">
                             <Text className="font-label text-xs text-accent">
                               {follow.fixture.league.name.toUpperCase()}
@@ -413,7 +411,7 @@ function CommunityDashboard({ focused, userId }: { focused: boolean; userId: str
                   </Text>
                 ) : (
                   feed.map(({ fixture, reasons }) => (
-                    <Link asChild href={`/match/${fixture.id}`} key={fixture.id}>
+                    <Link asChild href={matchHref(fixture.id, en)} key={fixture.id}>
                       <Pressable className="rounded-md border border-border bg-background p-4">
                         <Text className="font-label text-xs text-accent">
                           {fixture.league.name.toUpperCase()}

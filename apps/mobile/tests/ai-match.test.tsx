@@ -97,18 +97,21 @@ describe("AI match companion", () => {
     expect(headings()).toEqual(["Key events", "Formations and lineups"]);
     expect(request).not.toHaveBeenCalled();
   });
-  it("opens the league in the season of the selected match", async () => {
-    function League() {
-      const { leagueId, seasonId } = useLocalSearchParams();
-      return <Text>{`League ${leagueId} · season ${seasonId}`}</Text>;
-    }
-    const screen = await renderRouter(
-      { ...matchRoutes, "league/[leagueId]": League },
-      { initialUrl: "/match/42" },
-    );
-    await fireEvent.press(screen.getByText("LEAGUE"));
-    expect(screen.getByText("League 1 · season 1")).toBeTruthy();
-  });
+  it.each(["en", "th"])(
+    "opens the league in the season of the selected match in %s",
+    async (lang) => {
+      function League() {
+        const { leagueId, seasonId, language } = useLocalSearchParams();
+        return <Text>{`League ${leagueId} · season ${seasonId} ${language ?? "th"}`}</Text>;
+      }
+      const screen = await renderRouter(
+        { ...matchRoutes, "league/[leagueId]": League },
+        { initialUrl: "/match/42?language=" + lang },
+      );
+      await fireEvent.press(screen.getByText("LEAGUE"));
+      expect(screen.getByText("League 1 · season 1 " + lang)).toBeTruthy();
+    },
+  );
   it("keeps the normal layout and switches to the latest English analysis for an older AI link", async () => {
     const screen = await renderRouter(matchRoutes, { initialUrl: "/match/42" });
     const headings = () =>

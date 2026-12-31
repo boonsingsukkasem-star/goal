@@ -1,5 +1,6 @@
 import type { Href } from "expo-router";
 
+import { leagueHref, playerHref, teamHref } from "@/lib/football-links";
 import { secureSessionStorage } from "@/lib/auth/secure-storage";
 import { comparisonRouteIds, footballRouteId, isUuid } from "@/lib/route-ids";
 
@@ -10,6 +11,7 @@ const lifetime = 60 * 60 * 1000;
 
 // Keep the provider callback URL exact. Never persist or navigate to a raw URL from a deep link.
 function allowedDestination(pathname: unknown, params: Record<string, unknown> = {}): Href | null {
+  const en = params.language === "en";
   switch (pathname) {
     case "/community":
       return { pathname };
@@ -57,17 +59,15 @@ function allowedDestination(pathname: unknown, params: Record<string, unknown> =
     case "/league/[leagueId]": {
       const leagueId = footballRouteId(params.leagueId);
       const seasonId = footballRouteId(params.seasonId);
-      return leagueId
-        ? { pathname, params: { leagueId, ...(seasonId ? { seasonId } : {}) } }
-        : null;
+      return leagueId ? leagueHref(leagueId, en, seasonId) : null;
     }
     case "/team/[teamId]": {
       const teamId = footballRouteId(params.teamId);
-      return teamId ? { pathname, params: { teamId } } : null;
+      return teamId ? teamHref(teamId, en) : null;
     }
     case "/player/[playerId]": {
       const playerId = footballRouteId(params.playerId);
-      return playerId ? { pathname, params: { playerId } } : null;
+      return playerId ? playerHref(playerId, en) : null;
     }
     default:
       return null;

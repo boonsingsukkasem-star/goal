@@ -3,6 +3,7 @@ import { defaultTimeZone } from "@goal-app/config";
 import { Link } from "expo-router";
 import { useState } from "react";
 import { Image, Pressable, Text, View } from "react-native";
+import { leagueHref, matchHref } from "@/lib/football-links";
 import { fixtureLabel } from "@/lib/fixture-status";
 
 function TeamBadge({ url, name }: { url?: string | null; name: string }) {
@@ -82,73 +83,67 @@ function FixtureRow({
     .filter(Boolean)
     .join(" · ");
   return (
-    <Link
-      asChild
-      href={{
-        pathname: "/match/[fixtureId]",
-        params: { fixtureId: fixture.id, ...(en ? { language: "en" } : {}) },
-      }}
-    >
-      <Pressable
-        className={
-          spaced
-            ? "mt-4 border border-border bg-surface active:bg-surface-elevated"
-            : heading
-              ? "border border-border bg-surface active:bg-surface-elevated"
-              : "border-x border-b border-border bg-surface active:bg-surface-elevated"
-        }
-      >
-        {heading && (
-          <View className="border-l-4 border-primary bg-league px-3 py-2">
-            <Text className="font-label text-xs text-foreground">{league}</Text>
-          </View>
-        )}
-        <View className="flex-row items-center gap-3 px-3 py-3">
-          <View className="w-16 items-center gap-1">
-            {calendar && !fixture.isLive && (
-              <Text className="text-center font-label text-[11px] text-muted">
-                {date.toLocaleDateString(locale, {
-                  day: "numeric",
-                  month: "short",
-                  timeZone: defaultTimeZone,
-                })}
+    <View className={spaced ? "mt-4" : undefined}>
+      {heading && (
+        <Link asChild href={leagueHref(fixture.league.id, en, fixture.seasonId)}>
+          <Pressable
+            accessibilityLabel={league}
+            className="flex-row items-center gap-2 border-l-4 border-primary bg-league px-3 py-2 active:bg-surface-elevated"
+          >
+            <Text className="flex-1 font-label text-xs text-foreground">{league}</Text>
+            <Text className="font-label text-lg text-muted">›</Text>
+          </Pressable>
+        </Link>
+      )}
+      <Link asChild href={matchHref(fixture.id, en)}>
+        <Pressable className="border-x border-b border-border bg-surface active:bg-surface-elevated">
+          <View className="flex-row items-center gap-3 px-3 py-3">
+            <View className="w-16 items-center gap-1">
+              {calendar && !fixture.isLive && (
+                <Text className="text-center font-label text-[11px] text-muted">
+                  {date.toLocaleDateString(locale, {
+                    day: "numeric",
+                    month: "short",
+                    timeZone: defaultTimeZone,
+                  })}
+                </Text>
+              )}
+              <Text
+                className={
+                  fixture.isLive && !saved
+                    ? "text-center font-label text-sm text-primary"
+                    : "text-center font-label text-xs text-foreground"
+                }
+              >
+                {status ?? time}
               </Text>
-            )}
-            <Text
-              className={
-                fixture.isLive && !saved
-                  ? "text-center font-label text-sm text-primary"
-                  : "text-center font-label text-xs text-foreground"
-              }
-            >
-              {status ?? time}
-            </Text>
-            {calendar && !fixture.isLive && status && fixture.state.code !== "TBD" && (
-              <Text className="font-label text-[11px] text-muted">{time}</Text>
-            )}
-          </View>
-          <View className="flex-1 gap-1 border-l border-border pl-3">
-            {(["home", "away"] as const).map((side) => {
-              const team = fixture.participants.find((p) => p.location === side)?.team;
-              const name = team?.name ?? (side === "home" ? "Home" : "Away");
-              const score = side === "home" ? fixture.homeScore : fixture.awayScore;
-              return (
-                <View key={side} className="flex-row items-center gap-2">
-                  <TeamBadge url={team?.imageUrl} name={name} />
-                  <Text className="flex-1 font-body-semibold text-base text-foreground">
-                    {name}
-                  </Text>
-                  {score != null && (
-                    <Text className="min-w-6 text-right font-headline text-xl text-foreground">
-                      {score}
+              {calendar && !fixture.isLive && status && fixture.state.code !== "TBD" && (
+                <Text className="font-label text-[11px] text-muted">{time}</Text>
+              )}
+            </View>
+            <View className="flex-1 gap-1 border-l border-border pl-3">
+              {(["home", "away"] as const).map((side) => {
+                const team = fixture.participants.find((p) => p.location === side)?.team;
+                const name = team?.name ?? (side === "home" ? "Home" : "Away");
+                const score = side === "home" ? fixture.homeScore : fixture.awayScore;
+                return (
+                  <View key={side} className="flex-row items-center gap-2">
+                    <TeamBadge url={team?.imageUrl} name={name} />
+                    <Text className="flex-1 font-body-semibold text-base text-foreground">
+                      {name}
                     </Text>
-                  )}
-                </View>
-              );
-            })}
+                    {score != null && (
+                      <Text className="min-w-6 text-right font-headline text-xl text-foreground">
+                        {score}
+                      </Text>
+                    )}
+                  </View>
+                );
+              })}
+            </View>
           </View>
-        </View>
-      </Pressable>
-    </Link>
+        </Pressable>
+      </Link>
+    </View>
   );
 }

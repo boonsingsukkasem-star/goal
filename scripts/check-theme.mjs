@@ -1,6 +1,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import postcss from "postcss";
+import ts from "typescript";
 
 const require = createRequire(import.meta.url);
 const read = (path) => readFileSync(new URL("../" + path, import.meta.url), "utf8");
@@ -26,15 +27,58 @@ const paths = (source) => [...source.matchAll(/\bd="([^"]+)"/g)].map((match) => 
 if (!paths(logo).length || JSON.stringify(paths(logo)) !== JSON.stringify(paths(mobileShell))) {
   problems.push("Mobile GOAL logo paths differ from the web logo");
 }
-const webTabs = [...webShell.matchAll(/href: "([^"]+)", icon: \w+, label: "([^"]+)"/g)].map(
-  ([, url, label]) => [url, label],
-);
-const nativeTabs = [...mobileShell.matchAll(/\["([^"]+)", \w+, "([^"]+)",/g)].map(
-  ([, url, label]) => [url, label],
-);
-if (!webTabs.length || JSON.stringify(webTabs) !== JSON.stringify(nativeTabs)) {
-  problems.push("Check the order, routes and Thai labels of the mobile navigation against the web");
+for (const attribute of ["viewBox", "transform"]) {
+  const pattern = new RegExp(attribute + '="([^"]+)"');
+  expect("Logo " + attribute, mobileShell.match(pattern)?.[1], logo.match(pattern)?.[1]);
 }
+
+// Read the literal tab definitions without executing either app. Resolve local
+// aliases so CalendarDays on web can match Calendar from iconoir-react-native.
+function navigation(source, moduleName) {
+  const file = ts.createSourceFile("shell.tsx", source, ts.ScriptTarget.Latest);
+  const icons = new Map();
+  const lists = new Map();
+  for (const node of file.statements) {
+    if (ts.isImportDeclaration(node) && node.moduleSpecifier.text === moduleName) {
+      const bindings = node.importClause?.namedBindings;
+      if (bindings && ts.isNamedImports(bindings)) {
+        for (const binding of bindings.elements)
+          icons.set(binding.name.text, (binding.propertyName ?? binding.name).text);
+      }
+    }
+    if (!ts.isVariableStatement(node)) continue;
+    for (const declaration of node.declarationList.declarations) {
+      const value = declaration.initializer;
+      if (!value) continue;
+      const array = ts.isAsExpression(value) ? value.expression : value;
+      if (ts.isArrayLiteralExpression(array)) lists.set(declaration.name.text, array.elements);
+    }
+  }
+  return { icons, lists };
+}
+const web = navigation(webShell, "iconoir-react");
+const mobile = navigation(mobileShell, "iconoir-react-native");
+const webRows = (name) =>
+  (web.lists.get(name) ?? []).map((row) =>
+    Object.fromEntries(
+      (row.properties ?? [])
+        .filter(ts.isPropertyAssignment)
+        .map(({ name, initializer }) => [name.text, initializer.text]),
+    ),
+  );
+const english = new Map(webRows("desktopNavigation").map((row) => [row.href, row.label]));
+const tabs = webRows("mobileNavigation");
+const nativeTabs = mobile.lists.get("tabs") ?? [];
+if (!tabs.length) problems.push("Missing mobile navigation on web");
+expect("Number of mobile tabs", nativeTabs.length, tabs.length);
+tabs.forEach(({ href, icon, label }, index) => {
+  const [url, nativeIcon, th, en] = nativeTabs[index]?.elements ?? [];
+  const tab = "Tab " + (index + 1) + " (" + href + ") ";
+  expect(tab + "route", url?.text, href);
+  expect(tab + "icon", mobile.icons.get(nativeIcon?.text), web.icons.get(icon));
+  expect(tab + "Thai label", th?.text, label);
+  expect(tab + "English label", en?.text, english.get(href));
+});
 function expect(name, actual, expected) {
   if (expected == null || actual !== expected)
     problems.push(name + " is " + actual + ", expected " + expected);

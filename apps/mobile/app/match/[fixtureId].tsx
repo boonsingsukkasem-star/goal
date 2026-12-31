@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { leagueHref, teamHref } from "@/lib/football-links";
 import { BackButton } from "@/components/back-button";
 import { goalApi } from "@/lib/api";
 import { footballRouteId, isUuid } from "@/lib/route-ids";
@@ -164,10 +165,7 @@ function MatchDetail({
             <View className="mt-6 rounded-lg border border-border bg-surface p-6">
               <Link
                 className="text-center font-label text-xs tracking-[2px] text-muted"
-                href={{
-                  pathname: "/league/[leagueId]",
-                  params: { leagueId: fixture.league.id, seasonId: fixture.seasonId },
-                }}
+                href={leagueHref(fixture.league.id, en, fixture.seasonId)}
               >
                 {fixture.league.name.toUpperCase()}
               </Link>
@@ -175,7 +173,7 @@ function MatchDetail({
                 {home ? (
                   <Link
                     className="flex-1 text-center font-headline-thai text-xl text-foreground"
-                    href={{ pathname: "/team/[teamId]", params: { teamId: home.id } }}
+                    href={teamHref(home.id, en)}
                   >
                     {home.name}
                   </Link>
@@ -192,7 +190,7 @@ function MatchDetail({
                 {away ? (
                   <Link
                     className="flex-1 text-center font-headline-thai text-xl text-foreground"
-                    href={{ pathname: "/team/[teamId]", params: { teamId: away.id } }}
+                    href={teamHref(away.id, en)}
                   >
                     {away.name}
                   </Link>

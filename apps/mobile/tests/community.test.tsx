@@ -122,6 +122,33 @@ const routes = {
 };
 
 describe("CommunityScreen", () => {
+  it("preserves English when opening a favorite team", async () => {
+    jest.mocked(goalApi.listMyFavorites).mockResolvedValueOnce({
+      data: [
+        {
+          entityId: 19,
+          entityType: "team",
+          name: "Team A",
+          imageUrl: null,
+          createdAt: "2026-12-31T10:00:00Z",
+        },
+      ],
+    });
+    function Team() {
+      const { teamId, language } = useLocalSearchParams();
+      return (
+        <Text>
+          {teamId}/{language}
+        </Text>
+      );
+    }
+    const screen = await renderRouter(
+      { ...routes, "team/[teamId]": Team },
+      { initialUrl: "/?language=en" },
+    );
+    await fireEvent.press(await screen.findByText("Team A"));
+    expect(screen.getByText("19/en")).toBeTruthy();
+  });
   it("updates the visible inbox on a push without reloading preferences", async () => {
     const list = jest.mocked(goalApi.listMyNotifications);
     list

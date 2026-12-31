@@ -1,18 +1,16 @@
 import type { FootballFixtureDetail } from "@goal-app/api-client";
 import { Link } from "expo-router";
 import { Text, View } from "react-native";
+import { playerHref, teamHref } from "@/lib/football-links";
 
 function valueLabel(value: number | string | null | undefined): string {
   return value === null || value === undefined || value === "" ? "–" : String(value);
 }
 
-function EventPlayer({ id, name }: { id: number | null; name: string }) {
+function EventPlayer({ id, name, en }: { en: boolean; id: number | null; name: string }) {
   if (!id) return <Text className="font-body-thai text-foreground">{name}</Text>;
   return (
-    <Link
-      className="font-body-thai text-primary underline"
-      href={{ pathname: "/player/[playerId]", params: { playerId: id } }}
-    >
+    <Link className="font-body-thai text-primary underline" href={playerHref(id, en)}>
       {name}
     </Link>
   );
@@ -116,7 +114,7 @@ export function MatchData({
                 <View className="flex-row items-center justify-between gap-3">
                   <Link
                     className="flex-1 font-headline-thai text-xl text-foreground"
-                    href={{ pathname: "/team/[teamId]", params: { teamId: team.id } }}
+                    href={teamHref(team.id, en)}
                   >
                     {team.name}
                   </Link>
@@ -135,10 +133,7 @@ export function MatchData({
                     .map((player) => (
                       <Link
                         className="rounded-sm border border-border px-3 py-2 font-body-thai text-foreground"
-                        href={{
-                          pathname: "/player/[playerId]",
-                          params: { playerId: player.playerId },
-                        }}
+                        href={playerHref(player.playerId, en)}
                         key={player.id}
                       >
                         {player.jerseyNumber ?? "–"} · {player.playerName}
@@ -193,6 +188,7 @@ export function MatchData({
                 <View className="flex-1">
                   <View className="flex-row flex-wrap items-center gap-1">
                     <EventPlayer
+                      en={en}
                       id={event.playerName ? event.playerId : null}
                       name={
                         event.playerName ?? event.typeName ?? event.info ?? `Event ${event.typeId}`
@@ -201,7 +197,11 @@ export function MatchData({
                     {event.relatedPlayerName ? (
                       <>
                         <Text className="font-body-thai text-muted">→</Text>
-                        <EventPlayer id={event.relatedPlayerId} name={event.relatedPlayerName} />
+                        <EventPlayer
+                          en={en}
+                          id={event.relatedPlayerId}
+                          name={event.relatedPlayerName}
+                        />
                       </>
                     ) : null}
                   </View>

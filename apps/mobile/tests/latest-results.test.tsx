@@ -83,24 +83,29 @@ describe("Historical scores", () => {
     expect(screen.getAllByText("04:15")).toHaveLength(2);
     expect(screen.getByText("FT")).toBeTruthy();
   });
-  it.each(["/", "/fixtures", "/live"])(
-    "opens a match from %s in the selected language",
-    async (path) => {
+  it.each(
+    ["/", "/fixtures", "/live"].flatMap((path) => [
+      [path, "1H", "en/10"],
+      [path, "Historical League", "en/1/12"],
+    ]),
+  )(
+    "opens the right destination from %s via %s in the selected language",
+    async (path, label, expected) => {
       list.mockResolvedValue({
         data: [{ ...match, isLive: true, state: { id: 2, name: "First half", code: "1H" } }],
         nextCursor: null,
       });
       function Target() {
-        const { language, fixtureId } = useLocalSearchParams();
-        return <Text>{[language, fixtureId].join("/")}</Text>;
+        const { language, fixtureId, leagueId, seasonId } = useLocalSearchParams();
+        return <Text>{[language, fixtureId, leagueId, seasonId].filter(Boolean).join("/")}</Text>;
       }
       const screen = await renderRouter(
-        { ...routes, "match/[fixtureId]": Target },
+        { ...routes, "match/[fixtureId]": Target, "league/[leagueId]": Target },
         { initialUrl: path + "?language=en" },
       );
       if (path === "/") expect(screen.getByText(/Football today/)).toBeTruthy();
-      await fireEvent.press(screen.getByText("Historical League"));
-      expect(screen.getByText("en/10")).toBeTruthy();
+      await fireEvent.press(screen.getByText(label));
+      expect(screen.getByText(expected)).toBeTruthy();
     },
   );
   beforeEach(() => {

@@ -5,6 +5,7 @@ import { router, Stack, useLocalSearchParams } from "expo-router";
 import AuthScreen from "../app/auth";
 
 import AuthCallback from "../app/auth/callback";
+import { authDestination } from "@/lib/auth/signup-destination";
 import { exchangeCallback, continueWithOAuth } from "@/lib/auth/oauth";
 import { openAuthSessionAsync } from "expo-web-browser";
 
@@ -414,3 +415,20 @@ describe("mobile auth callback", () => {
     expect(await screen.findByText("MY PROFILE")).toBeTruthy();
   });
 });
+
+it.each(["team", "player", "league"])(
+  "retains English for %s after login but drops arbitrary parameters",
+  (kind) => {
+    const id = kind + "Id";
+    const name = kind + "/[" + id + "]";
+    expect(
+      authDestination(undefined, {
+        name,
+        params: { [id]: "39", language: "en", seasonId: "54", next: "https://example.org" },
+      }),
+    ).toEqual({
+      pathname: "/" + name,
+      params: { [id]: 39, language: "en", ...(kind === "league" && { seasonId: 54 }) },
+    });
+  },
+);

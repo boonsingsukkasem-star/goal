@@ -3,6 +3,7 @@ import type {
   FootballCatalogResponse,
   FootballCatalogResponseDataItem,
 } from "@goal-app/api-client";
+import { leagueHref, playerHref, teamHref } from "@/lib/football-links";
 import { ScoreShell } from "@/components/score-shell";
 import { Link, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -54,10 +55,10 @@ function CatalogCard({ en, item }: { en: boolean; item: CatalogItem }) {
   const detail = itemDetails(item, en);
   const href =
     item.entityType === "league"
-      ? { pathname: "/league/[leagueId]" as const, params: { leagueId: item.id } }
+      ? leagueHref(item.id, en)
       : item.entityType === "team"
-        ? { pathname: "/team/[teamId]" as const, params: { teamId: item.id } }
-        : { pathname: "/player/[playerId]" as const, params: { playerId: item.id } };
+        ? teamHref(item.id, en)
+        : playerHref(item.id, en);
   return (
     <Link asChild href={href}>
       <Pressable className="mb-3 flex-row items-center gap-4 rounded-lg border border-border bg-surface p-5">
