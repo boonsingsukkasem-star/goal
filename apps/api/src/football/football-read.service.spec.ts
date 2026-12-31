@@ -37,6 +37,43 @@ function service(
 }
 
 describe("FootballReadService", () => {
+  it("resolves an archived kickoff only with one matching competition and both ordered teams", async () => {
+    const archived = {
+      id: 7,
+      source: "archived",
+      startsAt: "2026-09-18T18:30:00.000Z",
+      league: { name: "Bundesliga" },
+      participants: [
+        { location: "home", team: { name: "FC Bayern München" } },
+        { location: "away", team: { name: "FC Union Berlin" } },
+      ],
+    } as const;
+    const match = {
+      id: 23,
+      league: { name: "Bundesliga" },
+      participants: [
+        { location: "away", team: { name: "Union Berlin" } },
+        { location: "home", team: { name: "Bayern München" } },
+      ],
+    };
+    const reversed = {
+      ...match,
+      participants: match.participants.map((p) => ({
+        ...p,
+        location: p.location === "home" ? "away" : "home",
+      })),
+    };
+    const rows = [match, reversed, { ...match, league: { name: "Frauen Bundesliga" } }];
+    const query = queryResult(rows);
+    const api = service({ from: vi.fn(() => query) } as never);
+    expect(await api.findCurrentFixtureId(archived as never)).toBe(23);
+    expect(query.eq).toHaveBeenCalledWith("starts_at", archived.startsAt);
+    expect(query.not).toHaveBeenCalledWith("api_football_id", "is", null);
+    rows.push({ ...match, id: 24 });
+    expect(await api.findCurrentFixtureId(archived as never)).toBeNull();
+    rows.splice(0, rows.length, reversed);
+    expect(await api.findCurrentFixtureId(archived as never)).toBeNull();
+  });
   it("checks the full UTC span of a Bangkok date even when the calendar was refreshed", async () => {
     const rpc = vi.fn().mockResolvedValue({ data: ["2026-12-26"], error: null });
     const from = vi.fn((table: string) =>

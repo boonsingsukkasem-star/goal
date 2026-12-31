@@ -39,6 +39,26 @@ function renderMatch(value: FootballFixtureDetail) {
 }
 
 describe("match presentation", () => {
+  it("distinguishes a deferred detail check from missing provider xG", () => {
+    const limited = {
+      ...fixture,
+      source: "api-football" as const,
+      state: { id: 5, code: "FT", name: "Finished" },
+      detailIssue: "quota" as const,
+    };
+    const html = renderToStaticMarkup(createElement(MatchHero, { fixture: limited }));
+    expect(html).toContain("โควตา");
+    expect(html).not.toContain("ผู้ให้บริการยังไม่มีค่า xG");
+    expect(renderMatch(limited)).toContain("ยังไม่ได้ตรวจเหตุการณ์");
+    const checked = {
+      ...limited,
+      detailIssue: undefined,
+      dataStatus: { statistics: { state: "available" as const } },
+    };
+    expect(renderToStaticMarkup(createElement(MatchHero, { fixture: checked }))).toContain(
+      "ผู้ให้บริการยังไม่มีค่า xG",
+    );
+  });
   it("opens the league in the season of the selected match", () => {
     expect(renderToStaticMarkup(createElement(MatchHero, { fixture }))).toContain(
       'href="/league/82?seasonId=1"',

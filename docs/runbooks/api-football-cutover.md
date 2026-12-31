@@ -33,9 +33,19 @@ its close needs a new check. The clients use `feed.missingCalendarDates` for ran
 requests, in addition to the cached subscription check. It fetches live games first, then
 checks today's unresolved fixtures against the UTC calendar. During the first six hours of a
 UTC day or after a missed rollover, unresolved fixtures from yesterday can take the third
-slot. Otherwise the worker can refresh one fixture's details. Only FT, AET and PEN entries
+slot. Otherwise the worker can fetch up to 20 fixture details with one request. A key that
+rejects the batch form falls back to single-match requests on subsequent scans. Only FT, AET and PEN entries
 with both scores can settle a pending fixture during this check. Existing events and stats
 survive the calendar update. The worker never infers a result from elapsed time.
+On Free, on-demand detail requests leave three calls per remaining UTC hour in addition to
+the five-call reserve. Opening an older completed match with missing details also checks
+unchecked finals within seven days of that match in the same season, up to the configured
+batch size. These historical writes do not trigger AI or follower alerts. A detail-only
+failure returns the saved match with `detailIssue` and leaves shared feed health unchanged.
+Old links with an unresolved archived result can return the active fixture ID if the kickoff,
+competition name and ordered team names identify a unique match. Team comparison ignores
+case and a leading “FC”. Always use the returned ID for analysis, follows and related news.
+The original archive remains intact when the lookup is ambiguous or the archive has a result.
 Live lists hide observations older than ten minutes. The web and mobile clients show when the
 last check ran and link to saved results while waiting. Check standings coverage separately
 for each season. The Free key tested on 2026-12-31 returned 20 rows each for the 2026

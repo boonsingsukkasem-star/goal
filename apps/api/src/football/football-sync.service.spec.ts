@@ -10,6 +10,9 @@ function setup() {
     "select",
     "eq",
     "not",
+    "is",
+    "in",
+    "neq",
     "gte",
     "lt",
     "lte",
@@ -355,6 +358,64 @@ describe("hourly Free final scores", () => {
 });
 
 describe("API-Football synchronization", () => {
+  it("keeps a detail quota failure isolated from shared live feed status", async () => {
+    const { service, provider, q } = setup();
+    q.maybeSingle!.mockResolvedValue({
+      data: {
+        api_football_id: 42,
+        state_code: "FT",
+        starts_at: new Date(Date.now() - 7200_000).toISOString(),
+        detail_checked_at: null,
+      },
+      error: null,
+    });
+    provider.subscription.mockResolvedValue({ free: true });
+    provider.getFixture.mockRejectedValue(new ApiFootballRequestError("quota reserve", 429));
+    expect(await service.refreshFixtureIfDue(77)).toBe("quota");
+    expect(q.update).not.toHaveBeenCalled();
+  });
+  it("fills selected and nearby missing finals together on Free without replaying AI or regressing finals", async () => {
+    const { service, provider, q } = setup();
+    const selected = match(42, "FT", 7200);
+    provider.subscription.mockResolvedValue({ free: true });
+    q.maybeSingle!.mockResolvedValue({
+      data: {
+        api_football_id: 42,
+        season_id: 17,
+        state_code: "FT",
+        starts_at: selected.fixture.date,
+        detail_checked_at: null,
+      },
+      error: null,
+    });
+    q.then!.mockImplementation((resolve) =>
+      resolve({ data: [{ api_football_id: 43 }, { api_football_id: 44 }], error: null }),
+    );
+    const other = match(43, "FT", 7200);
+    provider.getFixtureDetails.mockResolvedValue([other, match(44, "2H", 7200), selected]);
+    const save = vi.spyOn(service, "ingestBatch").mockResolvedValue();
+    await service.refreshFixtureIfDue(77);
+    expect(q.eq).toHaveBeenCalledWith("season_id", 17);
+    expect(q.is).toHaveBeenCalledWith("detail_checked_at", null);
+    expect(provider.getFixtureDetails).toHaveBeenCalledExactlyOnceWith([42, 43, 44], true);
+    expect(save).toHaveBeenCalledWith([selected, other], "fixture", expect.any(String));
+  });
+  it("uses the configured detail batch in a single hourly Free request", async () => {
+    const { service, provider, q } = setup();
+    provider.subscription.mockResolvedValue({ free: true });
+    q.then!.mockImplementation((resolve) =>
+      resolve({ data: [{ api_football_id: 7 }, { api_football_id: 8 }], error: null }),
+    );
+    provider.getInplayLivescores.mockResolvedValue([match(7, "1H", 12), match(8, "2H", 72)]);
+    provider.getFixturesPage.mockResolvedValue({ data: [] });
+    q.maybeSingle!.mockResolvedValue({
+      data: { live_updated_at: new Date().toISOString() },
+      error: null,
+    });
+    await service.syncLive(false);
+    expect(q.limit).toHaveBeenCalledWith(20);
+    expect(provider.getFixtureDetails).toHaveBeenCalledWith([7, 8]);
+  });
   it("repairs an old result with only event data and never repeatedly refreshes complete results", async () => {
     const { service, provider, q } = setup();
     const old = new Date(Date.now() - 7 * 86400_000);
@@ -377,7 +438,7 @@ describe("API-Football synchronization", () => {
     await service.refreshFixtureIfDue(77);
     expect(provider.subscription).toHaveBeenCalledTimes(1);
     expect(provider.getFixture).toHaveBeenCalledTimes(1);
-    expect(provider.getFixture).toHaveBeenCalledWith(1636285);
+    expect(provider.getFixture).toHaveBeenCalledWith(1636285, false);
   });
 
   it("probes standings when a season created by a fixture has no coverage metadata", async () => {

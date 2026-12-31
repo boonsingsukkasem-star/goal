@@ -132,12 +132,24 @@ export function MatchHero({ fixture }: { fixture: FootballFixtureDetail }) {
           {Object.values(fixture.dataStatus ?? {}).some((section) => section.state === "error") && (
             <p className="mt-2 text-xs text-destructive">ข้อมูลบางส่วนโหลดไม่สำเร็จ กรุณาลองใหม่</p>
           )}
+          {fixture.detailIssue && (
+            <p role="status" className="mt-2 max-w-56 text-center text-xs text-muted-foreground">
+              {fixture.detailIssue === "quota"
+                ? "โควตาดึงรายละเอียดไม่เพียงพอ แสดงข้อมูลที่บันทึกไว้"
+                : fixture.detailIssue === "pending"
+                  ? "รอตรวจรายละเอียดอีกครั้ง แสดงข้อมูลที่บันทึกไว้"
+                  : "อัปเดตรายละเอียดไม่ได้ชั่วคราว แสดงข้อมูลที่บันทึกไว้"}
+            </p>
+          )}
           {homeXg !== null || awayXg !== null ? (
             <p className="mt-3 font-label text-[0.65rem] tracking-[0.1em] text-primary uppercase">
               xG · {homeXg ?? "–"} - {awayXg ?? "–"} ·{" "}
               {fixture.source === "archived" ? "ข้อมูลเดิม" : "API-Football"}
             </p>
-          ) : !isPreMatch(fixture) ? (
+          ) : !isPreMatch(fixture) &&
+            !fixture.detailIssue &&
+            (fixture.dataStatus?.statistics?.state === "available" ||
+              fixture.statistics.length > 0) ? (
             <p className="mt-2 text-xs text-muted-foreground">
               ผู้ให้บริการยังไม่มีค่า xG สำหรับแมตช์นี้
             </p>
@@ -522,7 +534,13 @@ function OverviewPanel({ fixture }: { fixture: FootballFixtureDetail }) {
             <StatePanel
               className="min-h-32 border-0"
               icon={Zap}
-              title="ยังไม่มีรายงานเหตุการณ์สำหรับแมตช์นี้"
+              title={
+                fixture.dataStatus?.events?.state === "unsupported"
+                  ? "รายการนี้ไม่มีข้อมูลเหตุการณ์จากผู้ให้บริการ"
+                  : fixture.detailIssue && !fixture.dataStatus?.events
+                    ? "ยังไม่ได้ตรวจเหตุการณ์สำหรับแมตช์นี้"
+                    : "ยังไม่มีรายงานเหตุการณ์สำหรับแมตช์นี้"
+              }
             />
           )}
         </CardContent>
@@ -647,7 +665,9 @@ function LineupsPanel({ fixture }: { fixture: FootballFixtureDetail }) {
                         ? "โหลดรายชื่อผู้เล่นไม่สำเร็จ"
                         : isPreMatch(fixture)
                           ? "รอประกาศรายชื่อก่อนเริ่มเกม"
-                          : "ยังไม่มีรายชื่อผู้เล่นสำหรับแมตช์นี้"
+                          : fixture.detailIssue && !fixture.dataStatus?.lineups
+                            ? "ยังไม่ได้ตรวจรายชื่อผู้เล่น"
+                            : "ยังไม่มีรายชื่อผู้เล่นสำหรับแมตช์นี้"
                   }
                 />
               )}
@@ -729,12 +749,18 @@ function StatsPanel({ fixture }: { fixture: FootballFixtureDetail }) {
             title={
               isPreMatch(fixture)
                 ? "สถิติจะเริ่มอัปเดตระหว่างการแข่งขัน"
-                : "ยังไม่มีสถิติสำหรับแมตช์นี้"
+                : fixture.dataStatus?.statistics?.state === "unsupported"
+                  ? "รายการนี้ไม่มีสถิติจากผู้ให้บริการ"
+                  : fixture.detailIssue && !fixture.dataStatus?.statistics
+                    ? "ยังไม่ได้ตรวจสถิติสำหรับแมตช์นี้"
+                    : "ยังไม่มีสถิติสำหรับแมตช์นี้"
             }
             description={
               isPreMatch(fixture)
                 ? "ขณะนี้เกมยังไม่เริ่ม สามารถดูรายชื่อผู้เล่นและแผนการเล่นได้ในแท็บ Lineups"
-                : "จะแสดงเมื่อผู้ให้บริการส่งข้อมูลของแมตช์นี้"
+                : fixture.detailIssue || fixture.dataStatus?.statistics?.state === "unsupported"
+                  ? undefined
+                  : "จะแสดงเมื่อผู้ให้บริการส่งข้อมูลของแมตช์นี้"
             }
           />
         )}

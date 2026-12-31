@@ -24,6 +24,8 @@ export function MatchData({ fixture }: { fixture: FootballFixtureDetail }) {
     label: string,
     fallback: string,
   ) {
+    if (fixture.detailIssue && !fixture.dataStatus?.[key] && key !== "scores")
+      return `ยังไม่ได้ตรวจข้อมูล${label}`;
     switch (fixture.dataStatus?.[key]?.state) {
       case "error":
         return `โหลด${label}ไม่ได้ชั่วคราว`;
@@ -53,7 +55,11 @@ export function MatchData({ fixture }: { fixture: FootballFixtureDetail }) {
   for (const item of fixture.statistics) {
     const key = item.typeCode ?? String(item.typeId);
     const group = stats.get(key) ?? {
-      label: item.typeName ?? item.typeCode ?? `Statistic ${item.typeId}`,
+      label:
+        /^(expected[ _]goals|xg)$/i.test(item.typeCode ?? "") ||
+        /^(expected[ _]goals|xg)$/i.test(item.typeName ?? "")
+          ? "xG"
+          : (item.typeName ?? item.typeCode ?? `Statistic ${item.typeId}`),
       values: new Map(),
     };
     group.values.set(item.teamId, item.value);
@@ -61,6 +67,15 @@ export function MatchData({ fixture }: { fixture: FootballFixtureDetail }) {
   }
   return (
     <>
+      {fixture.detailIssue && (
+        <Text accessibilityRole="alert" className="mt-4 font-body-thai text-primary">
+          {fixture.detailIssue === "quota"
+            ? "โควตาดึงรายละเอียดไม่เพียงพอ แสดงข้อมูลที่บันทึกไว้"
+            : fixture.detailIssue === "pending"
+              ? "รอตรวจรายละเอียดอีกครั้ง แสดงข้อมูลที่บันทึกไว้"
+              : "อัปเดตรายละเอียดไม่ได้ชั่วคราว แสดงข้อมูลที่บันทึกไว้"}
+        </Text>
+      )}
       <View className="mt-4 rounded-[28px] border border-border bg-surface p-6">
         <Text className="font-headline-thai text-3xl text-foreground">เหตุการณ์สำคัญ</Text>
         <View className="mt-5 gap-4">

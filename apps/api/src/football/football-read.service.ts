@@ -276,6 +276,45 @@ export class FootballReadService {
     return parsed.data;
   }
 
+  // Old bookmarks can refer to the same kickoff under a retired provider ID.
+  // Never infer an identity from a name alone, swap sides, or choose among ties.
+  async findCurrentFixtureId(archived: FootballFixtureSummary): Promise<number | null> {
+    const { data, error } = await this.supabase
+      .getClient()
+      .from("football_fixtures")
+      .select(
+        "id,league:football_leagues!inner(name),participants:football_fixture_participants(location,team:football_teams!inner(name))",
+      )
+      .not("api_football_id", "is", null)
+      .eq("starts_at", archived.startsAt)
+      .limit(501);
+    if (error || !data || data.length > 500) return null;
+    type Side = { location: string; team: { name: string } };
+    const key = (sides: Side[], location: string) => {
+      const team = sides.find((s) => s.location === location)?.team.name;
+      return team
+        ?.trim()
+        .toLowerCase()
+        .replace(/^fc\s+/, "");
+    };
+    const home = key(archived.participants, "home"),
+      away = key(archived.participants, "away");
+    if (!home || !away || home === away) return null;
+    const candidates = data as unknown as {
+      id: number;
+      league: { name: string };
+      participants: Side[];
+    }[];
+    const matches = candidates.filter(
+      (row) =>
+        row.league.name.toLowerCase() === archived.league.name.toLowerCase() &&
+        row.participants.length === 2 &&
+        key(row.participants, "home") === home &&
+        key(row.participants, "away") === away,
+    );
+    return matches.length === 1 ? Number(matches[0]!.id) : null;
+  }
+
   async getFixture(fixtureId: number) {
     const client = this.supabase.getClient();
     const fixtureRequest = client

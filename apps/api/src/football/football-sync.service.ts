@@ -159,14 +159,19 @@ export class FootballSyncService {
     return { type: job.type };
   }
 
-  async refreshFixtureIfDue(fixtureId: number): Promise<void> {
+  async refreshFixtureIfDue(
+    fixtureId: number,
+  ): Promise<"quota" | "unavailable" | "pending" | undefined> {
     const client = this.supabase.getClient();
     const { data, error } = await client
       .from("football_fixtures")
-      .select("api_football_id,starts_at,detail_checked_at,is_live,state_code,data_status")
+      .select(
+        "api_football_id,season_id,starts_at,detail_checked_at,is_live,state_code,data_status",
+      )
       .eq("id", fixtureId)
       .maybeSingle();
-    if (error || !data?.api_football_id) return;
+    if (error) return "unavailable";
+    if (!data?.api_football_id) return;
     try {
       const age = data.detail_checked_at
         ? Date.now() - new Date(data.detail_checked_at).getTime()
@@ -189,16 +194,60 @@ export class FootballSyncService {
       if (checkedAfterMatch && complete && !data.is_live && start < Date.now() - 48 * 3600_000)
         return;
       const plan = await this.provider.subscription();
-      if (plan.free && (age < 3600_000 || Math.abs(start - Date.now()) > 48 * 3600_000)) return;
+      const historical =
+        ["FT", "AET", "PEN", "NS", "TBD", "INT", "SUSP"].includes(data.state_code) &&
+        start < Date.now() - 48 * 3600_000;
+      if (
+        plan.free &&
+        (age < 3600_000 || (!historical && Math.abs(start - Date.now()) > 48 * 3600_000))
+      )
+        return;
       const { data: acquired, error: lockError } = await client.rpc("try_acquire_cron_lock", {
         p_lock_key: `api-football:detail:${fixtureId}`,
         p_owner_token: randomUUID(),
         p_ttl_seconds: plan.free ? 3600 : 60,
       });
-      if (lockError || !acquired) return;
+      if (lockError) return "unavailable";
+      if (!acquired) return historical && !complete ? "pending" : undefined;
       const fetchedAt = new Date().toISOString();
+      const providerId = Number(data.api_football_id);
+      if (plan.free && historical) {
+        const ids = [providerId];
+        const limit = this.config.get("FOOTBALL_DETAIL_BATCH_SIZE", { infer: true });
+        if (data.season_id && limit > 1) {
+          const nearby = await client
+            .from("football_fixtures")
+            .select("api_football_id")
+            .eq("season_id", data.season_id)
+            .neq("id", fixtureId)
+            .not("api_football_id", "is", null)
+            .is("detail_checked_at", null)
+            .in("state_code", ["FT", "AET", "PEN"])
+            .gte("starts_at", new Date(start - 7 * 86400_000).toISOString())
+            .lte(
+              "starts_at",
+              new Date(Math.min(start + 7 * 86400_000, Date.now() - 4 * 3600_000)).toISOString(),
+            )
+            .order("starts_at", { ascending: false })
+            .limit(limit - 1);
+          if (!nearby.error)
+            for (const row of nearby.data ?? []) ids.push(Number(row.api_football_id));
+        }
+        const details = await this.provider.getFixtureDetails(ids, true);
+        const finals = details.filter((row) =>
+          ["FT", "PEN", "AET"].includes(row.fixture.status.short),
+        );
+        const target = finals.find((row) => row.fixture.id === providerId);
+        if (!target) return "unavailable";
+        await this.ingestBatch(
+          [target, ...finals.filter((row) => row !== target)],
+          "fixture",
+          fetchedAt,
+        );
+        return;
+      }
       await this.ingestFixture(
-        await this.provider.getFixture(Number(data.api_football_id)),
+        await this.provider.getFixture(providerId, plan.free),
         false,
         fetchedAt,
       );
@@ -208,7 +257,10 @@ export class FootballSyncService {
         fixtureId,
         error: this.errorMessage(error),
       });
-      await this.recordFeedIssue(error).catch(() => undefined);
+      // An optional detail read cannot establish a calendar or live-feed outage.
+      return error instanceof ApiFootballRequestError && error.status === 429
+        ? "quota"
+        : "unavailable";
     }
   }
 
@@ -576,7 +628,7 @@ export class FootballSyncService {
       )
       .order("is_live", { ascending: false })
       .order("detail_checked_at", { ascending: true, nullsFirst: true })
-      .limit(free ? 1 : this.config.get("FOOTBALL_DETAIL_BATCH_SIZE", { infer: true }));
+      .limit(this.config.get("FOOTBALL_DETAIL_BATCH_SIZE", { infer: true }));
     if (error) throw new ServiceUnavailableException("Fixture reconciliation is unavailable");
     const ids = (due ?? []).map((row) => Number(row.api_football_id));
     const detailAt = new Date().toISOString();

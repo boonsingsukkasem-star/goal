@@ -23,6 +23,37 @@ function setup() {
 }
 
 describe("FootballController standings", () => {
+  it("opens the unique current fixture for an outdated archived link", async () => {
+    const getFixture = vi
+      .fn()
+      .mockResolvedValueOnce({ id: 7, source: "archived", state: { code: null } })
+      .mockResolvedValueOnce({ id: 23, source: "api-football", homeScore: 7, awayScore: 0 });
+    const refreshFixtureIfDue = vi.fn();
+    const controller = new FootballController(
+      {
+        getFixture,
+        findCurrentFixtureId: vi.fn().mockResolvedValue(23),
+      } as unknown as FootballReadService,
+      {} as FootballCronService,
+      { refreshFixtureIfDue } as unknown as FootballSyncService,
+      {} as FootballExploreService,
+      {} as FootballComparisonCatalogService,
+    );
+    expect(await controller.getFixture(7)).toMatchObject({ id: 23, homeScore: 7, awayScore: 0 });
+    expect(refreshFixtureIfDue).toHaveBeenLastCalledWith(23);
+  });
+  it("returns a cached score with the separate detail status when the request budget is reserved", async () => {
+    const fixture = { id: 77, homeScore: 3, awayScore: 2 };
+    const controller = new FootballController(
+      { getFixture: vi.fn().mockResolvedValue(fixture) } as unknown as FootballReadService,
+      {} as FootballCronService,
+      { refreshFixtureIfDue: vi.fn().mockResolvedValue("quota") } as unknown as FootballSyncService,
+      {} as FootballExploreService,
+      {} as FootballComparisonCatalogService,
+    );
+    expect(await controller.getFixture(77)).toEqual({ ...fixture, detailIssue: "quota" });
+    expect(fixture).not.toHaveProperty("detailIssue");
+  });
   it("refreshes and reads only the season a visitor chose", async () => {
     const { controller, getLeague, refreshStandingsIfDue } = setup();
     await expect(controller.getLeague(39, 75)).resolves.toMatchObject({ season: { id: 75 } });

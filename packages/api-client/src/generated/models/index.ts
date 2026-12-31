@@ -72,6 +72,7 @@ export * from "./footballExploreQueryDto";
 export * from "./footballFixtureDetail";
 export * from "./footballFixtureDetailDataStatus";
 export * from "./footballFixtureDetailDataStatusState";
+export * from "./footballFixtureDetailDetailIssue";
 export * from "./footballFixtureDetailEventsItem";
 export * from "./footballFixtureDetailFormationsItem";
 export * from "./footballFixtureDetailFormationsItemLocation";

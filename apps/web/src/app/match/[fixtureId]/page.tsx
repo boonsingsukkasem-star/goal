@@ -25,15 +25,16 @@ export default async function MatchPage({
 }) {
   await connection();
   const { fixtureId } = await params;
-  const id = Number(fixtureId);
-  if (!Number.isInteger(id) || id <= 0) notFound();
+  const requestedId = Number(fixtureId);
+  if (!Number.isSafeInteger(requestedId) || requestedId <= 0) notFound();
   let fixture;
   try {
-    fixture = await goalApi().getFootballFixture(id);
+    fixture = await goalApi().getFootballFixture(requestedId);
   } catch (error) {
     if (error instanceof ApiRequestError && error.status === 404) notFound();
     throw error;
   }
+  const id = fixture.id;
   const query = await searchParams;
   const initialTab = query.tab === "ai" ? "ai" : "overview";
   const language = query.language === "en" ? "en" : "th";

@@ -52,6 +52,17 @@ function Player() {
 }
 const routes = { index: Details, "player/[playerId]": Player };
 describe("match data", () => {
+  it("tells a limited detail check apart from empty provider sections", async () => {
+    const screen = await renderRouter({
+      ...routes,
+      index: () => (
+        <MatchData fixture={{ ...fixture, events: [], detailIssue: "quota", dataStatus: {} }} />
+      ),
+    });
+    expect(screen.getByText(/โควตา/)).toBeTruthy();
+    expect(screen.getByText(/ยังไม่ได้ตรวจข้อมูลสถิติการแข่งขัน/)).toBeTruthy();
+    expect(screen.queryByText("ยังไม่มีเหตุการณ์ในเกม")).toBeNull();
+  });
   it.each([
     ["A. Smith", 65],
     ["J. Doe", 78],

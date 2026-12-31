@@ -27,6 +27,7 @@ export interface ApiFootballPage<T> {
 export class ApiFootballService {
   private readonly logger = new Logger("ApiFootball");
   private blockedUntil = 0;
+  private singleFixtureUntil = 0;
   private planCache?: {
     free: boolean;
     checkedAt: number;
@@ -95,7 +96,7 @@ export class ApiFootballService {
     @Optional() @Inject(SupabaseAdminService) private readonly supabase?: SupabaseAdminService,
   ) {}
 
-  async request(path: string, query: Record<string, string | number> = {}) {
+  async request(path: string, query: Record<string, string | number> = {}, onDemandDetail = false) {
     const key = this.config.get("API_FOOTBALL_API_KEY", { infer: true });
     if (!key) throw new ServiceUnavailableException("API-Football is not configured");
     if (Date.now() < this.blockedUntil)
@@ -105,7 +106,10 @@ export class ApiFootballService {
         Math.ceil((this.blockedUntil - Date.now()) / 1000),
       );
     const plan = await this.subscription();
-    if (plan.remaining <= 5)
+    // Apply the lower ceiling inside the same atomic reservation as every other
+    // worker. Hourly scans can still use their three calls, including this hour.
+    const reserve = onDemandDetail && plan.free ? 3 * (24 - new Date().getUTCHours()) : 0;
+    if (plan.remaining <= 5 + reserve || plan.limit <= 5 + reserve)
       throw new ApiFootballRequestError(
         "API-Football daily quota reserve reached",
         429,
@@ -122,7 +126,7 @@ export class ApiFootballService {
     if (this.supabase) {
       const { data, error } = await this.supabase.getClient().rpc("reserve_api_football_request", {
         p_day: new Date().toISOString().slice(0, 10),
-        p_limit: plan.limit,
+        p_limit: plan.limit - reserve,
         p_observed: plan.observed,
       });
       if (error) throw new ServiceUnavailableException("Football quota reservation is unavailable");
@@ -190,27 +194,54 @@ export class ApiFootballService {
   private fixtures(values: unknown[]): ApiFootballFixture[] {
     return values.map((value) => apiFootballFixtureSchema.parse(value));
   }
-  async getFixture(providerId: number): Promise<ApiFootballFixture> {
-    const data = this.fixtures((await this.request("fixtures", { id: providerId })).response);
+  async getFixture(providerId: number, onDemandDetail = false): Promise<ApiFootballFixture> {
+    const data = this.fixtures(
+      (await this.request("fixtures", { id: providerId }, onDemandDetail)).response,
+    );
     if (!data[0]) throw new ApiFootballRequestError("Fixture not found", 404);
+    if (data.length !== 1 || data[0].fixture.id !== providerId)
+      throw new ApiFootballRequestError("Unexpected fixture identity", 502);
     return data[0];
   }
-  async getFixtureDetails(providerIds: number[]): Promise<ApiFootballFixture[]> {
+  async getFixtureDetails(
+    providerIds: number[],
+    onDemandDetail = false,
+  ): Promise<ApiFootballFixture[]> {
     if (!providerIds.length) return [];
     const plan = await this.subscription();
-    if (plan.free) {
-      const output: ApiFootballFixture[] = [];
-      for (const id of providerIds.slice(0, 1)) output.push(await this.getFixture(id));
-      return output;
-    }
+    const unique = [...new Set(providerIds)];
+    const ids = plan.free ? unique.slice(0, 20) : unique;
+    if (plan.free && Date.now() < this.singleFixtureUntil)
+      return [await this.getFixture(ids[0]!, onDemandDetail)];
     const output: ApiFootballFixture[] = [];
-    for (let i = 0; i < providerIds.length; i += 20) {
-      output.push(
-        ...this.fixtures(
-          (await this.request("fixtures", { ids: providerIds.slice(i, i + 20).join("-") }))
-            .response,
-        ),
-      );
+    for (let i = 0; i < ids.length; i += 20) {
+      const batch = ids.slice(i, i + 20);
+      if (batch.length === 1) {
+        output.push(await this.getFixture(batch[0]!, onDemandDetail));
+        continue;
+      }
+      try {
+        const rows = this.fixtures(
+          (await this.request("fixtures", { ids: batch.join("-") }, onDemandDetail)).response,
+        );
+        const expected = new Set(batch);
+        for (const row of rows) {
+          if (!expected.delete(row.fixture.id))
+            throw new ApiFootballRequestError("Unexpected fixture identity", 502);
+          output.push(row);
+        }
+      } catch (error) {
+        if (
+          !plan.free ||
+          !(error instanceof ApiFootballRequestError) ||
+          ![403, 422].includes(error.status ?? 0)
+        )
+          throw error;
+        this.singleFixtureUntil = Date.now() + 24 * 3600_000;
+        this.logger.warn({ operation: "fixture_batch_restricted", status: error.status });
+        if (onDemandDetail) return [await this.getFixture(ids[0]!, true)];
+        return output;
+      }
     }
     return output;
   }

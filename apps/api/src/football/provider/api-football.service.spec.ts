@@ -63,8 +63,11 @@ describe("API-Football boundary", () => {
     );
   });
   it("sends a header key, never a URL token, and batches at most 20", async () => {
-    const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async () => envelope([fixture]));
-    await service().getFixtureDetails(Array.from({ length: 21 }, (_, i) => i + 1));
+    const fetch = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(envelope([]))
+      .mockResolvedValueOnce(envelope([fixture]));
+    await service().getFixtureDetails([...Array.from({ length: 20 }, (_, i) => i + 1), 1636285]);
     expect(fetch).toHaveBeenCalledTimes(2);
     const [url, options] = fetch.mock.calls[0]!;
     expect(new URL(String(url)).searchParams.get("ids")?.split("-")).toHaveLength(20);
@@ -88,11 +91,46 @@ describe("API-Football boundary", () => {
     await expect(api.getInplayLivescores()).rejects.toMatchObject({ status: 429 });
     expect(fetch).toHaveBeenCalledTimes(1);
   });
-  it("uses one id on Free, whose ids batch parameter is forbidden", async () => {
+  it("uses one bounded multi-match request on Free and deduplicates ids", async () => {
     const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async () => envelope([fixture]));
-    await service(true).getFixtureDetails([1636285, 2]);
-    expect(new URL(String(fetch.mock.calls[0]![0])).searchParams.get("id")).toBe("1636285");
+    await service(true).getFixtureDetails([1636285, 2, 2]);
+    expect(new URL(String(fetch.mock.calls[0]![0])).searchParams.get("ids")).toBe("1636285-2");
     expect(fetch).toHaveBeenCalledTimes(1);
+  });
+  it("rejects unrelated match ids before persisting any of a batch", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => envelope([fixture]));
+    await expect(service(true).getFixtureDetails([1, 2])).rejects.toMatchObject({ status: 502 });
+    await expect(service(true).getFixture(1)).rejects.toMatchObject({ status: 502 });
+  });
+  it("never fans out a Free scan past the first twenty ids", async () => {
+    const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async () => envelope([]));
+    await service(true).getFixtureDetails(Array.from({ length: 43 }, (_, index) => index + 1));
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(
+      new URL(String(fetch.mock.calls[0]![0])).searchParams.get("ids")?.split("-"),
+    ).toHaveLength(20);
+  });
+  it("remembers a batch restriction without spending a second hourly request", async () => {
+    const api = service(true);
+    const fetch = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(envelope([], { errors: { plan: "unavailable" } }))
+      .mockResolvedValueOnce(envelope([fixture]));
+    await expect(api.getFixtureDetails([1636285, 2])).resolves.toEqual([]);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    await api.getFixtureDetails([1636285, 2]);
+    expect(new URL(String(fetch.mock.calls[1]![0])).searchParams.get("id")).toBe("1636285");
+  });
+  it("reserves live scan capacity atomically for on-demand Free details only", async () => {
+    const api = service(true);
+    const rpc = vi.fn().mockResolvedValue({ data: false, error: null });
+    Object.assign(api, { supabase: { getClient: () => ({ rpc }) } });
+    const fetch = vi.spyOn(globalThis, "fetch");
+    await expect(api.getFixtureDetails([1636285, 2], true)).rejects.toMatchObject({ status: 429 });
+    expect(rpc.mock.calls[0]?.[1].p_limit).toBe(1000 - 3 * (24 - new Date().getUTCHours()));
+    await expect(api.getFixtureDetails([1636285, 2])).rejects.toMatchObject({ status: 429 });
+    expect(rpc.mock.calls[1]?.[1].p_limit).toBe(1000);
+    expect(fetch).not.toHaveBeenCalled();
   });
   it("does not send a page or league without season for date calendar requests", async () => {
     const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(envelope([]));

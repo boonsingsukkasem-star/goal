@@ -3842,6 +3842,10 @@
             "required": ["code", "id", "name"],
             "additionalProperties": false
           },
+          "detailIssue": {
+            "type": "string",
+            "enum": ["quota", "unavailable", "pending"]
+          },
           "source": {
             "type": "string",
             "enum": ["api-football", "archived"]

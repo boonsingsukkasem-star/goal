@@ -32,16 +32,23 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function render(newsLanguage?: string) {
+async function render(newsLanguage?: string, fixtureId = "42") {
   await act(async () =>
     root.render(
       await MatchPage({
-        params: Promise.resolve({ fixtureId: "42" }),
+        params: Promise.resolve({ fixtureId }),
         searchParams: Promise.resolve({ newsLanguage }),
       }),
     ),
   );
 }
+
+it("loads related news with the resolved match ID when opening an archived URL", async () => {
+  api.related.mockResolvedValueOnce({ data: [] });
+  await render("en", "7");
+  expect(api.related).toHaveBeenCalledWith(42, { language: "en", limit: 4 });
+  expect(document.querySelector('a[href="/match/42#related-news"]')).toBeTruthy();
+});
 
 it("requests only Thai by default and distinguishes transport failure from a genuine empty response", async () => {
   api.related.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce({ data: [] });

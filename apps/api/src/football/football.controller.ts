@@ -86,8 +86,16 @@ export class FootballController {
     @Param("fixtureId", ParseIntPipe) fixtureId: number,
   ): Promise<FootballFixtureDetail> {
     assertPositiveId(fixtureId, "fixtureId");
-    await this.sync.refreshFixtureIfDue(fixtureId);
-    return this.football.getFixture(fixtureId);
+    let detailIssue = await this.sync.refreshFixtureIfDue(fixtureId);
+    let fixture = await this.football.getFixture(fixtureId);
+    if (fixture.source === "archived" && fixture.state.code === null) {
+      const current = await this.football.findCurrentFixtureId(fixture);
+      if (current) {
+        detailIssue = await this.sync.refreshFixtureIfDue(current);
+        fixture = await this.football.getFixture(current);
+      }
+    }
+    return detailIssue ? { ...fixture, detailIssue } : fixture;
   }
 
   @Get("leagues/:leagueId/standings")

@@ -182,6 +182,7 @@ export const footballFeedStatusSchema = z.object({
 });
 
 export const footballFixtureDetailSchema = footballFixtureSummarySchema.extend({
+  detailIssue: z.enum(["quota", "unavailable", "pending"]).optional(),
   source: z.enum(["api-football", "archived"]).optional(),
   sourceUpdatedAt: z.iso.datetime().nullable().optional(),
   elapsed: z.number().int().nullable().optional(),
