@@ -22,6 +22,7 @@ import {
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
+import { matchAiHref } from "@/app/match/match-ai-link";
 import { FavoriteChip } from "@/components/community/favorite-chip";
 import { FollowedMatchRow } from "@/components/community/followed-match-row";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -520,9 +521,13 @@ function PersonalDashboard() {
                     <Link
                       onClick={() => void markRead(item)}
                       className="text-sm text-primary"
-                      href={`/match/${item.fixtureId}`}
+                      href={
+                        item.category === "ai_context"
+                          ? matchAiHref(item.fixtureId, item.language, item.analysisId)
+                          : `/match/${item.fixtureId}`
+                      }
                     >
-                      ดูแมตช์
+                      {item.category === "ai_context" ? "ดูบทวิเคราะห์ AI" : "ดูแมตช์"}
                     </Link>
                   ) : item.category === "breaking_news" || item.category === "trending_news" ? (
                     <Link

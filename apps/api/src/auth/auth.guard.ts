@@ -4,6 +4,7 @@ import {
   Inject,
   Injectable,
   UnauthorizedException,
+  ServiceUnavailableException,
 } from "@nestjs/common";
 import type { Request } from "express";
 
@@ -30,15 +31,21 @@ export class AuthGuard implements CanActivate {
 
     const accessToken = match[1]!;
     const principal = { ...(await this.jwt.verify(accessToken)), accessToken };
-    const { data, error } = await this.supabase
-      .getClient()
-      .from("revoked_auth_sessions")
-      .select("user_id")
-      .eq("user_id", principal.userId)
-      .maybeSingle();
-
-    if (error) throw new UnauthorizedException("Unable to validate access token");
-    if (data) throw new UnauthorizedException("Access token has been revoked");
+    let revoked: boolean;
+    try {
+      const { data, error } = await this.supabase
+        .getClient()
+        .from("revoked_auth_sessions")
+        .select("user_id")
+        .eq("user_id", principal.userId)
+        .maybeSingle();
+      if (error) throw error;
+      revoked = Boolean(data);
+    } catch {
+      // Fail closed, but don't make clients discard a valid session on an outage.
+      throw new ServiceUnavailableException("Session validation is unavailable");
+    }
+    if (revoked) throw new UnauthorizedException("Access token has been revoked");
 
     request.auth = principal;
     return true;

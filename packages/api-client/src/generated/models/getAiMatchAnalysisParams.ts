@@ -9,4 +9,8 @@ import type { GetAiMatchAnalysisLanguage } from "./getAiMatchAnalysisLanguage";
 
 export type GetAiMatchAnalysisParams = {
   language?: GetAiMatchAnalysisLanguage;
+  /**
+   * Open the analysis referenced by a match notification.
+   */
+  analysisId?: string;
 };

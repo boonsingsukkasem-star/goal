@@ -2,12 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals
 import { act, fireEvent, renderRouter, waitFor } from "expo-router/testing-library";
 
 import type { NotificationPreferences } from "@goal-app/api-client";
-import { Stack, router } from "expo-router";
+import { Stack, router, useLocalSearchParams } from "expo-router";
 import { Alert, Pressable, Text } from "react-native";
 
 import { goalApi } from "@/lib/api";
 import CommunityScreen from "../app/community";
 
+jest.mock("expo-notifications", () => ({}));
 jest.mock("@/lib/auth/auth-context", () => ({
   useAuth: () => ({ session: { user: { id: "member" } }, loading: false }),
 }));
@@ -68,7 +69,39 @@ const original: NotificationPreferences = {
 };
 const read = jest.mocked(goalApi.getNotificationPreferences);
 const save = jest.mocked(goalApi.updateNotificationPreferences);
+function Target() {
+  const { fixtureId, tab, language, analysisId, articleId } = useLocalSearchParams();
+  return (
+    <Pressable onPress={() => router.back()}>
+      <Text>
+        {fixtureId ? [fixtureId, tab, language, analysisId].join("/") : (articleId ?? "NEWS FEED")}
+      </Text>
+    </Pressable>
+  );
+}
+const historyItem = {
+  id: "0198b135-d9d0-7000-8000-000000000005",
+  title: "New notification",
+  body: "Latest news",
+  category: "breaking_news",
+  fixtureId: null,
+  createdAt: "2026-12-31T12:00:00Z",
+  status: "sent",
+  readAt: null,
+} as const;
+const older = {
+  ...historyItem,
+  id: "0198b135-d9d0-7000-8000-000000000004",
+  title: "Old notification",
+  category: "ai_context",
+  fixtureId: 42,
+  analysisId: "0198b135-d9d0-7000-8000-000000000002",
+  language: "en",
+  createdAt: "2026-12-30T12:00:00Z",
+} as const;
 const routes = {
+  news: Target,
+  "match/[fixtureId]": Target,
   _layout: () => <Stack screenOptions={{ headerShown: false, animation: "none" }} />,
   index: CommunityScreen,
   explore: () => (
@@ -79,6 +112,71 @@ const routes = {
 };
 
 describe("CommunityScreen", () => {
+  it("keeps paged history, its cursor and confirmed reads after opening an AI link and going back", async () => {
+    const list = jest.mocked(goalApi.listMyNotifications);
+    const first = { data: [historyItem], nextCursor: "A" };
+    list
+      .mockResolvedValueOnce(first)
+      .mockResolvedValueOnce({ data: [historyItem, older], nextCursor: "B" })
+      .mockResolvedValueOnce(first)
+      .mockResolvedValueOnce({ data: [older], nextCursor: null });
+    jest
+      .mocked(goalApi.markMyNotificationRead)
+      .mockResolvedValueOnce({ id: older.id, readAt: "2026-12-31T15:00:00Z" });
+    const screen = await renderRouter(routes);
+    await fireEvent.press(screen.getByText("โหลดประวัติเพิ่มเติม"));
+    expect(screen.getAllByText(historyItem.title)).toHaveLength(1);
+    await fireEvent.press(screen.getByText(/ดูบทวิเคราะห์/));
+    await fireEvent.press(screen.getByText("42/ai/en/" + older.analysisId));
+    expect(screen.getByText(older.title)).toBeTruthy();
+    expect(screen.getByText("อ่านแล้ว")).toBeTruthy();
+    await fireEvent.press(screen.getByText("โหลดประวัติเพิ่มเติม"));
+    expect(list.mock.lastCall?.[0]).toMatchObject({ cursor: "B" });
+    expect(screen.getAllByText(older.title)).toHaveLength(1);
+    expect(screen.getByText("อ่านแล้ว")).toBeTruthy();
+    expect(screen.queryByText("โหลดประวัติเพิ่มเติม")).toBeNull();
+  });
+  it("can load the gap after a full page of new items arrives while browsing elsewhere", async () => {
+    const list = jest.mocked(goalApi.listMyNotifications);
+    const fresh = {
+      ...historyItem,
+      title: "Just arrived",
+      id: "0198b135-d9d0-7000-8000-000000000006",
+      createdAt: "2026-12-31T18:00:00Z",
+    };
+    const gap = {
+      ...historyItem,
+      title: "Missed while away",
+      id: "0198b135-d9d0-7000-8000-000000000007",
+      createdAt: "2026-12-31T16:00:00Z",
+    };
+    list
+      .mockResolvedValueOnce({ data: [historyItem], nextCursor: "A" })
+      .mockResolvedValueOnce({ data: [older], nextCursor: null })
+      .mockResolvedValueOnce({ data: [fresh], nextCursor: "gap" })
+      .mockResolvedValueOnce({ data: [gap, historyItem, older], nextCursor: null });
+    const screen = await renderRouter(routes);
+    await fireEvent.press(screen.getByText("โหลดประวัติเพิ่มเติม"));
+    await fireEvent.press(screen.getByText("ไปที่ EXPLORE"));
+    await fireEvent.press(screen.getByText("Back"));
+    expect(screen.getByText(fresh.title)).toBeTruthy();
+    expect(screen.getByText(older.title)).toBeTruthy();
+    await fireEvent.press(screen.getByText("โหลดประวัติเพิ่มเติม"));
+    expect(list.mock.lastCall?.[0]).toMatchObject({ cursor: "gap" });
+    expect(screen.getByText(gap.title)).toBeTruthy();
+    expect(screen.getAllByText(older.title)).toHaveLength(1);
+  });
+  it("opens legacy news in the feed even if there is no article ID", async () => {
+    jest
+      .mocked(goalApi.listMyNotifications)
+      .mockResolvedValueOnce({ data: [historyItem], nextCursor: null });
+    jest
+      .mocked(goalApi.markMyNotificationRead)
+      .mockResolvedValueOnce({ id: historyItem.id, readAt: "2026-12-31T13:00:00Z" });
+    const screen = await renderRouter(routes);
+    await fireEvent.press(screen.getByText(/อ่านข่าว/));
+    expect(screen.getByText("NEWS FEED")).toBeTruthy();
+  });
   it("persists an inbox read and replaces the action with a read label", async () => {
     const id = "0198b135-d9d0-7000-8000-000000000003";
     jest.mocked(goalApi.listMyNotifications).mockResolvedValueOnce({
@@ -101,12 +199,20 @@ describe("CommunityScreen", () => {
       .mockResolvedValueOnce({ id, readAt: "2026-12-31T10:00:00Z" });
     const screen = await renderRouter(routes);
     await fireEvent.press(await screen.findByText("ทำเครื่องหมายว่าอ่านแล้ว"));
-    expect(goalApi.markMyNotificationRead).toHaveBeenCalledWith(id);
+    expect(goalApi.markMyNotificationRead).toHaveBeenCalledWith(
+      id,
+      expect.objectContaining({ signal: expect.anything() }),
+    );
     expect(await screen.findByText("อ่านแล้ว")).toBeTruthy();
     expect(screen.queryByText("ทำเครื่องหมายว่าอ่านแล้ว")).toBeNull();
   });
   beforeEach(() => {
     mockStatus = "registered";
+    jest
+      .mocked(goalApi.listMyNotifications)
+      .mockReset()
+      .mockResolvedValue({ data: [], nextCursor: null });
+    jest.mocked(goalApi.markMyNotificationRead).mockReset();
     read.mockReset().mockResolvedValue(original);
     save.mockReset().mockResolvedValue({ ...original, goal: false });
     jest.spyOn(Alert, "alert").mockImplementation(() => undefined);

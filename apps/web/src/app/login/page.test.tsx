@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 
+vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => ({ value: "fan" }) }) }));
 vi.mock("@/lib/supabase/env", () => ({ hasSupabasePublicEnvironment: () => true }));
 vi.mock("@/lib/supabase/providers", () => ({ getAuthProviders: async () => ({ providers: [] }) }));
 const getUser = vi.hoisted(() => vi.fn().mockResolvedValue({ data: { user: null } }));
@@ -28,6 +29,18 @@ it("keeps a failed sign-out visible when the session is still active", async () 
   });
 });
 
+it("warns when a stale recovery form meets an active session, without forwarding its next path", async () => {
+  getUser.mockResolvedValueOnce({ data: { user: { id: "another-fan" } } });
+  const html = renderToStaticMarkup(
+    await LoginPage({
+      searchParams: Promise.resolve({ mode: "forgot", error: "reset-session", next: "/match/42" }),
+    }),
+  );
+  expect(html).toContain("กรุณาออกจากระบบก่อนขอลิงก์ใหม่");
+  expect(html).toContain('href="/account"');
+  expect(html).not.toContain("/match/42");
+});
+
 it("warns about incomplete revocation after password reset when the cookie has been cleared", async () => {
   const html = renderToStaticMarkup(
     await LoginPage({ searchParams: Promise.resolve({ error: "password-sign-out" }) }),
@@ -48,4 +61,18 @@ it("renders a generic notice for an unknown error and keeps the requested match"
   );
   expect(html).toContain("ดำเนินการไม่สำเร็จ กรุณาลองอีกครั้ง");
   expect(html).toContain('value="/match/42"');
+});
+
+it("retains the destination through the forgot-password link and both reset forms", async () => {
+  const render = async (mode?: string) =>
+    renderToStaticMarkup(
+      await LoginPage({
+        searchParams: Promise.resolve({ next: "/match/42", mode }),
+      }),
+    );
+  expect(await render()).toContain('href="/login?mode=forgot&amp;next=%2Fmatch%2F42"');
+  expect(await render("reset")).toMatch(/name="resetOwner"[^>]*value="fan"/);
+  for (const mode of ["forgot", "reset"]) {
+    expect(await render(mode)).toMatch(/name="next"[^>]*value="\/match\/42"/);
+  }
 });

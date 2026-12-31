@@ -10,15 +10,21 @@ import { useCommunityUser } from "./use-community-user";
 export function FavoriteButton({
   entityId,
   entityType,
+  seasonId,
 }: {
   entityId: number;
   entityType: "league" | "player" | "team";
+  seasonId?: number;
 }) {
   const userId = useCommunityUser();
   if (userId === null) {
+    const next =
+      entityType === "league" && seasonId
+        ? encodeURIComponent(`/league/${entityId}?seasonId=${seasonId}`)
+        : `/${entityType}/${entityId}`;
     return (
       <Button asChild variant="outline">
-        <Link href={`/login?next=/${entityType}/${entityId}`}>เข้าสู่ระบบเพื่อเพิ่มรายการโปรด</Link>
+        <Link href={`/login?next=${next}`}>เข้าสู่ระบบเพื่อเพิ่มรายการโปรด</Link>
       </Button>
     );
   }

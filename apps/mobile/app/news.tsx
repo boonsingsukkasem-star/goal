@@ -1,5 +1,5 @@
 import type { ListFootballNewsCategory, ListFootballNewsParams } from "@goal-app/api-client";
-import { Link, router, useIsFocused, useLocalSearchParams } from "expo-router";
+import { Link, router, useIsFocused, useLocalSearchParams, useNavigation } from "expo-router";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -27,35 +27,39 @@ const categories = [
   ["general", "ทั่วไป", "General"],
 ] as const;
 
+function feedFilters(params: Record<string, unknown>) {
+  // Web uses a single mode. Native links use tab and the optional Latest category.
+  const requested = params.mode ?? params.tab;
+  const mode: Mode =
+    requested === "trending" || requested === "personalized" ? requested : "latest";
+  const category =
+    mode === "latest"
+      ? (categories.find(([value]) => value === (params.mode ?? params.category))?.[0] ?? "all")
+      : "all";
+  return { mode, category };
+}
+
 export default function NewsScreen() {
-  const { articleId, tab, language, category } = useLocalSearchParams<{
-    articleId?: string;
-    tab?: string;
-    language?: string;
-    category?: string;
-  }>();
-  const mode = !articleId && (tab === "trending" || tab === "personalized") ? tab : "latest";
+  const params = useLocalSearchParams<{ articleId?: string; language?: string }>();
+  const { articleId, language } = params;
+  const { mode, category } = feedFilters(params);
   const { session } = useAuth();
   const selectedLanguage = language === "en" ? "en" : "th";
-  const selectedCategory =
-    mode === "latest" && !articleId
-      ? (categories.find(([value]) => value === category)?.[0] ?? "all")
-      : "all";
-  const owner = mode === "personalized" ? session?.user.id : undefined;
+  const owner = mode === "personalized" && !articleId ? session?.user.id : undefined;
   return (
     <NewsFeed
-      key={JSON.stringify([articleId, mode, selectedLanguage, selectedCategory, owner])}
+      key={JSON.stringify([articleId, mode, selectedLanguage, category, owner])}
       articleId={articleId}
       mode={mode}
       language={selectedLanguage}
-      category={selectedCategory}
+      category={category}
     />
   );
 }
 
 function NewsFeed({
   articleId,
-  mode,
+  mode: originTab,
   language,
   category,
 }: {
@@ -64,6 +68,8 @@ function NewsFeed({
   language: NewsLanguage;
   category: ListFootballNewsCategory | "all";
 }) {
+  const navigation = useNavigation();
+  const mode = articleId ? "latest" : originTab;
   const { session, loading: authLoading } = useAuth();
   const focused = useIsFocused();
   const activePersonalized = mode !== "personalized" || focused;
@@ -92,7 +98,39 @@ function NewsFeed({
       reset();
       return;
     }
-    router.setParams({ tab, articleId: undefined, language: displayLanguage, category: undefined });
+    router.setParams({
+      tab,
+      mode: undefined,
+      articleId: undefined,
+      language: displayLanguage,
+      category: undefined,
+    });
+  }
+
+  function returnToFeed() {
+    // A pushed local story sits above its feed. Keep its paging and scroll
+    // position intact. External links and Home cards have no such screen.
+    const state = navigation.getState();
+    const previous = state?.routes[state.index - 1];
+    const params: Record<string, unknown> = { ...previous?.params };
+    const filters = feedFilters(params);
+    if (
+      previous?.name === "news" &&
+      !params.articleId &&
+      filters.mode === originTab &&
+      filters.category === category &&
+      (params.language === "en" ? "en" : "th") === displayLanguage
+    ) {
+      router.back();
+      return;
+    }
+    router.setParams({
+      tab: originTab,
+      mode: undefined,
+      articleId: undefined,
+      language: displayLanguage,
+      category: category === "all" ? undefined : category,
+    });
   }
 
   useEffect(() => {
@@ -138,7 +176,11 @@ function NewsFeed({
   return (
     <SafeAreaView className="flex-1 bg-background">
       <ScrollView contentContainerClassName="px-5 pb-12 pt-4">
-        <Link className="font-label text-sm text-primary" href="/">
+        <Link
+          className="font-label text-sm text-primary"
+          dismissTo
+          href={en ? { pathname: "/", params: { language: "en" } } : "/"}
+        >
           ← GOAL
         </Link>
         <Text className="mt-7 font-label text-xs tracking-[2px] text-accent">AI-CURATED NEWS</Text>
@@ -163,16 +205,18 @@ function NewsFeed({
           ).map(([value, label]) => (
             <Pressable
               accessibilityRole="tab"
-              accessibilityState={{ selected: mode === value }}
+              accessibilityState={{ selected: originTab === value }}
               className={
-                mode === value
+                originTab === value
                   ? "rounded-full bg-primary px-5 py-2"
                   : "rounded-full border border-border bg-surface px-5 py-2"
               }
               key={value}
               onPress={() => selectTab(value)}
             >
-              <Text className={mode === value ? "font-label text-black" : "font-label text-muted"}>
+              <Text
+                className={originTab === value ? "font-label text-black" : "font-label text-muted"}
+              >
                 {label}
               </Text>
             </Pressable>
@@ -180,7 +224,7 @@ function NewsFeed({
         </View>
 
         {articleId ? (
-          <Pressable className="mt-4 self-start p-2" onPress={() => selectTab("latest")}>
+          <Pressable className="mt-4 self-start p-2" onPress={returnToFeed}>
             <Text className="font-body-thai text-primary">
               {en ? "← All news" : "← ดูข่าวทั้งหมด"}
             </Text>
@@ -203,7 +247,7 @@ function NewsFeed({
                     accessibilityState={{ selected: category === value }}
                     onPress={() => {
                       if (value === category) reset();
-                      else router.setParams({ category: value });
+                      else router.setParams({ mode: undefined, tab: "latest", category: value });
                     }}
                   >
                     <Text
@@ -272,6 +316,20 @@ function NewsFeed({
               <MobileNewsCard
                 article={article}
                 key={article.id}
+                onOpen={
+                  articleId
+                    ? undefined
+                    : () =>
+                        router.push({
+                          pathname: "/news",
+                          params: {
+                            articleId: article.id,
+                            language: article.language,
+                            tab: mode,
+                            ...(category !== "all" ? { category } : {}),
+                          },
+                        })
+                }
                 reasons={reasons}
                 signedIn={Boolean(session)}
               />

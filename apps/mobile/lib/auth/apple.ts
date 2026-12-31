@@ -45,6 +45,9 @@ export async function continueWithApple(): Promise<void> {
 }
 
 export async function getAppleDeletionCode(): Promise<string | undefined> {
+  // A linked account may also be used on Android. The server records that
+  // revocation was unavailable unless this device can obtain a fresh code.
+  if (!(await AppleAuthentication.isAvailableAsync())) return undefined;
   const credential = await AppleAuthentication.signInAsync();
   return credential.authorizationCode ?? undefined;
 }

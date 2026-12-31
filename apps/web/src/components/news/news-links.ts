@@ -37,6 +37,8 @@ export function storyHref(
   fixtureId?: number,
 ) {
   const params = newsParams(article.language, mode);
+  // The native feed defaults to Latest when no origin is specified.
+  if (!fixtureId && mode === "personalized") params.set("mode", mode);
   params.set("articleId", article.id);
   if (fixtureId) params.set("fixtureId", String(fixtureId));
   return `/news?${params}`;

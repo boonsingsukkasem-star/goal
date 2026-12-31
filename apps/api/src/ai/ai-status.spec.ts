@@ -42,6 +42,26 @@ function setup(data: Record<string, unknown>[]) {
 }
 
 describe("AI result status", () => {
+  it("scopes a linked analysis to its ID, fixture and language without returning another milestone", async () => {
+    const { query, service, retryMatch } = setup([]);
+    query.maybeSingle.mockResolvedValueOnce({ data: { id: 42 } });
+    const result = await service.getMatchAnalysis(42, "en", id);
+    expect(query.eq.mock.calls.slice(0, 3)).toEqual([
+      ["fixture_id", 42],
+      ["language", "en"],
+      ["id", id],
+    ]);
+    expect(result).toEqual({ analysis: null, fixtureId: 42, status: null, updatedAt: null });
+    expect(retryMatch).not.toHaveBeenCalled();
+  });
+
+  it("reads the status of the requested analysis without querying an unrelated generation", async () => {
+    const { service, query } = setup([{ ...row, error_code: "OPENAI_KEY_INVALID" }]);
+    const match = await service.getMatchAnalysis(42, "en", id);
+    expect(query.eq).toHaveBeenCalledWith("id", id);
+    expect(match).toMatchObject({ status: "failed", failureReason: "service_unavailable" });
+  });
+
   it.each([
     ["OPENAI_QUOTA_EXHAUSTED", "service_unavailable"],
     ["OPENAI_ACCESS_DENIED", "service_unavailable"],

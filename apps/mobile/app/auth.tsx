@@ -14,7 +14,12 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import { continueWithApple } from "@/lib/auth/apple";
 import { continueWithOAuth, redirectTo } from "@/lib/auth/oauth";
-import { clearSignupDestination, rememberSignupDestination } from "@/lib/auth/signup-destination";
+import {
+  authDestination,
+  clearAuthDestinations,
+  rememberRecoveryDestination,
+  rememberSignupDestination,
+} from "@/lib/auth/signup-destination";
 import { getSupabaseClient } from "@/lib/auth/supabase";
 
 import { useAuthSettings } from "@/lib/auth/providers";
@@ -37,13 +42,18 @@ export default function AuthScreen() {
   const [signUp, setSignUp] = useState(false);
   const [busy, setBusy] = useState(false);
 
+  function previousRoute() {
+    const stack = navigation.getState();
+    return stack?.routes[stack.index - 1];
+  }
+
   async function run(action: () => Promise<boolean | void>) {
     setBusy(true);
     setMessage("");
     try {
       const completed = await action();
       if (completed !== false) {
-        await clearSignupDestination();
+        await clearAuthDestinations();
         if (next === "community") router.replace("/community");
         else if (next === "account" || !router.canGoBack()) router.replace("/account");
         else router.back();
@@ -59,9 +69,8 @@ export default function AuthScreen() {
     const supabase = getSupabaseClient();
     if (!supabase) throw new Error("Authentication is not configured");
     if (signUp) {
-      const stack = navigation.getState();
-      const previous = stack?.routes[stack.index - 1];
-      await clearSignupDestination();
+      const previous = previousRoute();
+      await clearAuthDestinations();
       const { data, error } = await supabase.auth.signUp({
         email: email.trim(),
         options: { data: { display_name: displayName.trim() }, emailRedirectTo: redirectTo },
@@ -156,10 +165,15 @@ export default function AuthScreen() {
                         }
                         const client = getSupabaseClient();
                         if (!client) return false;
+                        const previous = previousRoute();
+                        await clearAuthDestinations();
                         const { error } = await client.auth.resetPasswordForEmail(email.trim(), {
                           redirectTo,
                         });
                         if (error) throw error;
+                        await rememberRecoveryDestination(email, next, previous).catch(
+                          () => undefined,
+                        );
                         setMessage(
                           "หากมีบัญชีนี้ ให้เปิดลิงก์ในอีเมลบนอุปกรณ์นี้เพื่อตั้งรหัสผ่านใหม่",
                         );
@@ -186,7 +200,16 @@ export default function AuthScreen() {
                 className="flex-1 flex-row items-center justify-center gap-2 rounded-xl border border-border bg-background px-3 py-4"
                 disabled={busy}
                 key={provider}
-                onPress={() => void run(() => continueWithOAuth(provider))}
+                onPress={() =>
+                  void run(async () => {
+                    const destination = authDestination(next, previousRoute());
+                    await clearAuthDestinations();
+                    if (await continueWithOAuth(provider, destination)) {
+                      router.dismissTo(destination);
+                    }
+                    return false;
+                  })
+                }
               >
                 <ProviderIcon color="#F7F7F7" height={18} width={18} />
                 <Text className="font-label text-foreground">{label}</Text>

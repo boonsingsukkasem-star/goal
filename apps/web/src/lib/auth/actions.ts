@@ -8,16 +8,17 @@ import { cookies } from "next/headers";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { getAuthProviders } from "@/lib/supabase/providers";
 import { authReturnPath, returnPathCookie } from "./return-path";
+import {
+  callbackCookieOptions,
+  emailOwner,
+  resetOwnerCookie,
+  withReturnPath,
+  type CallbackIntent,
+} from "./callback-intent";
 
-async function rememberReturnPath(next: string) {
+async function rememberReturnPath(intent: CallbackIntent) {
   const store = await cookies();
-  store.set(returnPathCookie, next, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax",
-    maxAge: 3600,
-    path: "/auth/callback",
-  });
+  store.set(returnPathCookie, JSON.stringify(intent), callbackCookieOptions);
 }
 
 function callbackUrl() {
@@ -40,9 +41,10 @@ function loginError(code: string, mode?: "forgot" | "reset" | "signup", next = "
 async function endSession(
   supabase: Awaited<ReturnType<typeof createSupabaseServerClient>>,
   scope: "local" | "global",
+  next = "/account",
 ) {
   const { error } = await supabase.auth.signOut({ scope }).catch(() => ({ error: true }));
-  if (error) loginError(scope === "local" ? "sign-out" : "password-sign-out");
+  if (error) loginError(scope === "local" ? "sign-out" : "password-sign-out", undefined, next);
 }
 
 export async function signInWithPassword(formData: FormData): Promise<void> {
@@ -71,15 +73,17 @@ export async function signUpWithPassword(formData: FormData): Promise<void> {
   });
   if (error) loginError("signup-failed", "signup", next);
   if (data.session) redirect(next);
-  await rememberReturnPath(next);
+  await rememberReturnPath({ kind: "signup", owner: data.user?.id ?? "", next });
   redirect(`/login?message=check-email&next=${encodeURIComponent(next)}`);
 }
 
 export async function continueWithProvider(formData: FormData): Promise<void> {
   const next = authReturnPath(formData.get("next"));
   const provider = value(formData, "provider");
-  if (provider !== "google" && provider !== "facebook") loginError("invalid-provider");
-  if (!(await getAuthProviders()).providers.includes(provider)) loginError("invalid-provider");
+  if (provider !== "google" && provider !== "facebook")
+    loginError("invalid-provider", undefined, next);
+  if (!(await getAuthProviders()).providers.includes(provider))
+    loginError("invalid-provider", undefined, next);
 
   const supabase = await createSupabaseServerClient();
   const { data, error } = await supabase.auth.signInWithOAuth({
@@ -89,36 +93,46 @@ export async function continueWithProvider(formData: FormData): Promise<void> {
     provider,
   });
   if (error || !data.url) loginError("oauth-start", undefined, next);
-  await rememberReturnPath(next);
+  await rememberReturnPath({ kind: "oauth", next });
   redirect(data.url);
 }
 
 export async function requestPasswordReset(formData: FormData): Promise<void> {
   const email = value(formData, "email");
-  const callback = callbackUrl();
-  callback.searchParams.set("next", "/login?mode=reset");
+  const next = authReturnPath(formData.get("next"));
 
   const supabase = await createSupabaseServerClient();
   const { error } = await supabase.auth.resetPasswordForEmail(email, {
-    redirectTo: callback.toString(),
+    redirectTo: callbackUrl().toString(),
   });
-  if (error) loginError("reset-request", "forgot");
-  redirect("/login?message=reset-email");
+  if (error) loginError("reset-request", "forgot", next);
+  await rememberReturnPath({ kind: "recovery", owner: emailOwner(email), next });
+  redirect(withReturnPath("/login?message=reset-email", next));
 }
 
 export async function updatePassword(formData: FormData): Promise<void> {
   const password = value(formData, "password");
+  const next = authReturnPath(formData.get("next"));
   const confirmation = value(formData, "passwordConfirmation");
-  if (password.length < 8) loginError("password-length", "reset");
-  if (password !== confirmation) loginError("password-match", "reset");
+  if (password.length < 8) loginError("password-length", "reset", next);
+  if (password !== confirmation) loginError("password-match", "reset", next);
 
   const supabase = await createSupabaseServerClient();
   const { data: userData } = await supabase.auth.getUser();
-  if (!userData.user) loginError("reset-session", "forgot");
+  const store = await cookies();
+  // Cookies can change while another tab still displays an older recovery form.
+  if (
+    !userData.user ||
+    formData.get("resetOwner") !== userData.user.id ||
+    store.get(resetOwnerCookie)?.value !== userData.user.id
+  ) {
+    loginError("reset-session", "forgot");
+  }
   const { error } = await supabase.auth.updateUser({ password });
-  if (error) loginError("password-update", "reset");
-  await endSession(supabase, "global");
-  redirect("/login?message=password-updated");
+  if (error) loginError("password-update", "reset", next);
+  store.set(resetOwnerCookie, "", { ...callbackCookieOptions, path: "/login", maxAge: 0 });
+  await endSession(supabase, "global", next);
+  redirect(withReturnPath("/login?message=password-updated", next));
 }
 
 export async function linkProvider(formData: FormData): Promise<void> {
@@ -126,13 +140,18 @@ export async function linkProvider(formData: FormData): Promise<void> {
   if (provider !== "google" && provider !== "facebook") redirect("/account?error=provider");
   if (!(await getAuthProviders()).providers.includes(provider)) redirect("/account?error=provider");
   const supabase = await createSupabaseServerClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) redirect("/login");
   const { data, error } = await supabase.auth.linkIdentity({
     options: {
-      redirectTo: `${callbackUrl()}?linked=1`,
+      redirectTo: callbackUrl().toString(),
     },
     provider,
   });
   if (error || !data.url) redirect("/account?error=link");
+  await rememberReturnPath({ kind: "link", owner: user.id, next: "/account" });
   redirect(data.url);
 }
 

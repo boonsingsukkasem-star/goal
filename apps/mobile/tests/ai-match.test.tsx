@@ -1,17 +1,30 @@
-import { ApiRequestError, type AiMatchAnalysisResponse } from "@goal-app/api-client";
+import {
+  ApiRequestError,
+  type AiMatchAnalysisResponse,
+  type FootballFixtureDetail,
+} from "@goal-app/api-client";
 import { beforeEach, afterEach, describe, expect, it, jest } from "@jest/globals";
 import { act, fireEvent, renderRouter } from "expo-router/testing-library";
+import { router, Stack } from "expo-router";
 import { Text } from "react-native";
 
 import { AiMatchPanel } from "@/components/match/ai-match-panel";
 import { goalApi } from "@/lib/api";
+import MatchScreen from "../app/match/[fixtureId]";
 
+jest.mock("expo-status-bar", () => ({ StatusBar: () => null }));
 jest.mock("@/lib/auth/auth-context", () => ({
   useAuth: () => ({ session: { user: { id: "member" } } }),
 }));
 jest.mock("@/lib/api", () => ({
-  goalApi: { getAiMatchAnalysis: jest.fn(), requestAiMatchAnalysis: jest.fn() },
+  goalApi: {
+    getFootballFixture: jest.fn(),
+    getAiMatchAnalysis: jest.fn(),
+    requestAiMatchAnalysis: jest.fn(),
+  },
 }));
+jest.mock("@/components/match/match-community-panel", () => ({ MatchCommunityPanel: () => null }));
+jest.mock("@/components/match/related-news", () => ({ RelatedNews: () => null }));
 const empty = { fixtureId: 42, status: null, analysis: null, updatedAt: null };
 const tactical = { formation: "4-4-2", strengths: [], weaknesses: [], style: "Short passes" };
 const generatedAt = "2026-12-30T12:00:00Z";
@@ -33,15 +46,145 @@ const previous: NonNullable<AiMatchAnalysisResponse["analysis"]> = {
 const routes = { index: () => <AiMatchPanel fixtureId={42} />, auth: () => <Text>LOGIN</Text> };
 const read = jest.mocked(goalApi.getAiMatchAnalysis);
 const request = jest.mocked(goalApi.requestAiMatchAnalysis);
+const fixture = jest.mocked(goalApi.getFootballFixture);
+const analysisId = "c8d66938-216c-4ccc-978c-b737fee13b50";
+const matchRoutes = {
+  _layout: () => <Stack screenOptions={{ animation: "none", headerShown: false }} />,
+  "match/[fixtureId]": MatchScreen,
+};
+
+function match(id: number): FootballFixtureDetail {
+  return {
+    id,
+    name: "Match",
+    homeScore: null,
+    awayScore: null,
+    seasonId: 1,
+    league: { id: 1, name: "League", imageUrl: null },
+    startsAt: generatedAt,
+    state: { code: "FT", name: "Finished", id: 1 },
+    isLive: false,
+    participants: [],
+    events: [],
+    formations: [],
+    lengthMinutes: 90,
+    lineups: [],
+    momentum: [],
+    resultInfo: null,
+    scores: [],
+    statistics: [],
+  };
+}
 
 describe("AI match companion", () => {
   beforeEach(() => {
     jest.useFakeTimers();
+    fixture.mockReset().mockImplementation(async (id) => match(id));
     read.mockReset().mockResolvedValue(empty);
     request.mockReset().mockResolvedValue({ fixtureId: 42, status: "queued", quotaRemaining: 0 });
   });
   afterEach(() => {
     jest.useRealTimers();
+  });
+  it("keeps the normal layout and switches to the latest English analysis for an older AI link", async () => {
+    const screen = await renderRouter(matchRoutes, { initialUrl: "/match/42" });
+    const headings = () =>
+      screen.getAllByText(/AI MATCH COMPANION|เหตุการณ์สำคัญ/).map((item) => item.props.children);
+    expect(headings()).toEqual(["เหตุการณ์สำคัญ", "✦ AI MATCH COMPANION"]);
+    await act(async () => router.setParams({ tab: "ai", language: "en" }));
+    expect(headings()).toEqual(["✦ AI MATCH COMPANION", "เหตุการณ์สำคัญ"]);
+    expect(read.mock.calls.map((args) => args[1])).toEqual([
+      { language: "th" },
+      { language: "en" },
+    ]);
+    expect(screen.queryByText(/ไม่พบบทวิเคราะห์ที่อ้างถึง/)).toBeNull();
+    expect(request).not.toHaveBeenCalled();
+  });
+  it("distinguishes reading the saved analysis from generating a new one", async () => {
+    read.mockReturnValueOnce(new Promise(() => undefined));
+    const screen = await renderRouter(matchRoutes, {
+      initialUrl: `/match/42?tab=ai&analysisId=${analysisId}`,
+    });
+    expect(screen.getByText("กำลังโหลดบทวิเคราะห์")).toBeTruthy();
+    expect(request).not.toHaveBeenCalled();
+  });
+  it("opens the exact analysis before match data and drops the ID only after an accepted request", async () => {
+    read.mockResolvedValueOnce({
+      ...empty,
+      status: "completed",
+      analysis: { ...previous, language: "en" },
+    });
+    const screen = await renderRouter(matchRoutes, {
+      initialUrl: `/match/42?tab=ai&language=en&analysisId=${analysisId}`,
+    });
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(read.mock.calls[0]?.slice(0, 2)).toEqual([42, { language: "en", analysisId }]);
+    expect(
+      screen.getAllByText(/Previous analysis|เหตุการณ์สำคัญ/).map((item) => item.props.children),
+    ).toEqual(["Previous analysis", "เหตุการณ์สำคัญ"]);
+    expect(request).not.toHaveBeenCalled();
+    request.mockRejectedValueOnce(new ApiRequestError("Unavailable", 503));
+    await fireEvent.press(screen.getByText("อัปเดตบทวิเคราะห์"));
+    expect(read).toHaveBeenCalledTimes(1);
+    read.mockResolvedValueOnce({ ...empty, status: "queued" });
+    await fireEvent.press(screen.getByText("อัปเดตบทวิเคราะห์"));
+    expect(request.mock.lastCall?.slice(0, 2)).toEqual([42, { language: "en" }]);
+    expect(read).toHaveBeenCalledTimes(2);
+    await act(async () => jest.advanceTimersByTimeAsync(5000));
+    expect(read.mock.calls.slice(1).map((args) => args[1])).toEqual([
+      { language: "en" },
+      { language: "en" },
+    ]);
+  });
+  it("offers the latest result for a missing linked analysis without submitting a new job", async () => {
+    const screen = await renderRouter(matchRoutes, {
+      initialUrl: `/match/42?tab=ai&analysisId=${analysisId}`,
+    });
+    expect(screen.getByText(/ไม่พบบทวิเคราะห์ที่อ้างถึง/)).toBeTruthy();
+    expect(read.mock.calls[0]?.[1]).toEqual({ language: "th", analysisId });
+    read.mockResolvedValueOnce({ ...empty, status: "completed", analysis: previous });
+    await fireEvent.press(screen.getByText("ดูบทวิเคราะห์ล่าสุด"));
+    expect(read.mock.lastCall?.[1]).toEqual({ language: "th" });
+    expect(screen.getByText("Previous analysis")).toBeTruthy();
+    expect(screen.queryByText(/ไม่พบบทวิเคราะห์ที่อ้างถึง/)).toBeNull();
+    expect(request).not.toHaveBeenCalled();
+  });
+  it("rechecks the same English result without posting when a deep link GET fails", async () => {
+    read.mockRejectedValueOnce(new Error("offline"));
+    const screen = await renderRouter(matchRoutes, {
+      initialUrl: `/match/42?tab=ai&analysisId=${analysisId}&language=en`,
+    });
+    await fireEvent.press(screen.getByText(/ตรวจสอบผลอีกครั้ง/));
+    expect(read.mock.calls.map((args) => args[1])).toEqual([
+      { language: "en", analysisId },
+      { language: "en", analysisId },
+    ]);
+    expect(request).not.toHaveBeenCalled();
+  });
+  it("ignores invalid query values and never reads a new link against the previous fixture", async () => {
+    const screen = await renderRouter(matchRoutes, {
+      initialUrl: "/match/42?tab=ai&language=xx&analysisId=untrusted",
+    });
+    expect(read.mock.calls[0]?.slice(0, 2)).toEqual([42, { language: "th" }]);
+    expect(screen.queryByText(/ไม่พบบทวิเคราะห์ที่อ้างถึง/)).toBeNull();
+    let resolveMatch!: (value: FootballFixtureDetail) => void;
+    fixture.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveMatch = resolve;
+      }),
+    );
+    await act(async () =>
+      router.setParams({ fixtureId: "43", tab: "ai", language: "en", analysisId }),
+    );
+    expect(fixture).toHaveBeenLastCalledWith(43);
+    expect(screen.queryAllByText("เหตุการณ์สำคัญ").length).toBe(0);
+    expect(read).toHaveBeenCalledTimes(1);
+    await act(async () => resolveMatch(match(43)));
+    expect(read.mock.calls.map((args) => args.slice(0, 2))).toEqual([
+      [42, { language: "th" }],
+      [43, { language: "en", analysisId }],
+    ]);
+    expect(request).not.toHaveBeenCalled();
   });
   it("marks the older answer while queued and after a service failure, clearing provisional quota", async () => {
     const screen = await renderRouter(routes);

@@ -1,9 +1,10 @@
 import type { Href } from "expo-router";
 
 import { secureSessionStorage } from "@/lib/auth/secure-storage";
-import { footballRouteId } from "@/lib/route-ids";
+import { footballRouteId, isUuid } from "@/lib/route-ids";
 
 const key = "signup-destination";
+const recoveryKey = "recovery-destination";
 const lifetime = 60 * 60 * 1000;
 
 // Keep the provider callback URL exact. Never persist or navigate to a raw URL from a deep link.
@@ -29,7 +30,19 @@ function allowedDestination(pathname: unknown, params: Record<string, unknown> =
       };
     case "/match/[fixtureId]": {
       const fixtureId = footballRouteId(params.fixtureId);
-      return fixtureId ? { pathname, params: { fixtureId } } : null;
+      if (!fixtureId) return null;
+      if (params.tab !== "ai") return { pathname, params: { fixtureId } };
+      return {
+        pathname,
+        params: {
+          fixtureId,
+          tab: "ai",
+          ...(params.language === "th" || params.language === "en"
+            ? { language: params.language }
+            : {}),
+          ...(isUuid(params.analysisId) ? { analysisId: params.analysisId } : {}),
+        },
+      };
     }
     case "/league/[leagueId]": {
       const leagueId = footballRouteId(params.leagueId);
@@ -51,41 +64,60 @@ function allowedDestination(pathname: unknown, params: Record<string, unknown> =
   }
 }
 
-export async function rememberSignupDestination(
+type Previous = { name: string; params?: object };
+export function authDestination(next: unknown, previous?: Previous): Href {
+  if (next === "community") return { pathname: "/community" };
+  if (next == null && previous) {
+    return allowedDestination(`/${previous.name}`, { ...previous.params }) ?? "/account";
+  }
+  return "/account";
+}
+
+async function remember(storageKey: string, owner: string | undefined, destination: Href) {
+  if (!owner || destination === "/account") return;
+  await secureSessionStorage.setItem(
+    storageKey,
+    JSON.stringify({ owner, destination, expires: Date.now() + lifetime }),
+  );
+}
+
+export function rememberSignupDestination(
   userId: string | undefined,
   next: unknown,
-  previous?: { name: string; params?: object },
+  previous?: Previous,
 ) {
-  if (!userId) return;
-  const destination =
-    next === "community"
-      ? allowedDestination("/community")
-      : next == null && previous
-        ? allowedDestination(`/${previous.name}`, { ...previous.params })
-        : null;
-  if (destination) {
-    await secureSessionStorage.setItem(
-      key,
-      JSON.stringify({ userId, destination, expires: Date.now() + lifetime }),
-    );
-  }
+  return remember(key, userId, authDestination(next, previous));
 }
 
-export async function clearSignupDestination() {
-  await secureSessionStorage.removeItem(key).catch(() => undefined);
+export function rememberRecoveryDestination(email: string, next: unknown, previous?: Previous) {
+  return remember(recoveryKey, email.trim().toLowerCase(), authDestination(next, previous));
 }
 
-export async function consumeSignupDestination(userId: string | undefined): Promise<Href> {
+export async function clearAuthDestinations() {
+  await Promise.all(
+    [key, recoveryKey].map((name) => secureSessionStorage.removeItem(name).catch(() => undefined)),
+  );
+}
+
+async function consume(storageKey: string, account: string | undefined): Promise<Href> {
   try {
-    const pending = await secureSessionStorage.getItem(key);
+    const pending = await secureSessionStorage.getItem(storageKey);
+    await clearAuthDestinations();
     if (!pending) return "/account";
-    await secureSessionStorage.removeItem(key);
-    const { expires, destination, userId: owner } = JSON.parse(pending);
-    if (userId && owner === userId && Number.isFinite(expires) && expires > Date.now()) {
+    const { expires, destination, owner } = JSON.parse(pending);
+    if (account && owner === account && Number.isFinite(expires) && expires > Date.now()) {
       return allowedDestination(destination.pathname, destination.params) ?? "/account";
     }
   } catch {
     // A missing or unreadable return path must not invalidate a confirmed login.
   }
   return "/account";
+}
+
+export function consumeSignupDestination(userId: string | undefined) {
+  return consume(key, userId);
+}
+
+export function consumeRecoveryDestination(email: string | undefined) {
+  return consume(recoveryKey, email?.trim().toLowerCase());
 }

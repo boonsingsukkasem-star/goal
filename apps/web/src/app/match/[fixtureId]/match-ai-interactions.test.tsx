@@ -9,8 +9,25 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { MatchWorkspace } from "./match-workspace";
+import MatchPage from "./page";
 
-const api = vi.hoisted(() => ({ request: vi.fn(), read: vi.fn(), auth: vi.fn() }));
+const api = vi.hoisted(() => ({
+  request: vi.fn(),
+  read: vi.fn(),
+  auth: vi.fn(),
+  serverRead: vi.fn(),
+}));
+vi.mock("next/server", () => ({ connection: async () => {} }));
+vi.mock("./live-refresh", () => ({ LiveRefresh: () => null }));
+vi.mock("./match-community-panel", () => ({ MatchCommunityPanel: () => null }));
+vi.mock("./related-news", () => ({ RelatedNews: () => null }));
+vi.mock("@/lib/api", () => ({
+  goalApi: () => ({
+    getFootballFixture: async () => fixture,
+    getAiMatchAnalysis: api.serverRead,
+    listMatchRelatedNews: async () => null,
+  }),
+}));
 vi.mock("@/lib/api-browser", () => ({
   configureGoalBrowserApi: () => ({
     auth: {
@@ -74,6 +91,8 @@ const done: AiMatchAnalysisResponse = {
 };
 let root: Root;
 beforeEach(() => {
+  window.history.replaceState(null, "", "/match/42");
+  api.serverRead.mockReset().mockResolvedValue(empty);
   api.auth.mockReset().mockImplementation((listener) => {
     listener("INITIAL_SESSION", { user: { id: "fan-a" } });
     return { data: { subscription: { unsubscribe: vi.fn() } } };
@@ -108,6 +127,138 @@ async function mount(initialAi: AiMatchAnalysisResponse | null = empty) {
     tab.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
   });
 }
+const analysisId = "0198b135-d9d0-7000-8000-000000000007";
+const aiUrl = "/match/42?tab=ai&language=en&analysisId=" + analysisId;
+const enDone = { ...done, analysis: { ...done.analysis!, language: "en" } };
+const loginLink = () => document.querySelector<HTMLAnchorElement>('a[href^="/login?next="]');
+
+async function openMatch(url: string) {
+  window.history.replaceState(null, "", url);
+  await act(async () =>
+    root.render(
+      await MatchPage({
+        params: Promise.resolve({ fixtureId: "42" }),
+        searchParams: Promise.resolve(
+          Object.fromEntries(new URL(window.location.href).searchParams),
+        ),
+      }),
+    ),
+  );
+}
+
+it("opens a notified English analysis directly and preserves the exact destination through login", async () => {
+  api.auth.mockImplementation((listener) => {
+    listener("INITIAL_SESSION", null);
+    return { data: { subscription: { unsubscribe: vi.fn() } } };
+  });
+  api.serverRead.mockResolvedValueOnce(enDone);
+  await openMatch(aiUrl);
+  expect(api.serverRead).toHaveBeenCalledWith(
+    42,
+    { language: "en", analysisId },
+    expect.objectContaining({ signal: expect.anything() }),
+  );
+  expect(document.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toContain(
+    "AI Tactics",
+  );
+  expect(document.body.textContent).toContain("Match insight");
+  expect(loginLink()?.getAttribute("href")).toBe("/login?next=" + encodeURIComponent(aiUrl));
+  expect(api.request).not.toHaveBeenCalled();
+});
+
+it("explains an empty result in the requested language without creating a job", async () => {
+  await openMatch("/match/42?tab=ai&language=en");
+  expect(api.serverRead.mock.lastCall?.[1]).toEqual({ language: "en" });
+  expect(document.body.textContent).toContain("ยังไม่มีบทวิเคราะห์ในภาษานี้");
+  expect(api.request).not.toHaveBeenCalled();
+});
+
+it.each(["missing", "not-found", "invalid"])(
+  "offers a read-only path to latest when a pinned analysis is %s",
+  async (reason) => {
+    if (reason === "not-found")
+      api.serverRead.mockRejectedValueOnce(new ApiRequestError("gone", 404));
+    await openMatch(reason === "invalid" ? aiUrl.replace(analysisId, "bad") : aiUrl);
+    if (reason === "invalid") expect(api.serverRead).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain("ไม่พบบทวิเคราะห์จากการแจ้งเตือน");
+    const latest = [...document.links].find((link) =>
+      link.textContent?.includes("ดูผลวิเคราะห์ล่าสุด"),
+    );
+    expect(latest?.getAttribute("href")).toBe("/match/42?tab=ai&language=en");
+    api.serverRead.mockResolvedValueOnce(enDone);
+    await openMatch(latest!.getAttribute("href")!);
+    expect(api.serverRead.mock.lastCall?.[1]).toEqual({ language: "en" });
+    expect(document.body.textContent).toContain("Match insight");
+    expect(api.request).not.toHaveBeenCalled();
+  },
+);
+
+it("polls the linked analysis, then follows latest in the same language after a new reservation", async () => {
+  api.serverRead.mockResolvedValueOnce({ ...empty, status: "queued" });
+  api.read.mockResolvedValueOnce(enDone).mockResolvedValueOnce({
+    ...enDone,
+    updatedAt: "2026-10-02T03:11:00Z",
+    analysis: {
+      ...enDone.analysis,
+      summary: { ...enDone.analysis.summary, headline: "Fresh analysis" },
+    },
+  });
+  await openMatch(aiUrl);
+  expect(api.read.mock.lastCall?.[1]).toEqual({ language: "en", analysisId });
+  expect(document.body.textContent).toContain("Match insight");
+  await submit();
+  expect(api.request.mock.lastCall?.[1]).toEqual({ language: "en" });
+  expect(api.read.mock.lastCall?.[1]).toEqual({ language: "en" });
+  expect(document.body.textContent).toContain("Fresh analysis");
+  expect(window.location.search).toBe("?tab=ai&language=en");
+});
+
+it("retries a transient failure against the pinned ID, never creating a job", async () => {
+  api.serverRead.mockRejectedValueOnce(new Error("offline"));
+  api.read.mockResolvedValueOnce(enDone);
+  await openMatch(aiUrl);
+  expect(document.body.textContent).toContain("โหลดบทวิเคราะห์ไม่ได้");
+  await submit();
+  expect(api.read.mock.lastCall?.[1]).toEqual({ language: "en", analysisId });
+  expect(api.request).not.toHaveBeenCalled();
+});
+
+it.each(["missing", "not-found", "failed"])(
+  "keeps a GET-only latest link if a pinned poll ends %s",
+  async (reason) => {
+    api.serverRead.mockResolvedValueOnce({ ...empty, status: "queued", updatedAt: done.updatedAt });
+    if (reason === "not-found") api.read.mockRejectedValueOnce(new ApiRequestError("gone", 404));
+    else
+      api.read.mockResolvedValueOnce(
+        reason === "missing"
+          ? empty
+          : {
+              ...empty,
+              status: "failed",
+              updatedAt: "2026-10-02T03:15:00Z",
+              failureReason: "service_unavailable",
+            },
+      );
+    await openMatch(aiUrl);
+    await act(async () => vi.advanceTimersByTimeAsync(10_000));
+    expect(api.read).toHaveBeenCalledOnce();
+    const latest = [...document.links].find((link) =>
+      link.textContent?.includes("ดูผลวิเคราะห์ล่าสุด"),
+    );
+    expect(latest?.getAttribute("href")).toBe("/match/42?tab=ai&language=en");
+    expect(api.request).not.toHaveBeenCalled();
+  },
+);
+
+it("does not replace a pinned result when a fresh request is rejected", async () => {
+  api.serverRead.mockResolvedValueOnce(enDone);
+  api.request.mockRejectedValueOnce(new ApiRequestError("daily limit", 429));
+  await openMatch(aiUrl);
+  await submit();
+  expect(document.body.textContent).toContain("Match insight");
+  expect(window.location.pathname + window.location.search).toBe(aiUrl);
+  expect(api.read).not.toHaveBeenCalled();
+});
 it("offers a read-only retry when the initial match analysis could not be loaded", async () => {
   await mount(null);
   expect(document.body.textContent).toContain("โหลดบทวิเคราะห์ไม่ได้");
@@ -247,14 +398,18 @@ it("offers sign-in after the POST session expires", async () => {
   await mount();
   api.request.mockRejectedValueOnce(new ApiRequestError("expired", 401));
   await submit();
-  expect(document.querySelector('a[href="/login?next=/match/42"]')).not.toBeNull();
+  expect(loginLink()?.getAttribute("href")).toBe(
+    "/login?next=" + encodeURIComponent("/match/42?tab=ai&language=th"),
+  );
 });
 
 it("offers sign-in when the session expires while checking a job", async () => {
   await mount();
   api.read.mockRejectedValueOnce(new ApiRequestError("expired", 401));
   await submit();
-  expect(document.querySelector('a[href="/login?next=/match/42"]')).not.toBeNull();
+  expect(loginLink()?.getAttribute("href")).toBe(
+    "/login?next=" + encodeURIComponent("/match/42?tab=ai&language=th"),
+  );
   expect(api.read).toHaveBeenCalledOnce();
 });
 

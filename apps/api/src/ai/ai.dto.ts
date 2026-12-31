@@ -1,12 +1,23 @@
 import { Type } from "class-transformer";
 import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
-import { IsIn, IsInt, IsOptional, Min } from "class-validator";
+import { IsIn, IsInt, IsOptional, IsUUID, Min } from "class-validator";
 
 export class AiLanguageDto {
   @ApiPropertyOptional({ default: "th", enum: ["th", "en"], type: String })
   @IsOptional()
   @IsIn(["th", "en"])
   language?: "th" | "en";
+}
+
+export class AiAnalysisQueryDto extends AiLanguageDto {
+  @ApiPropertyOptional({
+    type: String,
+    format: "uuid",
+    description: "Open the analysis referenced by a match notification.",
+  })
+  @IsOptional()
+  @IsUUID()
+  analysisId?: string;
 }
 
 export class AiComparisonRequestDto {

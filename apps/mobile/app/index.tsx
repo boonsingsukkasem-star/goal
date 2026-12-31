@@ -26,8 +26,10 @@ function fixtureTeams(fixture: FootballFixturePageDataItem) {
 export default function HomeScreen() {
   const { language } = useLocalSearchParams<{ language?: string }>();
   const en = language === "en";
+  const newsLanguage = en ? "en" : "th";
   const [fixtures, setFixtures] = useState<FootballFixturePageDataItem[]>([]);
-  const [newsFeed, setNewsFeed] = useState<{
+  const [loadedNews, setNewsFeed] = useState<{
+    language: "en" | "th";
     page: NewsArticlePage;
     tab: "latest" | "trending";
   } | null>(null);
@@ -96,7 +98,7 @@ export default function HomeScreen() {
     useCallback(() => {
       let active = true;
       async function loadNews() {
-        const params = { language: "th", limit: 3 } as const;
+        const params = { language: newsLanguage, limit: 3 } as const;
         const trending = await goalApi.listTrendingFootballNews(params).catch(() => null);
         if (!active) return;
         const unavailable =
@@ -106,9 +108,9 @@ export default function HomeScreen() {
         const latest = unavailable ? await goalApi.listFootballNews(params) : null;
         if (!active) return;
         if (latest?.data.length) {
-          setNewsFeed({ page: latest, tab: "latest" });
+          setNewsFeed({ page: latest, tab: "latest", language: newsLanguage });
         } else if (trending) {
-          setNewsFeed({ page: trending, tab: "trending" });
+          setNewsFeed({ page: trending, tab: "trending", language: newsLanguage });
         } else {
           setNewsError(true);
           return;
@@ -121,18 +123,23 @@ export default function HomeScreen() {
       return () => {
         active = false;
       };
-    }, [newsRetry]),
+    }, [newsRetry, newsLanguage]),
   );
 
+  const newsFeed = loadedNews?.language === newsLanguage ? loadedNews : null;
   const news = newsFeed?.page.data ?? [];
   const newsTab = newsFeed?.tab ?? "trending";
   const status = newsFeed?.page.feedStatus;
   const newsNotice =
     newsTab === "latest"
-      ? status === "current"
-        ? "ข่าวมาแรงไม่พร้อมให้บริการชั่วคราว กำลังแสดงข่าวล่าสุด"
-        : "ข่าวมาแรงไม่พร้อมให้บริการชั่วคราว กำลังแสดงข่าวที่บันทึกไว้"
-      : newsWarning(status, news.length > 0, "trending");
+      ? en
+        ? status === "current"
+          ? "Trending news is temporarily unavailable. Showing latest stories."
+          : "Trending news is temporarily unavailable. Showing saved stories."
+        : status === "current"
+          ? "ข่าวมาแรงไม่พร้อมให้บริการชั่วคราว กำลังแสดงข่าวล่าสุด"
+          : "ข่าวมาแรงไม่พร้อมให้บริการชั่วคราว กำลังแสดงข่าวที่บันทึกไว้"
+      : newsWarning(status, news.length > 0, "trending", newsLanguage);
   const saved =
     news.length > 0 &&
     (newsError || (newsTab === "latest" ? status !== "current" : Boolean(newsNotice)));
@@ -176,7 +183,7 @@ export default function HomeScreen() {
             <Link
               asChild
               href={
-                en && (href === "/live" || href === "/fixtures")
+                en && (href === "/live" || href === "/fixtures" || href === "/news")
                   ? { pathname: href, params: { language } }
                   : href
               }
@@ -289,7 +296,7 @@ export default function HomeScreen() {
               </Text>
               <Link
                 className="font-label text-xs text-primary"
-                href={{ pathname: "/news", params: { tab: newsTab, language: "th" } }}
+                href={{ pathname: "/news", params: { tab: newsTab, language: newsLanguage } }}
               >
                 VIEW ALL
               </Link>
@@ -297,30 +304,37 @@ export default function HomeScreen() {
             <View className="mt-4 gap-3">
               {newsError && (
                 <Pressable accessibilityRole="button" onPress={retryNews}>
-                  <Text className="font-body-thai text-primary">โหลดข่าวไม่ได้ · ลองใหม่</Text>
+                  <Text className="font-body-thai text-primary">
+                    {en ? "Could not load news · Retry" : "โหลดข่าวไม่ได้ · ลองใหม่"}
+                  </Text>
                 </Pressable>
               )}
               {newsNotice && !newsError && (
                 <Pressable accessibilityRole="button" onPress={retryNews}>
-                  <Text className="font-body-thai text-primary">{newsNotice} · ลองใหม่</Text>
+                  <Text className="font-body-thai text-primary">
+                    {newsNotice} · {en ? "Retry" : "ลองใหม่"}
+                  </Text>
                 </Pressable>
               )}
               {newsLoading ? (
                 <ActivityIndicator color="#FFD700" />
               ) : news.length === 0 && !newsError && !newsNotice ? (
                 <Text className="border border-border bg-surface p-5 text-center font-body-thai text-muted">
-                  ยังไม่มีข่าวล่าสุด
+                  {en ? "No stories to show yet." : "ยังไม่มีข่าวล่าสุด"}
                 </Text>
               ) : (
                 news.map((article) => (
                   <Link
                     className="border border-border bg-surface p-5"
-                    href={{ pathname: "/news", params: { articleId: article.id } }}
+                    href={{
+                      pathname: "/news",
+                      params: { articleId: article.id, tab: newsTab, language: article.language },
+                    }}
                     key={article.id}
                   >
                     <Text className="font-label text-xs text-accent">
                       {article.category.toUpperCase()} ·{" "}
-                      {new Date(article.discoveredAt).toLocaleDateString("th-TH", {
+                      {new Date(article.discoveredAt).toLocaleDateString(en ? "en-GB" : "th-TH", {
                         timeZone: defaultTimeZone,
                         dateStyle: "medium",
                       })}

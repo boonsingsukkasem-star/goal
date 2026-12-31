@@ -7,7 +7,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import { BackButton } from "@/components/back-button";
 import { goalApi } from "@/lib/api";
-import { footballRouteId } from "@/lib/route-ids";
+import { footballRouteId, isUuid } from "@/lib/route-ids";
 import { fixtureRefreshMs } from "@/lib/fixture-status";
 import { AiMatchPanel } from "@/components/match/ai-match-panel";
 import { MatchCommunityPanel } from "@/components/match/match-community-panel";
@@ -15,7 +15,35 @@ import { MatchData } from "@/components/match/match-data";
 import { RelatedNews } from "@/components/match/related-news";
 
 export default function MatchScreen() {
-  const { fixtureId } = useLocalSearchParams<{ fixtureId: string }>();
+  const { fixtureId, tab, analysisId, language } = useLocalSearchParams<{
+    fixtureId: string;
+    tab?: string;
+    analysisId?: string;
+    language?: string;
+  }>();
+  const id = footballRouteId(fixtureId);
+  return (
+    <MatchDetail
+      key={id}
+      id={id}
+      aiFirst={tab === "ai"}
+      language={language === "en" ? "en" : "th"}
+      analysisId={tab === "ai" && isUuid(analysisId) ? analysisId : undefined}
+    />
+  );
+}
+
+function MatchDetail({
+  id,
+  aiFirst,
+  language,
+  analysisId,
+}: {
+  id: number | null;
+  aiFirst: boolean;
+  language: "th" | "en";
+  analysisId?: string;
+}) {
   const focused = useIsFocused();
   const [fixture, setFixture] = useState<FootballFixtureDetail | null>(null);
   const [loading, setLoading] = useState(true);
@@ -24,7 +52,6 @@ export default function MatchScreen() {
 
   useEffect(() => {
     if (!focused) return;
-    const id = footballRouteId(fixtureId);
     if (!id) {
       setFixture(null);
       setError("not_found");
@@ -59,10 +86,13 @@ export default function MatchScreen() {
       active = false;
       clearTimeout(timer);
     };
-  }, [fixtureId, focused, retryKey]);
+  }, [id, focused, retryKey]);
 
   const home = fixture?.participants.find((item) => item.location === "home")?.team;
   const away = fixture?.participants.find((item) => item.location === "away")?.team;
+  const aiPanel = fixture && (
+    <AiMatchPanel fixtureId={fixture.id} language={language} analysisId={analysisId} />
+  );
 
   return (
     <SafeAreaView className="flex-1 bg-background">
@@ -149,13 +179,14 @@ export default function MatchScreen() {
                 {fixture.state.name ?? fixture.resultInfo ?? "Scheduled"}
               </Text>
             </View>
+            {aiFirst && aiPanel}
             <MatchData fixture={fixture} />
             <MatchCommunityPanel
               startsAt={fixture.startsAt}
               fixtureId={fixture.id}
               teams={fixture.participants.map(({ team }) => ({ id: team.id, name: team.name }))}
             />
-            <AiMatchPanel fixtureId={fixture.id} />
+            {!aiFirst && aiPanel}
             <RelatedNews fixtureId={fixture.id} />
           </>
         )}

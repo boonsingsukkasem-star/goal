@@ -7,6 +7,7 @@ import {
   type AiMatchAnalysisResponse,
   type FootballFixtureDetail,
 } from "@goal-app/api-client";
+import type { AiLanguage } from "@goal-app/contracts";
 import {
   Activity,
   Brain as BrainCircuit,
@@ -34,6 +35,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { fixtureStatus } from "@/lib/fixture-status";
 import { configureGoalBrowserApi } from "@/lib/api-browser";
 
+import { matchAiHref } from "../match-ai-link";
 import { formatKickoff, isPreMatch } from "./match-presentation";
 
 type MatchTab = "ai" | "lineups" | "overview" | "stats";
@@ -210,14 +212,35 @@ export function freshestAnalysis(
 export function MatchWorkspace({
   fixture,
   initialAi,
+  initialTab = "overview",
+  language = "th",
+  analysisId,
+  pinned = false,
 }: {
   fixture: FootballFixtureDetail;
   initialAi: AiMatchAnalysisResponse | null;
+  initialTab?: "ai" | "overview";
+  language?: AiLanguage;
+  analysisId?: string;
+  pinned?: boolean;
 }) {
-  const [activeTab, setActiveTab] = useState<MatchTab>("overview");
+  const [activeTab, setActiveTab] = useState<MatchTab>(initialTab);
   const [localAi, setLocalAi] = useState<AiMatchAnalysisResponse | null>(null);
-  const ai = initialAi ? freshestAnalysis(initialAi, localAi) : localAi;
+  const [followLatest, setFollowLatest] = useState(false);
+  const pinnedId = followLatest ? undefined : analysisId;
+  const latestHref = matchAiHref(fixture.id, language);
+  // After a new reservation the server props may still refer to the notification.
+  const ai =
+    followLatest && localAi ? localAi : initialAi ? freshestAnalysis(initialAi, localAi) : localAi;
   const updatedAt = ai?.updatedAt ?? null;
+  const [missingAt, setMissingAt] = useState<string | null | undefined>();
+  const missingPinned =
+    pinned &&
+    !followLatest &&
+    (missingAt === updatedAt ||
+      (ai !== null &&
+        (ai.status === null ||
+          (!ai.analysis && (ai.status === "completed" || ai.status === "failed")))));
   const [signedIn, setSignedIn] = useState(false);
   const [quota, setQuota] = useState<{ remaining: number; revision: string | null } | null>(null);
   const owner = useRef<string | null>(null);
@@ -229,7 +252,7 @@ export function MatchWorkspace({
   // A newer terminal server result supersedes even a hung client-side GET.
   const polling =
     requestedAt === updatedAt ||
-    (!timedOut && (ai?.status === "queued" || ai?.status === "running"));
+    (!missingPinned && !timedOut && (ai?.status === "queued" || ai?.status === "running"));
   const serviceUnavailable = ai?.status === "failed" && ai.failureReason === "service_unavailable";
 
   useEffect(() => {
@@ -253,8 +276,14 @@ export function MatchWorkspace({
   useEffect(() => {
     if (!polling) return;
     return pollAiResult(
-      (signal) => getAiMatchAnalysis(fixture.id, { language: "th" }, { signal }),
+      (signal) =>
+        getAiMatchAnalysis(
+          fixture.id,
+          { language, ...(pinnedId ? { analysisId: pinnedId } : {}) },
+          { signal },
+        ),
       (result) => {
+        if (pinnedId && result.status === null) setMissingAt(updatedAt);
         setQuota((current) =>
           current && current.revision === updatedAt && result.status === "completed"
             ? { ...current, revision: result.updatedAt }
@@ -275,19 +304,30 @@ export function MatchWorkspace({
           return false;
         setQuota(null);
         setRequestedAt(undefined);
+        if (cause.status === 404 && pinnedId) {
+          setMissingAt(updatedAt);
+          setError(null);
+          return true;
+        }
         setTimedOutAt(updatedAt);
         if (cause.status === 401 || cause.status === 403) setSignedIn(false);
         setError(cause.status === 404 ? "ไม่พบแมตช์นี้" : "กรุณาเข้าสู่ระบบใหม่ก่อนใช้ AI Tactics");
         return true;
       },
     );
-  }, [polling, fixture.id, updatedAt]);
+  }, [polling, fixture.id, updatedAt, language, pinnedId]);
+
+  function switchToLatest() {
+    if (!pinned || followLatest) return;
+    setFollowLatest(true);
+    window.history.replaceState(null, "", latestHref);
+  }
 
   const requestAnalysis = async () => {
     if (requesting || polling) return;
     setError(null);
     setQuota(null);
-    if (timedOut || !ai) {
+    if (!missingPinned && (timedOut || !ai)) {
       setTimedOutAt(undefined);
       setRequestedAt(updatedAt);
       return;
@@ -296,15 +336,17 @@ export function MatchWorkspace({
     await reserve(
       (signal) => {
         configureClient();
-        return requestAiMatchAnalysis(fixture.id, { language: "th" }, { signal });
+        return requestAiMatchAnalysis(fixture.id, { language }, { signal });
       },
       (reservation) => {
+        switchToLatest();
         setQuota({ remaining: reservation.quotaRemaining, revision: updatedAt });
         setTimedOutAt(undefined);
         setRequestedAt(updatedAt);
       },
       (requestError) => {
         if (requestError === reservationTimeout) {
+          switchToLatest();
           setTimedOutAt(updatedAt);
           setError(reservationTimeout);
           return;
@@ -354,13 +396,35 @@ export function MatchWorkspace({
         <StatsPanel fixture={fixture} />
       </TabsContent>
       <TabsContent value="ai">
+        {missingPinned ? (
+          <Alert className="mt-4">
+            <CircleAlert />
+            <AlertDescription>
+              {ai?.status === "failed"
+                ? "บทวิเคราะห์จากการแจ้งเตือนไม่พร้อมใช้งาน"
+                : "ไม่พบบทวิเคราะห์จากการแจ้งเตือน"}
+              <Link className="ml-2 text-primary underline" href={latestHref} prefetch={false}>
+                ดูผลวิเคราะห์ล่าสุด
+              </Link>
+            </AlertDescription>
+          </Alert>
+        ) : initialTab === "ai" &&
+          ai?.status === null &&
+          !ai.analysis &&
+          !polling &&
+          !requesting ? (
+          <p className="mt-4 text-sm text-muted-foreground" role="status">
+            ยังไม่มีบทวิเคราะห์ในภาษานี้
+          </p>
+        ) : null}
         <AiTacticsPanel
+          loginNext={matchAiHref(fixture.id, language, pinnedId)}
           analysis={ai?.analysis ?? null}
           error={
             error ??
             (timedOut && !requesting
               ? "ยังไม่ได้รับผลวิเคราะห์ ตรวจสอบงานเดิมได้โดยไม่ใช้สิทธิ์เพิ่ม"
-              : !ai && !polling
+              : !ai && !polling && !missingPinned
                 ? "โหลดบทวิเคราะห์ไม่ได้ กรุณาตรวจสอบผลอีกครั้ง"
                 : ai?.status === "failed" && !requesting && !polling
                   ? serviceUnavailable
@@ -376,7 +440,7 @@ export function MatchWorkspace({
               ? quota.remaining
               : null
           }
-          recheck={(timedOut || !ai) && (signedIn || !error)}
+          recheck={!missingPinned && (timedOut || !ai) && (signedIn || !error)}
           signedIn={signedIn}
         />
       </TabsContent>
@@ -684,6 +748,7 @@ function AiTacticsPanel({
   error,
   fixture,
   isWorking,
+  loginNext,
   onRequest,
   quota,
   recheck,
@@ -693,6 +758,7 @@ function AiTacticsPanel({
   error: string | null;
   fixture: FootballFixtureDetail;
   isWorking: boolean;
+  loginNext: string;
   onRequest: () => void;
   quota: number | null;
   recheck: boolean;
@@ -718,6 +784,7 @@ function AiTacticsPanel({
         error={error}
         fixture={fixture}
         isWorking={isWorking}
+        loginNext={loginNext}
         onRequest={onRequest}
         quota={quota}
         recheck={recheck}
@@ -970,6 +1037,7 @@ function AiLiveFeed({
   error,
   fixture,
   isWorking,
+  loginNext,
   onRequest,
   quota,
   recheck,
@@ -979,6 +1047,7 @@ function AiLiveFeed({
   error: string | null;
   fixture: FootballFixtureDetail;
   isWorking: boolean;
+  loginNext: string;
   onRequest: () => void;
   quota: number | null;
   recheck: boolean;
@@ -1096,7 +1165,7 @@ function AiLiveFeed({
           </Button>
         ) : (
           <Button asChild className="w-full rounded-none">
-            <Link href={`/login?next=/match/${fixture.id}`}>
+            <Link href={`/login?next=${encodeURIComponent(loginNext)}`}>
               <Sparkles /> เข้าสู่ระบบเพื่อใช้ AI Tactics
             </Link>
           </Button>

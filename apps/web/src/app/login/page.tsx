@@ -1,6 +1,7 @@
 import { AppleMac, Facebook, Google, Lock as LockKeyhole, ShieldCheck } from "iconoir-react";
 import type { Metadata } from "next";
 import Image from "next/image";
+import { cookies } from "next/headers";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
@@ -20,6 +21,7 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { hasSupabasePublicEnvironment } from "@/lib/supabase/env";
 import { getAuthProviders, type WebProvider } from "@/lib/supabase/providers";
 import { authReturnPath } from "@/lib/auth/return-path";
+import { resetOwnerCookie } from "@/lib/auth/callback-intent";
 import { signOutWarning } from "@/lib/auth/sign-out-warning";
 
 export const metadata: Metadata = {
@@ -156,11 +158,24 @@ export default async function LoginPage({
       </main>
     );
   }
+  const resetOwner = mode === "reset" ? (await cookies()).get(resetOwnerCookie)?.value : undefined;
+  if (mode === "reset" && !resetOwner) redirect("/login?error=reset-session&mode=forgot");
   const social = mode === "signin" || mode === "signup" ? getAuthProviders() : null;
   const logoutWarning = signOutWarning(params.error);
   if (mode !== "reset") {
     const supabase = await createSupabaseServerClient();
     const { data } = await supabase.auth.getUser();
+    if (data.user && mode === "forgot" && params.error === "reset-session") {
+      return (
+        <main className="mx-auto max-w-lg px-5 py-16">
+          <h1 className="text-2xl font-bold">ลิงก์ตั้งรหัสผ่านนี้ใช้กับบัญชีที่เปิดอยู่ไม่ได้</h1>
+          <p className="mt-3">กรุณาออกจากระบบก่อนขอลิงก์ใหม่</p>
+          <Link className="mt-5 block text-primary" href="/account">
+            ไปที่บัญชีของฉัน
+          </Link>
+        </main>
+      );
+    }
     if (data.user) redirect(logoutWarning ? `/account?error=${params.error}` : next);
   }
   const auth = await social;
@@ -272,6 +287,7 @@ export default async function LoginPage({
 
             {mode === "forgot" ? (
               <form action={requestPasswordReset} className="mt-8 space-y-6">
+                <input name="next" type="hidden" value={next} />
                 <AuthInput
                   autoComplete="email"
                   autoFocus
@@ -286,6 +302,8 @@ export default async function LoginPage({
               </form>
             ) : mode === "reset" ? (
               <form action={updatePassword} className="mt-8 space-y-5">
+                <input name="next" type="hidden" value={next} />
+                <input name="resetOwner" type="hidden" value={resetOwner} />
                 <AuthInput
                   autoComplete="new-password"
                   autoFocus
@@ -336,7 +354,7 @@ export default async function LoginPage({
                     {mode === "signin" && (
                       <Link
                         className="z-10 font-label text-xs font-bold tracking-[0.08em] text-primary uppercase hover:underline"
-                        href="/login?mode=forgot"
+                        href={{ pathname: "/login", query: { mode: "forgot", next } }}
                       >
                         Forgot?
                       </Link>

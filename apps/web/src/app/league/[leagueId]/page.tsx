@@ -71,7 +71,9 @@ export default async function LeaguePage({
   return (
     <FootballProfilePage className="max-w-6xl">
       <FootballProfileHeader
-        action={<FavoriteButton entityId={profile.league.id} entityType="league" />}
+        action={
+          <FavoriteButton entityId={profile.league.id} entityType="league" seasonId={seasonId} />
+        }
         description={[profile.league.shortCode, profile.season?.name, profile.league.type]
           .filter(Boolean)
           .join(" · ")}

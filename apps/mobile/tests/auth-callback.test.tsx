@@ -5,16 +5,22 @@ import { router, Stack, useLocalSearchParams } from "expo-router";
 import AuthScreen from "../app/auth";
 
 import AuthCallback from "../app/auth/callback";
-import { exchangeCallback } from "@/lib/auth/oauth";
+import { exchangeCallback, continueWithOAuth } from "@/lib/auth/oauth";
+import { openAuthSessionAsync } from "expo-web-browser";
 
 const mockStore = new Map<string, string>();
-const mockSession = jest.fn(async () => ({ data: { session: { user: { id: "signup-user" } } } }));
+const mockSession = jest.fn(async () => ({
+  data: {
+    session: { user: { id: "signup-user", email: "member@example.com" as string | undefined } },
+  },
+}));
+const mockRequest = jest.fn(async () => ({ error: null }));
 const mockSignup = jest.fn(async () => ({
   data: { session: null, user: { id: "signup-user" } },
   error: null,
 }));
 jest.mock("@/lib/auth/providers", () => ({
-  useAuthSettings: () => ({ external: { email: true } }),
+  useAuthSettings: () => ({ external: { email: true, google: true } }),
 }));
 jest.mock("@/lib/auth/apple", () => ({ continueWithApple: jest.fn() }));
 jest.mock("@/lib/auth/secure-storage", () => ({
@@ -34,7 +40,10 @@ const mockExchange =
   >();
 const mockUpdate = jest.fn(async () => ({ error: null }));
 jest.mock("expo-auth-session", () => ({ makeRedirectUri: () => "goal://auth/callback" }));
-jest.mock("expo-web-browser", () => ({ maybeCompleteAuthSession: jest.fn() }));
+jest.mock("expo-web-browser", () => ({
+  maybeCompleteAuthSession: jest.fn(),
+  openAuthSessionAsync: jest.fn(),
+}));
 jest.mock("@/lib/auth/supabase", () => ({
   getSupabaseClient: () => ({
     auth: {
@@ -42,12 +51,20 @@ jest.mock("@/lib/auth/supabase", () => ({
       exchangeCodeForSession: mockExchange,
       updateUser: mockUpdate,
       signUp: mockSignup,
+      resetPasswordForEmail: mockRequest,
+      signInWithOAuth: async () => ({ data: { url: "https://login.example" }, error: null }),
     },
   }),
 }));
 
 function SignupMatch() {
-  const { fixtureId } = useLocalSearchParams();
+  const { fixtureId, tab, language, analysisId } = useLocalSearchParams();
+  if (tab === "ai")
+    return (
+      <Pressable onPress={() => router.push("/auth")}>
+        <Text>{`ACCESS MATCH ${fixtureId} ${language} ${analysisId}`}</Text>
+      </Pressable>
+    );
   return (
     <Pressable onPress={() => router.push("/auth")}>
       <Text>ACCESS MATCH {fixtureId}</Text>
@@ -86,11 +103,174 @@ async function signup(initialUrl: string) {
   );
   await screen.unmount();
 }
+async function reset(initialUrl: string) {
+  const screen = await renderRouter(
+    {
+      ...routes,
+      _layout: () => <Stack screenOptions={{ animation: "none", headerShown: false }} />,
+    },
+    { initialUrl },
+  );
+  if (initialUrl.startsWith("/match")) await fireEvent.press(screen.getByText(/ACCESS MATCH/));
+  await fireEvent.changeText(screen.getByPlaceholderText("Email"), "MEMBER@example.com");
+  await fireEvent.press(screen.getByText("ลืมรหัสผ่าน"));
+  expect(await screen.findByText(/หากมีบัญชีนี้/)).toBeTruthy();
+  expect(mockRequest).toHaveBeenCalledWith("MEMBER@example.com", {
+    redirectTo: "goal://auth/callback",
+  });
+  await screen.unmount();
+}
+async function enterNewPassword(code: string) {
+  mockExchange.mockResolvedValueOnce({
+    data: { session: {}, redirectType: "recovery" },
+    error: null,
+  });
+  const screen = await renderRouter(routes, {
+    initialUrl: "/auth/callback?code=" + code + "&next=community",
+  });
+  await fireEvent.changeText(
+    await screen.findByPlaceholderText("รหัสผ่านใหม่อย่างน้อย 8 ตัวอักษร"),
+    "new-password",
+  );
+  return screen;
+}
 describe("mobile auth callback", () => {
   beforeEach(() => {
     mockStore.clear();
     mockExchange.mockReset();
     mockSignup.mockClear();
+    mockUpdate.mockClear();
+  });
+  it("restores a trusted AI match and language after password recovery, once", async () => {
+    const id = "e1b36b79-56f4-4324-b19a-69cb25046a22";
+    await reset("/match/42?tab=ai&language=en&analysisId=" + id);
+    const screen = await enterNewPassword("recover-match");
+    await fireEvent.press(screen.getByText("บันทึกรหัสผ่าน"));
+    expect(await screen.findByText("ACCESS MATCH 42 en " + id)).toBeTruthy();
+    await screen.unmount();
+    const again = await enterNewPassword("recover-again");
+    await fireEvent.press(again.getByText("บันทึกรหัสผ่าน"));
+    expect(await again.findByText("MY PROFILE")).toBeTruthy();
+  });
+  it("ignores a recovery destination belonging to another email", async () => {
+    await reset("/auth?next=community");
+    mockSession.mockResolvedValue({
+      data: { session: { user: { id: "other", email: "other@example.com" } } },
+    });
+    try {
+      const screen = await enterNewPassword("recover-other");
+      await fireEvent.press(screen.getByText("บันทึกรหัสผ่าน"));
+      expect(await screen.findByText("MY PROFILE")).toBeTruthy();
+    } finally {
+      mockSession.mockResolvedValue({
+        data: { session: { user: { id: "signup-user", email: "member@example.com" } } },
+      });
+    }
+  });
+  it("will not update a session changed after recovery began", async () => {
+    const screen = await enterNewPassword("recover-switched");
+    mockSession.mockResolvedValueOnce({
+      data: { session: { user: { id: "other", email: "other@example.com" } } },
+    });
+    await fireEvent.press(screen.getByText("บันทึกรหัสผ่าน"));
+    expect(await screen.findByText(/ลิงก์ไม่ถูกต้อง/)).toBeTruthy();
+    expect(mockUpdate).not.toHaveBeenCalled();
+  });
+  it("filters AI notification parameters on email signup", async () => {
+    await signup("/match/17?tab=ai&language=fr&analysisId=invalid");
+    mockExchange.mockResolvedValueOnce({ data: { session: {} }, error: null });
+    const screen = await renderRouter(routes, { initialUrl: "/auth/callback?code=signup-ai" });
+    expect(await screen.findByText("ACCESS MATCH 17 undefined undefined")).toBeTruthy();
+  });
+  it("keeps the existing match on browser-only OAuth completion", async () => {
+    jest.mocked(openAuthSessionAsync).mockResolvedValueOnce({
+      type: "success",
+      url: "goal://auth/callback?code=browser-only",
+    });
+    mockExchange.mockResolvedValueOnce({ data: { session: {} }, error: null });
+    const id = "e1b36b79-56f4-4324-b19a-69cb25046a22";
+    const screen = await renderRouter(
+      {
+        ...routes,
+        _layout: () => <Stack screenOptions={{ animation: "none", headerShown: false }} />,
+      },
+      { initialUrl: "/match/42?tab=ai&language=en&analysisId=" + id },
+    );
+    await fireEvent.press(screen.getByText(/ACCESS MATCH/));
+    await fireEvent.press(screen.getByText("GOOGLE"));
+    expect(await screen.findByText("ACCESS MATCH 42 en " + id)).toBeTruthy();
+    expect(mockExchange).toHaveBeenCalledTimes(1);
+  });
+  it("uses the same destination when Android delivers an OAuth result to the router first", async () => {
+    let confirm!: () => void;
+    jest.mocked(openAuthSessionAsync).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          confirm = () =>
+            resolve({ type: "success", url: "goal://auth/callback?code=double-android" });
+        }),
+    );
+    mockExchange.mockResolvedValueOnce({ data: { session: {} }, error: null });
+    const browser = continueWithOAuth("google", {
+      pathname: "/match/[fixtureId]",
+      params: { fixtureId: 52 },
+    });
+    await waitFor(() => expect(confirm).toBeDefined());
+    const screen = await renderRouter(routes, { initialUrl: "/auth/callback?code=double-android" });
+    expect(await screen.findByText("ACCESS MATCH 52")).toBeTruthy();
+    confirm();
+    await expect(browser).resolves.toBe(false);
+    expect(mockExchange).toHaveBeenCalledTimes(1);
+  });
+  it("preserves the browser-completed destination on a late duplicate Android link", async () => {
+    jest.mocked(openAuthSessionAsync).mockResolvedValueOnce({
+      type: "success",
+      url: "goal://auth/callback?code=late-double-android",
+    });
+    mockExchange.mockResolvedValueOnce({ data: { session: {} }, error: null });
+    await expect(continueWithOAuth("google", { pathname: "/community" })).resolves.toBe(true);
+    const screen = await renderRouter(routes, {
+      initialUrl: "/auth/callback?code=late-double-android",
+    });
+    expect(await screen.findByText("MY COMMUNITY")).toBeTruthy();
+    expect(mockExchange).toHaveBeenCalledTimes(1);
+  });
+  it("does not let the browser navigate while the Android callback is checking the session", async () => {
+    let confirm!: () => void;
+    let release!: () => void;
+    jest.mocked(openAuthSessionAsync).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          confirm = () =>
+            resolve({ type: "success", url: "goal://auth/callback?code=slow-session" });
+        }),
+    );
+    mockSession.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = () =>
+            resolve({
+              data: { session: { user: { id: "signup-user", email: "member@example.com" } } },
+            });
+        }),
+    );
+    mockExchange.mockResolvedValueOnce({ data: { session: {} }, error: null });
+    const browser = continueWithOAuth("google", "/community");
+    await waitFor(() => expect(confirm).toBeDefined());
+    const screen = await renderRouter(routes, { initialUrl: "/auth/callback?code=slow-session" });
+    await waitFor(() => expect(release).toBeDefined());
+    confirm();
+    const browserNavigates = await browser;
+    release();
+    expect(await screen.findByText("MY COMMUNITY")).toBeTruthy();
+    expect(browserNavigates).toBe(false);
+    expect(mockExchange).toHaveBeenCalledTimes(1);
+  });
+  it("cannot reuse a pending signup destination for a recovery callback", async () => {
+    await signup("/auth?next=community");
+    const screen = await enterNewPassword("recover-signup-ignored");
+    await fireEvent.press(screen.getByText("บันทึกรหัสผ่าน"));
+    expect(await screen.findByText("MY PROFILE")).toBeTruthy();
   });
   it("resumes email signup once after a cold start without changing the allowlisted redirect URL", async () => {
     await signup("/auth?next=community");
@@ -112,7 +292,9 @@ describe("mobile auth callback", () => {
   it("does not reuse a signup destination for another identity or an expired signup", async () => {
     await signup("/auth?next=community");
     mockExchange.mockResolvedValue({ data: { session: {} }, error: null });
-    mockSession.mockResolvedValueOnce({ data: { session: { user: { id: "unrelated-account" } } } });
+    mockSession.mockResolvedValueOnce({
+      data: { session: { user: { id: "unrelated-account", email: undefined } } },
+    });
     const other = await renderRouter(routes, { initialUrl: "/auth/callback?code=other-login" });
     expect(await other.findByText("MY PROFILE")).toBeTruthy();
     await other.unmount();

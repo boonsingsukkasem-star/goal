@@ -17,15 +17,14 @@ import {
 import { semanticColors } from "@goal-app/design-tokens";
 import { useFonts } from "expo-font";
 import * as Notifications from "expo-notifications";
-import { router, Stack } from "expo-router";
+import { Stack } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
 import { AppState, Platform } from "react-native";
 
 import { AuthProvider, useAuth } from "@/lib/auth/auth-context";
 import { refreshPushRegistrationIfGranted } from "@/lib/notifications/register";
-import { goalApi } from "@/lib/api";
-import { openNotification } from "@/lib/route-ids";
+import { NotificationLifecycle } from "@/lib/notifications/notification-lifecycle";
 
 import "../global.css";
 
@@ -60,7 +59,6 @@ function PushRegistrationLifecycle() {
 }
 
 export default function RootLayout() {
-  const handledNotification = useRef<string | null>(null);
   const [loaded, error] = useFonts({
     ArchivoNarrow_400Regular,
     ArchivoNarrow_600SemiBold,
@@ -80,32 +78,12 @@ export default function RootLayout() {
     }
   }, [error, loaded]);
 
-  useEffect(() => {
-    if (Platform.OS === "web" || (!loaded && !error)) return;
-    let active = true;
-    const openFixture = (response: Notifications.NotificationResponse | null) => {
-      if (!active || !response) return;
-      const request = response.notification.request;
-      if (handledNotification.current === request.identifier) return;
-      handledNotification.current = request.identifier;
-      router.push(openNotification(request.content.data, goalApi.markMyNotificationRead));
-      void Notifications.clearLastNotificationResponseAsync().catch(() => undefined);
-    };
-    void Notifications.getLastNotificationResponseAsync()
-      .then(openFixture)
-      .catch(() => undefined);
-    const subscription = Notifications.addNotificationResponseReceivedListener(openFixture);
-    return () => {
-      active = false;
-      subscription.remove();
-    };
-  }, [loaded, error]);
-
   if (!loaded && !error) return null;
 
   return (
     <AuthProvider>
       <PushRegistrationLifecycle />
+      <NotificationLifecycle />
       <Stack
         screenOptions={{
           animation: "fade",

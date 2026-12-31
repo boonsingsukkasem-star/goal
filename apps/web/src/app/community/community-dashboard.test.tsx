@@ -66,6 +66,47 @@ afterEach(() => {
 function button(name: string) {
   return [...document.querySelectorAll("button")].find((item) => item.textContent === name)!;
 }
+
+it.each([
+  [
+    "ai_context",
+    "en",
+    "0198b135-d9d0-7000-8000-000000000007",
+    "/match/42?tab=ai&language=en&analysisId=0198b135-d9d0-7000-8000-000000000007",
+  ],
+  ["ai_context", undefined, undefined, "/match/42?tab=ai&language=th"],
+  ["ai_context", "xx", "bad-id&next=bad", "/match/42?tab=ai&language=th"],
+  ["ai_context", "en", "00000000-0000-0000-0000-000000000000", "/match/42?tab=ai&language=en"],
+  ["goal", "en", "0198b135-d9d0-7000-8000-000000000007", "/match/42"],
+] as const)(
+  "routes a %s inbox item with language %s to its own destination",
+  async (category, language, analysisId, href) => {
+    const id = "0198b135-d9d0-7000-8000-000000000003";
+    api.history.mockResolvedValueOnce({
+      data: [
+        {
+          id,
+          category,
+          language,
+          analysisId,
+          title: "Alert",
+          status: "sent",
+          createdAt: "2026-12-31T09:00:00Z",
+          readAt: null,
+          fixtureId: 42,
+        },
+      ],
+      nextCursor: null,
+    });
+    api.markRead.mockResolvedValueOnce({ id, readAt: "2026-12-31T10:00:00Z" });
+    await act(async () => root.render(<CommunityDashboard />));
+    const link = document.querySelector<HTMLAnchorElement>("article a")!;
+    expect(link.getAttribute("href")).toBe(href);
+    link.addEventListener("click", (event) => event.preventDefault());
+    await act(async () => link.click());
+    expect(api.markRead).toHaveBeenCalledExactlyOnceWith(id);
+  },
+);
 it("marks an inbox item only after confirmation and lets a failed request be retried", async () => {
   const id = "0198b135-d9d0-7000-8000-000000000003";
   api.history.mockResolvedValueOnce({

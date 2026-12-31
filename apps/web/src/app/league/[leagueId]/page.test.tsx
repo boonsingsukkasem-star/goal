@@ -6,7 +6,7 @@ import LeaguePage from "./page";
 const { getFootballLeague } = vi.hoisted(() => ({ getFootballLeague: vi.fn() }));
 vi.mock("@/lib/api", () => ({ goalApi: () => ({ getFootballLeague }) }));
 vi.mock("next/server", () => ({ connection: async () => undefined }));
-vi.mock("@/components/community/favorite-button", () => ({ FavoriteButton: () => null }));
+vi.mock("@/components/community/use-community-user", () => ({ useCommunityUser: () => null }));
 
 describe("league standings", () => {
   it("uses the requested season for the entire page and links each alternative without prefetching", async () => {
@@ -29,6 +29,7 @@ describe("league standings", () => {
       }),
     );
     expect(getFootballLeague).toHaveBeenLastCalledWith(8, { seasonId: 55 });
+    expect(html).toContain('href="/login?next=%2Fleague%2F8%3FseasonId%3D55"');
     expect(html).toContain('href="/league/8?seasonId=94"');
     expect(html).toContain('aria-current="page"');
     expect(html).toContain("ผู้ให้บริการไม่รองรับ");

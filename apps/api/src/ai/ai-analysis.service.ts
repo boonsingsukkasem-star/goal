@@ -100,18 +100,20 @@ export class AiAnalysisService {
     @Inject(NotificationsService) private readonly notifications: NotificationsService,
   ) {}
 
-  async getMatchAnalysis(fixtureId: number, language: AiLanguage) {
+  async getMatchAnalysis(fixtureId: number, language: AiLanguage, analysisId?: string) {
     assertPositiveId(fixtureId, "fixtureId");
-    const { data, error } = await this.supabase
+    const query = this.supabase
       .getClient()
       .from("ai_match_analyses")
       .select(
         "id,generation_id,status,error_code,updated_at,result,generated_at,model,prompt_version,source_updated_at",
       )
       .eq("fixture_id", fixtureId)
-      .eq("language", language)
+      .eq("language", language);
+    if (analysisId) query.eq("id", analysisId);
+    const { data, error } = await query
       .order("updated_at", { ascending: false })
-      .limit(10);
+      .limit(analysisId ? 1 : 10);
     if (error) throw new ServiceUnavailableException("AI analysis is unavailable");
     if (!data || data.length === 0) {
       const { data: fixture, error: fixtureError } = await this.supabase

@@ -1,10 +1,13 @@
-import { Link, router, useLocalSearchParams } from "expo-router";
+import { Link, router, useLocalSearchParams, type Href } from "expo-router";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, Text, TextInput } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-import { exchangeCallback } from "@/lib/auth/oauth";
-import { clearSignupDestination, consumeSignupDestination } from "@/lib/auth/signup-destination";
+import { browserDestination, callbackOwner, exchangeCallback } from "@/lib/auth/oauth";
+import {
+  consumeRecoveryDestination,
+  consumeSignupDestination,
+} from "@/lib/auth/signup-destination";
 import { getSupabaseClient } from "@/lib/auth/supabase";
 
 export default function AuthCallback() {
@@ -15,6 +18,7 @@ export default function AuthCallback() {
 
 function CallbackForm({ code }: { code?: string }) {
   const [state, setState] = useState<"checking" | "invalid" | "recovery">("checking");
+  const [recovery, setRecovery] = useState<{ owner: string; destination: Href } | null>(null);
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -23,17 +27,32 @@ function CallbackForm({ code }: { code?: string }) {
     async function finish() {
       try {
         if (!code || typeof code !== "string") throw new Error("Invalid link");
-        const recovering = await exchangeCallback(code);
+        const exchange = exchangeCallback(code);
+        // Claim navigation before awaiting the shared exchange or reading the session.
+        const browser = browserDestination(code);
+        const recovering = await exchange;
         if (!active) return;
-        if (recovering) {
-          await clearSignupDestination();
-          if (active) setState("recovery");
-          return;
-        }
         const session = await getSupabaseClient()
           ?.auth.getSession()
           .catch(() => undefined);
-        const destination = await consumeSignupDestination(session?.data.session?.user.id);
+        if (!active) return;
+        const user = session?.data.session?.user;
+        const owner = callbackOwner(code);
+        if (owner && user && owner !== user.id) throw new Error("Session changed");
+        if (recovering) {
+          if (!user) throw new Error("Recovery session unavailable");
+          const destination = await consumeRecoveryDestination(user.email);
+          if (active) {
+            setRecovery({ owner: user.id, destination });
+            setState("recovery");
+          }
+          return;
+        }
+        if (browser) {
+          router.dismissTo(user ? browser : "/account");
+          return;
+        }
+        const destination = await consumeSignupDestination(user?.id);
         if (active) router.replace(destination);
       } catch {
         if (active) setState("invalid");
@@ -50,9 +69,14 @@ function CallbackForm({ code }: { code?: string }) {
     if (!client) return;
     setBusy(true);
     try {
+      const session = await client.auth.getSession();
+      if (!recovery || session.data.session?.user.id !== recovery.owner) {
+        setState("invalid");
+        return;
+      }
       const { error } = await client.auth.updateUser({ password });
       if (error) throw error;
-      router.replace("/account");
+      router.replace(recovery.destination);
     } catch {
       setFailed(true);
     } finally {

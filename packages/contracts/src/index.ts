@@ -575,12 +575,14 @@ export const notificationCategorySchema = z.enum([
   "trending_news",
 ]);
 export const notificationHistoryItemSchema = z.object({
+  analysisId: z.uuid().optional(),
   articleId: z.uuid().optional(),
   body: z.string(),
   category: notificationCategorySchema,
   createdAt: z.iso.datetime(),
   fixtureId: z.number().int().positive().nullable(),
   id: z.uuid(),
+  language: aiLanguageSchema.optional(),
   readAt: z.iso.datetime().nullable(),
   status: z.enum(["pending", "queued", "sending", "sent", "failed", "suppressed"]),
   title: z.string(),

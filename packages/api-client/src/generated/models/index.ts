@@ -6,6 +6,8 @@
  * OpenAPI spec version: 0.1.0
  */
 
+export * from "./aiAnalysisQueryDto";
+export * from "./aiAnalysisQueryDtoLanguage";
 export * from "./aiAnalysisRequestResponse";
 export * from "./aiAnalysisRequestResponseStatus";
 export * from "./aiComparisonRequestDto";
@@ -186,6 +188,7 @@ export * from "./notificationHistoryQueryDto";
 export * from "./notificationHistoryResponse";
 export * from "./notificationHistoryResponseDataItem";
 export * from "./notificationHistoryResponseDataItemCategory";
+export * from "./notificationHistoryResponseDataItemLanguage";
 export * from "./notificationHistoryResponseDataItemStatus";
 export * from "./notificationPreferences";
 export * from "./notificationReadResponse";

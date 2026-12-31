@@ -1,5 +1,5 @@
 import { Link } from "expo-router";
-import { useCallback } from "react";
+import { useCallback, useState } from "react";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
 
 import { goalApi } from "@/lib/api";
@@ -8,30 +8,49 @@ import { useAuth } from "@/lib/auth/auth-context";
 import { AiFeedback } from "@/components/ai-feedback";
 import { aiTimestamp, useAiResult, useAiSubmission } from "@/lib/use-ai-result";
 
-export function AiMatchPanel({ fixtureId }: { fixtureId: number }) {
+type MatchTarget = { fixtureId: number; language?: "th" | "en"; analysisId?: string };
+
+export function AiMatchPanel({ fixtureId, language = "th", analysisId }: MatchTarget) {
   const { session } = useAuth();
   return (
     <MatchAnalysis
-      key={JSON.stringify([fixtureId, session?.user.id])}
+      key={JSON.stringify([fixtureId, session?.user.id, language, analysisId])}
       fixtureId={fixtureId}
+      language={language}
+      analysisId={analysisId}
       loggedIn={Boolean(session)}
     />
   );
 }
 
-function MatchAnalysis({ fixtureId, loggedIn }: { fixtureId: number; loggedIn: boolean }) {
+function MatchAnalysis({
+  fixtureId,
+  language,
+  analysisId,
+  loggedIn,
+}: MatchTarget & { loggedIn: boolean }) {
+  const [target, setTarget] = useState(analysisId);
   const read = useCallback(
-    (signal: AbortSignal) => goalApi.getAiMatchAnalysis(fixtureId, { language: "th" }, { signal }),
-    [fixtureId],
+    (signal: AbortSignal) =>
+      goalApi.getAiMatchAnalysis(
+        fixtureId,
+        target ? { language, analysisId: target } : { language },
+        { signal },
+      ),
+    [fixtureId, language, target],
   );
   const ai = useAiResult(read);
   const post = useAiSubmission(ai.issue);
   const busy = post.submitting || ai.pending;
   const issue = busy ? null : (post.issue ?? ai.issue);
+  const showLatest = () => {
+    if (target) setTarget(undefined);
+    else ai.refresh();
+  };
   const request = () =>
     post.submit(
-      (signal) => goalApi.requestAiMatchAnalysis(fixtureId, { language: "th" }, { signal }),
-      ai.refresh,
+      (signal) => goalApi.requestAiMatchAnalysis(fixtureId, { language }, { signal }),
+      showLatest,
     );
   const analysis = ai.result?.analysis ?? ai.lastCompleted?.analysis;
   return (
@@ -40,6 +59,15 @@ function MatchAnalysis({ fixtureId, loggedIn }: { fixtureId: number; loggedIn: b
       <Text className="mt-2 font-headline-thai text-3xl text-foreground">
         อ่านเกมให้ลึกกว่าแค่สกอร์
       </Text>
+
+      {target && !busy && !ai.issue && ai.result?.status === null && !ai.result.analysis && (
+        <View className="mt-4 rounded-2xl bg-background p-4">
+          <Text className="font-body-thai text-sm text-foreground">ไม่พบบทวิเคราะห์ที่อ้างถึง</Text>
+          <Pressable accessibilityRole="button" onPress={showLatest} className="py-3">
+            <Text className="font-body-thai text-primary">ดูบทวิเคราะห์ล่าสุด</Text>
+          </Pressable>
+        </View>
+      )}
 
       {loggedIn ? (
         <Pressable
@@ -64,7 +92,11 @@ function MatchAnalysis({ fixtureId, loggedIn }: { fixtureId: number; loggedIn: b
         <View className="mt-5 flex-row items-center gap-3 rounded-2xl bg-background p-4">
           <ActivityIndicator color="#00F1FF" />
           <Text className="flex-1 font-body-thai text-sm text-[#D9CFAC]">
-            AI กำลังอ่านเหตุการณ์และแผนการเล่น
+            {post.submitting
+              ? "กำลังส่งคำขอวิเคราะห์"
+              : ai.result?.status === "queued" || ai.result?.status === "running"
+                ? "AI กำลังอ่านเหตุการณ์และแผนการเล่น"
+                : "กำลังโหลดบทวิเคราะห์"}
           </Text>
         </View>
       )}

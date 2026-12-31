@@ -137,7 +137,7 @@ export const getGetAiMatchAnalysisUrl = (fixtureId: number, params?: GetAiMatchA
 };
 
 /**
- * @summary Get the latest match AI analysis
+ * @summary Get the latest or a linked match AI analysis
  */
 export const getAiMatchAnalysis = async (
   fixtureId: number,

@@ -17,7 +17,22 @@ export function notificationDestination(data?: Record<string, unknown>) {
   if (isArticleId(data?.articleId)) {
     return { pathname: "/news" as const, params: { articleId: data.articleId } };
   }
+  if (data?.category === "breaking_news" || data?.category === "trending_news") {
+    return { pathname: "/news" as const };
+  }
   const fixtureId = footballRouteId(data?.fixtureId);
+  const analysisId = isUuid(data?.analysisId) ? data.analysisId : undefined;
+  if (fixtureId && (analysisId || data?.category === "ai_context")) {
+    return {
+      pathname: "/match/[fixtureId]" as const,
+      params: {
+        fixtureId: String(fixtureId),
+        tab: "ai",
+        language: data?.language === "en" ? "en" : "th",
+        ...(analysisId ? { analysisId } : {}),
+      },
+    };
+  }
   return fixtureId
     ? { pathname: "/match/[fixtureId]" as const, params: { fixtureId: String(fixtureId) } }
     : null;

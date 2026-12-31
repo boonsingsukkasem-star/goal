@@ -1,5 +1,5 @@
 import type { ExecutionContext } from "@nestjs/common";
-import { UnauthorizedException } from "@nestjs/common";
+import { ServiceUnavailableException, UnauthorizedException } from "@nestjs/common";
 import { describe, expect, it, vi } from "vitest";
 
 import { AuthGuard, type AuthenticatedRequest } from "./auth.guard";
@@ -37,6 +37,31 @@ describe("AuthGuard", () => {
     expect(jwt.verify).toHaveBeenCalledWith("valid-token");
     expect(request.auth).toEqual({ ...principal, accessToken: "valid-token" });
   });
+
+  it.each(["returned", "thrown"])(
+    "reports %s revocation lookup failures as a service outage",
+    async (mode) => {
+      const jwt = {
+        verify: vi.fn().mockResolvedValue({ userId: "fan" }),
+      } as unknown as SupabaseJwtService;
+      const chain = {
+        select: vi.fn().mockReturnThis(),
+        eq: vi.fn().mockReturnThis(),
+        maybeSingle:
+          mode === "returned"
+            ? vi.fn().mockResolvedValue({ error: new Error("backend unavailable") })
+            : vi.fn().mockRejectedValue(new Error("transport failure")),
+      };
+      const supabase = {
+        getClient: () => ({ from: () => chain }),
+      } as unknown as SupabaseAdminService;
+      const request = { header: vi.fn().mockReturnValue("Bearer verified") };
+      await expect(
+        new AuthGuard(jwt, supabase).canActivate(contextFor(request)),
+      ).rejects.toBeInstanceOf(ServiceUnavailableException);
+      expect(request).not.toHaveProperty("auth");
+    },
+  );
 
   it("rejects revoked and malformed credentials", async () => {
     const principal = {

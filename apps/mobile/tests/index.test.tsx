@@ -1,11 +1,16 @@
 import type { NewsArticlePage, NewsArticlePageDataItem } from "@goal-app/api-client";
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
-import { useLocalSearchParams } from "expo-router";
+import { Stack, useLocalSearchParams } from "expo-router";
 import { fireEvent, renderRouter, waitFor } from "expo-router/testing-library";
 import { Text } from "react-native";
 
 import { goalApi } from "@/lib/api";
 import HomeScreen from "../app/index";
+import NewsScreen from "../app/news";
+
+jest.mock("@/lib/auth/auth-context", () => ({
+  useAuth: () => ({ session: null, loading: false }),
+}));
 
 jest.mock("@/lib/api", () => ({
   goalApi: {
@@ -76,6 +81,49 @@ const routes = { index: HomeScreen, news: NewsDestination };
 describe("HomeScreen", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+  });
+  it("returns to Home in the language selected in the news feed", async () => {
+    const screen = await renderRouter({
+      _layout: () => <Stack screenOptions={{ animation: "none", headerShown: false }} />,
+      index: HomeScreen,
+      news: NewsScreen,
+    });
+    await fireEvent.press(screen.getByText("NEWS"));
+    await fireEvent.press(screen.getByText("English"));
+    await fireEvent.press(screen.getByText("← GOAL"));
+    await waitFor(() => expect(trending).toHaveBeenLastCalledWith({ language: "en", limit: 3 }));
+    expect(screen.getByText(/Trending news is temporarily unavailable/)).toBeTruthy();
+    await fireEvent.press(screen.getByText("NEWS"));
+    await fireEvent.press(screen.getByText("ไทย"));
+    await fireEvent.press(screen.getByText("← GOAL"));
+    await waitFor(() => expect(trending).toHaveBeenLastCalledWith({ language: "th", limit: 3 }));
+  });
+  it.each(["NEWS", "VIEW ALL", "English report"])(
+    "opens %s from English Home in the same language and feed",
+    async (target) => {
+      trending.mockResolvedValueOnce({
+        ...fresh,
+        data: [{ ...story, language: "en", headline: "English report" }],
+      });
+      const screen = await renderRouter(routes, { initialUrl: "/?language=en" });
+      expect(trending).toHaveBeenCalledWith({ language: "en", limit: 3 });
+      await fireEvent.press(screen.getAllByText(target).at(-1)!);
+      expect(
+        screen.getByText(
+          target === "NEWS"
+            ? "latest / en / feed"
+            : "trending / en / " + (target === "VIEW ALL" ? "feed" : story.id),
+        ),
+      ).toBeTruthy();
+    },
+  );
+  it("keeps the English language on the Latest fallback as well as its View All link", async () => {
+    latest.mockResolvedValueOnce({ ...saved, data: [{ ...story, language: "en" }] });
+    const screen = await renderRouter(routes, { initialUrl: "/?language=en" });
+    expect(latest).toHaveBeenCalledWith({ language: "en", limit: 3 });
+    expect(screen.getByText(/Showing saved stories/)).toBeTruthy();
+    await fireEvent.press(screen.getAllByText("VIEW ALL")[1]!);
+    expect(screen.getByText("latest / en / feed")).toBeTruthy();
   });
   it("renders the API-backed football home navigation", async () => {
     const screen = await renderRouter({ index: HomeScreen });

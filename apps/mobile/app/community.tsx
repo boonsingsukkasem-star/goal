@@ -24,6 +24,8 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import { goalApi } from "@/lib/api";
 import { useAuth } from "@/lib/auth/auth-context";
+import { useNotificationReads } from "@/lib/notifications/notification-lifecycle";
+import { notificationDestination } from "@/lib/route-ids";
 import { DevicePushSettings } from "@/components/device-push-settings";
 
 const toggles: Array<[keyof NotificationPreferences, string]> = [
@@ -40,6 +42,33 @@ const toggles: Array<[keyof NotificationPreferences, string]> = [
   ["allowLiveDuringQuietHours", "รับแจ้งเตือนผลสดช่วงงดรบกวน"],
 ];
 
+type History = NotificationHistoryResponse["data"];
+function mergeHistory(existing: History, incoming: History) {
+  const byId = new Map(existing.map((row) => [row.id, row]));
+  for (const item of incoming) {
+    byId.set(item.id, { ...item, readAt: item.readAt ?? byId.get(item.id)?.readAt ?? null });
+  }
+  return [...byId.values()].sort(
+    (a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id),
+  );
+}
+
+function NotificationLink({ item, onOpen }: { item: History[number]; onOpen: () => void }) {
+  const destination = notificationDestination(item);
+  if (!destination) return null;
+  const label =
+    destination.pathname === "/news"
+      ? "อ่านข่าว →"
+      : "tab" in destination.params
+        ? "ดูบทวิเคราะห์ →"
+        : "ดูการแข่งขัน →";
+  return (
+    <Link onPress={onOpen} className="mt-2 font-body-thai text-primary" href={destination}>
+      {label}
+    </Link>
+  );
+}
+
 export default function CommunityScreen() {
   const { loading, session } = useAuth();
   const focused = useIsFocused();
@@ -54,7 +83,16 @@ function CommunityDashboard({ focused, userId }: { focused: boolean; userId: str
   const [favorites, setFavorites] = useState<FavoritesResponse["data"]>([]);
   const [follows, setFollows] = useState<MatchFollowsResponse["data"]>([]);
   const [feed, setFeed] = useState<PersonalizedFeedResponse["data"]>([]);
-  const [history, setHistory] = useState<NotificationHistoryResponse["data"]>([]);
+  const [{ data: history, nextCursor: cursor }, setHistory] = useState<NotificationHistoryResponse>(
+    { data: [], nextCursor: null },
+  );
+  const reads = useNotificationReads((id, readAt) => {
+    setHistory((current) => ({
+      ...current,
+      data: current.data.map((row) => (row.id === id ? { ...row, readAt } : row)),
+    }));
+  });
+  const pageRequest = useRef<AbortController | null>(null);
   const [saved, setSaved] = useState<NotificationPreferences | null>(null);
   const [draft, setDraft] = useState<UpdateNotificationPreferencesDto>({});
   const saveVersion = useRef(0);
@@ -63,7 +101,6 @@ function CommunityDashboard({ focused, userId }: { focused: boolean; userId: str
   const [retry, setRetry] = useState(0);
   const [loading, setLoading] = useState(true);
   const [failures, setFailures] = useState<string[]>([]);
-  const [cursor, setCursor] = useState<string | null>(null);
   const preferences = saved && { ...saved, ...draft };
   const patch = saved ? preferenceChanges(saved, draft) : {};
   const hasChanges = Object.keys(patch).length > 0;
@@ -103,14 +140,24 @@ function CommunityDashboard({ focused, userId }: { focused: boolean; userId: str
         } else errors.push("การตั้งค่า");
       }
       if (historyResult.status === "fulfilled") {
-        setHistory(historyResult.value.data);
-        setCursor(historyResult.value.nextCursor);
+        const page = historyResult.value;
+        setHistory((current) => {
+          // Keep the oldest cursor only when the latest page overlaps our loaded range.
+          // Otherwise let the next request fill the gap without discarding existing rows.
+          const overlaps = page.data.some((item) => current.data.some((old) => old.id === item.id));
+          return {
+            data: mergeHistory(current.data, page.data),
+            nextCursor: overlaps ? current.nextCursor : page.nextCursor,
+          };
+        });
       } else errors.push("ประวัติ");
       setFailures(errors);
       setLoading(false);
     });
     return () => {
       active = false;
+      pageRequest.current?.abort();
+      pageRequest.current = null;
     };
   }, [focused, retry]);
 
@@ -144,18 +191,31 @@ function CommunityDashboard({ focused, userId }: { focused: boolean; userId: str
   async function markRead(item: NotificationHistoryResponse["data"][number], explicit = false) {
     if (item.readAt) return;
     try {
-      const { id, readAt } = await goalApi.markMyNotificationRead(item.id);
-      setHistory((current) => current.map((row) => (row.id === id ? { ...row, readAt } : row)));
+      await reads.current(item.id);
     } catch {
       if (explicit) Alert.alert("บันทึกสถานะการอ่านไม่สำเร็จ", "กรุณาลองใหม่อีกครั้ง");
     }
   }
 
   async function loadMoreHistory() {
-    if (!cursor) return;
-    const next = await goalApi.listMyNotifications({ cursor, limit: 10 });
-    setHistory((previous) => [...previous, ...next.data]);
-    setCursor(next.nextCursor);
+    if (!cursor || pageRequest.current) return;
+    const controller = new AbortController();
+    pageRequest.current = controller;
+    try {
+      const next = await goalApi.listMyNotifications(
+        { cursor, limit: 10 },
+        { signal: controller.signal },
+      );
+      if (controller.signal.aborted) return;
+      setHistory((current) => ({
+        data: mergeHistory(current.data, next.data),
+        nextCursor: current.nextCursor === cursor ? next.nextCursor : current.nextCursor,
+      }));
+    } catch (error) {
+      if (!controller.signal.aborted) throw error;
+    } finally {
+      if (pageRequest.current === controller) pageRequest.current = null;
+    }
   }
 
   async function savePreferences() {
@@ -453,26 +513,7 @@ function CommunityDashboard({ focused, userId }: { focused: boolean; userId: str
                           </Text>
                         </Pressable>
                       )}
-                      {item.articleId ? (
-                        <Link
-                          onPress={() => void markRead(item)}
-                          className="mt-2 font-body-thai text-primary"
-                          href={{ pathname: "/news", params: { articleId: item.articleId } }}
-                        >
-                          อ่านข่าว →
-                        </Link>
-                      ) : item.fixtureId ? (
-                        <Link
-                          onPress={() => void markRead(item)}
-                          className="mt-2 font-body-thai text-primary"
-                          href={{
-                            pathname: "/match/[fixtureId]",
-                            params: { fixtureId: item.fixtureId },
-                          }}
-                        >
-                          ดูการแข่งขัน →
-                        </Link>
-                      ) : null}
+                      <NotificationLink item={item} onOpen={() => void markRead(item)} />
                     </View>
                   ))
                 )}

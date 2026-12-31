@@ -1,6 +1,6 @@
 begin;
 
-select plan(53);
+select plan(56);
 
 select has_table('public', 'user_favorites', 'favorites table exists');
 select has_table('public', 'match_follows', 'match follows table exists');
@@ -187,13 +187,35 @@ select is(
   'score_correction',
   'score corrections are distinct from the original goal alert'
 );
+insert into public.ai_match_analyses (
+  id,fixture_id,language,status,source_updated_at,prompt_version,generated_at,analysis_key,result
+) values (
+  'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',5003,'en','completed',now(),'notification-test',now(),'latest',
+  '{"summary":{"short":"Gold FC have pushed forward in the last ten minutes."}}'::jsonb
+);
+select is(
+  public.stage_ai_context_notifications(
+    5003, 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', 'Missing analysis', 0.85
+  ), 0, 'a missing analysis cannot send a broken link'
+);
+select is(
+  public.stage_ai_context_notifications(
+    5003, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'Earlier result already replaced', 0.82
+  ), 0, 'a stale fanout cannot announce a superseded result'
+);
 select is(
   public.stage_ai_context_notifications(
     5003, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
-    'Gold FC เริ่มกดดันหนักขึ้นในช่วง 10 นาทีล่าสุด', 0.82
+    'Gold FC have pushed forward in the last ten minutes.', 0.82
   ),
   1,
   'high-confidence AI context is staged for followers'
+);
+select is(
+  (select data from public.notifications where fixture_id=5003 and category='ai_context'
+    and user_id='55555555-5555-4555-8555-555555555555'),
+  '{"fixtureId":5003,"analysisId":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","language":"en"}'::jsonb,
+  'AI notifications open the correct fixture, milestone and language'
 );
 select is(
   public.stage_ai_context_notifications(

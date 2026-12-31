@@ -193,7 +193,7 @@ export class NotificationsService {
       .getClient(principal)
       .from("notifications")
       .select(
-        "id,category,fixture_id,title,body,status,read_at,created_at,article_id:data->>articleId",
+        "id,category,fixture_id,title,body,status,read_at,created_at,article_id:data->>articleId,analysis_id:data->>analysisId,language:data->>language",
       )
       .eq("user_id", principal.userId)
       .order("created_at", { ascending: false })
@@ -213,7 +213,10 @@ export class NotificationsService {
     const last = page.at(-1);
     return notificationHistoryResponseSchema.parse({
       data: page.map((row) => ({
-        articleId: row.article_id ?? undefined,
+        analysisId:
+          row.category === "ai_context" ? z.uuid().safeParse(row.analysis_id).data : undefined,
+        articleId: z.uuid().safeParse(row.article_id).data,
+        language: row.language === "th" || row.language === "en" ? row.language : undefined,
         body: row.body,
         category: row.category,
         createdAt: new Date(String(row.created_at)).toISOString(),
@@ -476,7 +479,11 @@ export class NotificationsService {
         "/push/send",
         devices.map((device) => ({
           body: notification.body,
-          data: { ...(notification.data as object), notificationId: job.notificationId },
+          data: {
+            ...(notification.data as object),
+            category: notification.category,
+            notificationId: job.notificationId,
+          },
           sound: "default",
           title: notification.title,
           to: device.expo_push_token,

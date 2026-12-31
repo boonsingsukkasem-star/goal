@@ -26,23 +26,26 @@ import { CurrentUser } from "../auth/current-user.decorator";
 import { ApiAuthenticatedErrors, ApiPublicReadErrors } from "../common/openapi/api-error-responses";
 import { openApiSchemaNames, openApiSchemaRef } from "../common/openapi/contract-schemas";
 import { AiAnalysisService } from "./ai-analysis.service";
-import { AiLanguageDto } from "./ai.dto";
+import { AiAnalysisQueryDto, AiLanguageDto } from "./ai.dto";
 
 @ApiTags("ai")
-@ApiExtraModels(AiLanguageDto)
+@ApiExtraModels(AiLanguageDto, AiAnalysisQueryDto)
 @Controller({ path: "ai/matches", version: "1" })
 export class AiController {
   constructor(@Inject(AiAnalysisService) private readonly ai: AiAnalysisService) {}
 
   @Get(":fixtureId/analysis")
-  @ApiOperation({ operationId: "getAiMatchAnalysis", summary: "Get the latest match AI analysis" })
+  @ApiOperation({
+    operationId: "getAiMatchAnalysis",
+    summary: "Get the latest or a linked match AI analysis",
+  })
   @ApiOkResponse({ schema: openApiSchemaRef(openApiSchemaNames.aiMatchAnalysisResponse) })
   @ApiPublicReadErrors({ notFound: true })
   getMatchAnalysis(
     @Param("fixtureId", ParseIntPipe) fixtureId: number,
-    @Query() query: AiLanguageDto,
+    @Query() query: AiAnalysisQueryDto,
   ): Promise<AiMatchAnalysisResponse> {
-    return this.ai.getMatchAnalysis(fixtureId, query.language ?? "th");
+    return this.ai.getMatchAnalysis(fixtureId, query.language ?? "th", query.analysisId);
   }
 
   @Post(":fixtureId/analysis")

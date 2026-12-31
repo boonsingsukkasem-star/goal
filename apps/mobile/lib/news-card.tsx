@@ -14,10 +14,12 @@ const reasonLabels = {
 
 export function MobileNewsCard({
   article,
+  onOpen,
   reasons = [],
   signedIn = false,
 }: {
   article: NewsArticle;
+  onOpen?: () => void;
   reasons?: Reason[];
   signedIn?: boolean;
 }) {
@@ -49,7 +51,11 @@ export function MobileNewsCard({
           })}
         </Text>
       </View>
-      <Text className="mt-4 font-headline-thai text-3xl leading-10 text-foreground">
+      <Text
+        className="mt-4 font-headline-thai text-3xl leading-10 text-foreground"
+        accessibilityRole={onOpen ? "link" : "header"}
+        onPress={onOpen}
+      >
         {article.headline}
       </Text>
       <View className="mt-4 rounded-2xl bg-background p-4">

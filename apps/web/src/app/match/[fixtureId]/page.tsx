@@ -4,6 +4,7 @@ import { connection } from "next/server";
 
 import { goalApi } from "@/lib/api";
 
+import { matchAnalysisId } from "../match-ai-link";
 import { MatchCommunityPanel } from "./match-community-panel";
 import { MatchHero, MatchWorkspace } from "./match-workspace";
 import { LiveRefresh } from "./live-refresh";
@@ -15,7 +16,12 @@ export default async function MatchPage({
   searchParams,
 }: {
   params: Promise<{ fixtureId: string }>;
-  searchParams: Promise<{ newsLanguage?: string | string[] }>;
+  searchParams: Promise<{
+    newsLanguage?: string | string[];
+    tab?: string | string[];
+    language?: string | string[];
+    analysisId?: string | string[];
+  }>;
 }) {
   await connection();
   const { fixtureId } = await params;
@@ -28,10 +34,25 @@ export default async function MatchPage({
     if (error instanceof ApiRequestError && error.status === 404) notFound();
     throw error;
   }
-  const ai = await goalApi()
-    .getAiMatchAnalysis(id, { language: "th" }, { signal: AbortSignal.timeout(8_000) })
-    .catch(() => null);
-  const newsLanguage = (await searchParams).newsLanguage === "en" ? "en" : "th";
+  const query = await searchParams;
+  const initialTab = query.tab === "ai" ? "ai" : "overview";
+  const language = query.language === "en" ? "en" : "th";
+  const pinned = initialTab === "ai" && query.analysisId !== undefined;
+  const analysisId = pinned ? matchAnalysisId(query.analysisId) : undefined;
+  const missing = { fixtureId: id, status: null, analysis: null, updatedAt: null } as const;
+  const ai =
+    pinned && !analysisId
+      ? missing
+      : await goalApi()
+          .getAiMatchAnalysis(
+            id,
+            { language, ...(analysisId ? { analysisId } : {}) },
+            { signal: AbortSignal.timeout(8_000) },
+          )
+          .catch((error: unknown) =>
+            pinned && error instanceof ApiRequestError && error.status === 404 ? missing : null,
+          );
+  const newsLanguage = query.newsLanguage === "en" ? "en" : "th";
   const relatedNews = await goalApi()
     .listMatchRelatedNews(id, { language: newsLanguage, limit: 4 })
     .catch(() => null);
@@ -41,7 +62,15 @@ export default async function MatchPage({
       <LiveRefresh intervalMs={matchRefreshInterval(fixture)} />
       <main className="mx-auto flex min-h-screen w-full max-w-[1440px] flex-col px-4 py-6 md:px-8 md:py-8">
         <MatchHero fixture={fixture} />
-        <MatchWorkspace key={id} fixture={fixture} initialAi={ai} />
+        <MatchWorkspace
+          key={`${id}:${initialTab}:${language}:${analysisId ?? (pinned ? "invalid" : "latest")}`}
+          fixture={fixture}
+          initialAi={ai}
+          initialTab={initialTab}
+          language={language}
+          analysisId={analysisId}
+          pinned={pinned}
+        />
 
         <div className="mt-8 grid gap-8 lg:grid-cols-12">
           <div className="lg:col-span-5">

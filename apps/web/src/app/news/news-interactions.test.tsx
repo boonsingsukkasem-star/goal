@@ -119,6 +119,46 @@ it("opens an English category by URL and returns to it after reading a summary",
   expect(document.body.textContent).toContain(story.summaryBullets[0]);
 });
 
+it("looks up an article by ID alone and uses its published language for the return route", async () => {
+  api.read.mockImplementation(async ({ language }) => ({ data: language ? [] : [story] }));
+  await act(async () =>
+    root.render(
+      await NewsPage({
+        searchParams: Promise.resolve({ articleId: story.id, language: "th", tab: "trending" }),
+      }),
+    ),
+  );
+  expect(api.read).toHaveBeenCalledExactlyOnceWith({ articleId: story.id, limit: 1 });
+  expect(document.body.textContent).toContain(story.headline);
+  expect(link("All news").getAttribute("href")).toBe("/news?language=en&mode=trending");
+});
+
+it.each([
+  [{ tab: "latest", category: "transfer" }, "Transfers", "transfer"],
+  [{ tab: "trending", category: "transfer" }, "Trending", "trending"],
+  [{ tab: "latest", category: "all" }, "Latest", "latest"],
+  [{ mode: "injury", tab: "trending" }, "Injuries", "injury"],
+  [{ tab: "personalized" }, "For You", "personalized"],
+] as const)(
+  "accepts mobile feed filters %j and preserves the origin in story links",
+  async (filter, label, mode) => {
+    api.read.mockResolvedValue({ data: [story], nextCursor: null });
+    api.trending.mockResolvedValue({ data: [story], nextCursor: null });
+    await act(async () =>
+      root.render(
+        await NewsPage({
+          searchParams: Promise.resolve({ language: "en", ...filter }),
+        }),
+      ),
+    );
+    expect(button(label).getAttribute("aria-checked")).toBe("true");
+    const url = new URL(link(story.headline).href);
+    expect(url.searchParams.get("mode")).toBe(mode);
+    expect(url.searchParams.get("language")).toBe("en");
+    expect(url.searchParams.get("articleId")).toBe(story.id);
+  },
+);
+
 it("dates stale trending stories independently of Latest and retries an unavailable trending feed", async () => {
   api.trending
     .mockResolvedValueOnce({ data: [story], feedStatus: "stale" })
@@ -240,6 +280,6 @@ it("keeps the original match and language on an article error, retry and return"
   expect(api.refresh).toHaveBeenCalledOnce();
   await render();
   expect(link("Related news").getAttribute("href")).toBe("/match/42?newsLanguage=en#related-news");
-  expect(api.read).toHaveBeenLastCalledWith({ articleId: story.id, language: "en", limit: 1 });
+  expect(api.read).toHaveBeenLastCalledWith({ articleId: story.id, limit: 1 });
   expect(document.body.textContent).toContain(story.summaryBullets[0]);
 });

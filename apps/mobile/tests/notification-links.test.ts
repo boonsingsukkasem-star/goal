@@ -2,6 +2,36 @@ import { describe, expect, it, jest } from "@jest/globals";
 import { notificationDestination, openNotification } from "@/lib/route-ids";
 
 describe("notification links", () => {
+  it("opens legacy news at the feed and deep-links a validated AI job in its original language", () => {
+    for (const category of ["breaking_news", "trending_news"]) {
+      expect(notificationDestination({ category, url: "https://not-a-target.test" })).toEqual({
+        pathname: "/news",
+      });
+    }
+    const analysisId = "0198b135-d9d0-7000-8000-000000000003";
+    expect(notificationDestination({ fixtureId: 42, analysisId, language: "en" })).toEqual({
+      pathname: "/match/[fixtureId]",
+      params: { fixtureId: "42", tab: "ai", language: "en", analysisId },
+    });
+    expect(
+      notificationDestination({
+        fixtureId: "42",
+        category: "ai_context",
+        analysisId: "../../external",
+        language: "bad",
+      }),
+    ).toEqual({
+      pathname: "/match/[fixtureId]",
+      params: { fixtureId: "42", tab: "ai", language: "th" },
+    });
+    expect(
+      notificationDestination({ fixtureId: 42, category: "ai_context", language: "en" }),
+    ).toEqual({
+      pathname: "/match/[fixtureId]",
+      params: { fixtureId: "42", tab: "ai", language: "en" },
+    });
+    expect(notificationDestination({ analysisId, fixtureId: "bad", language: "en" })).toBeNull();
+  });
   it("records a valid tap independently of navigation and falls back to the inbox", () => {
     const markRead = jest
       .fn<(id: string) => Promise<unknown>>()

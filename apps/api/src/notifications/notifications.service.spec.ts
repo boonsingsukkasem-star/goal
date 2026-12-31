@@ -137,7 +137,9 @@ describe("NotificationsService preferences", () => {
       id: payload.generationId,
       article_id: null,
       fixture_id: 42,
-      category: "goal",
+      category: "ai_context",
+      analysis_id: payload.generationId,
+      language: "en",
     };
     const query = {
       select: vi.fn(() => query),
@@ -157,7 +159,14 @@ describe("NotificationsService preferences", () => {
     expect(page.nextCursor).toBeTruthy();
     const next = await service.listHistory({ limit: 1, cursor: page.nextCursor! }, principal);
     expect(query.or).toHaveBeenCalledWith(expect.stringContaining(first.created_at));
-    expect(next).toMatchObject({ data: [{ fixtureId: 42 }], nextCursor: null });
+    expect(query.select).toHaveBeenCalledWith(
+      expect.stringContaining("analysis_id:data->>analysisId"),
+    );
+    expect(query.select).toHaveBeenCalledWith(expect.stringContaining("language:data->>language"));
+    expect(next).toMatchObject({
+      data: [{ fixtureId: 42, analysisId: payload.generationId, language: "en" }],
+      nextCursor: null,
+    });
   });
 
   function preferences() {
@@ -542,6 +551,11 @@ describe("NotificationsService outbox", () => {
     await service.process(payload);
 
     expect(invalidated).toHaveBeenCalledWith("id", ["device-invalid"]);
+    expect(JSON.parse(String(fetchMock.mock.calls[0]![1]!.body))[0].data).toMatchObject({
+      category: "goal",
+      fixtureId: 42,
+      notificationId: payload.notificationId,
+    });
     expect(publish).toHaveBeenCalledWith(
       "notifications",
       expect.objectContaining({ type: "check-push-receipts", receiptIds: ["expo-ticket-ok"] }),

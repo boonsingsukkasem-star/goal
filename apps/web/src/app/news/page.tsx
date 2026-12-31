@@ -1,4 +1,4 @@
-import { newsArticleSchema } from "@goal-app/contracts";
+import { newsArticleSchema, newsCategorySchema } from "@goal-app/contracts";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { connection } from "next/server";
@@ -25,22 +25,30 @@ export default async function NewsPage({
     articleId?: string | string[];
     language?: string | string[];
     mode?: string | string[];
+    tab?: string | string[];
+    category?: string | string[];
     fixtureId?: string | string[];
   }>;
 }) {
   await connection();
   const params = await searchParams;
   const language = params.language === "en" ? "en" : "th";
-  const mode = newsMode(params.mode);
+  // Mobile links split the feed tab and the optional Latest category.
+  const mobileCategory = newsCategorySchema.safeParse(params.category);
+  const mobileMode =
+    params.tab === "trending" || params.tab === "personalized"
+      ? params.tab
+      : mobileCategory.success
+        ? mobileCategory.data
+        : params.tab === "latest" || params.category === "all"
+          ? "latest"
+          : undefined;
+  const mode = newsMode(params.mode ?? mobileMode);
   if (params.articleId !== undefined) {
     const articleId = newsArticleSchema.shape.id.safeParse(params.articleId);
     const result = articleId.success
       ? await goalApi()
-          .listFootballNews({
-            articleId: articleId.data,
-            limit: 1,
-            ...(params.language === "en" || params.language === "th" ? { language } : {}),
-          })
+          .listFootballNews({ articleId: articleId.data, limit: 1 })
           .catch(() => null)
       : { data: [] };
     const article = result?.data[0];
