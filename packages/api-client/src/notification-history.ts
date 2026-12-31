@@ -17,19 +17,36 @@ export function mergeNotificationHistory(
 ): History {
   if (cursor !== undefined && cursor !== current.nextCursor) return current;
   const prior = new Map(current.data.map((item) => [item.id, item]));
-  const incoming = new Set(page.data.map((item) => item.id));
-  const overlap = current.data.findIndex((item) => incoming.has(item.id));
-  // Refresh from the head. If we missed an entire page, use its cursor to fill the gap.
-  // Preserve server order for timestamps that lost sub-millisecond precision in transit.
-  const index = cursor === undefined ? 0 : overlap < 0 ? current.data.length : overlap;
-  const ordered = [...current.data.slice(0, index), ...page.data, ...current.data.slice(index)];
-  const rows = new Map(ordered.map((item) => [item.id, item]));
-  for (const item of page.data) {
-    rows.set(item.id, { ...item, readAt: item.readAt ?? prior.get(item.id)?.readAt ?? null });
+  const fresh = page.data.map((item) => ({
+    ...item,
+    readAt: item.readAt ?? prior.get(item.id)?.readAt ?? null,
+  }));
+  const incoming = new Set(fresh.map((item) => item.id));
+  if (cursor === undefined) {
+    // A refreshed first page replaces the entire range it covers, including withdrawals.
+    if (!page.nextCursor) return { data: fresh, nextCursor: null };
+    let tail = current.data.length;
+    while (tail > 0 && !incoming.has(current.data[tail - 1]!.id)) tail--;
+    // With no overlap the new cursor must fill a gap before the older loaded rows.
+    const boundary = fresh.at(-1);
+    const connected = boundary && prior.has(boundary.id);
+    const older = current.data
+      .slice(tail)
+      .filter((item) => !boundary || Date.parse(item.createdAt) <= Date.parse(boundary.createdAt));
+    return {
+      data: [...fresh, ...older],
+      nextCursor: connected ? current.nextCursor : page.nextCursor,
+    };
   }
+  // Keep server order within a millisecond, even when pages overlap.
+  const overlap = current.data.findIndex((item) => incoming.has(item.id));
+  const index = overlap < 0 ? current.data.length : overlap;
+  const retained = current.data.slice(index).filter((item) => !incoming.has(item.id));
   return {
-    data: [...rows.values()].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)),
-    nextCursor: cursor === undefined && overlap >= 0 ? current.nextCursor : page.nextCursor,
+    data: [...current.data.slice(0, index), ...fresh, ...retained].sort(
+      (a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt),
+    ),
+    nextCursor: page.nextCursor,
   };
 }
 

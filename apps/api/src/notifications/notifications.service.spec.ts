@@ -183,7 +183,8 @@ describe("NotificationsService preferences", () => {
       language: "en",
       category: "breaking_news",
       fixture_id: null,
-      created_at: "2026-12-30T07:00:00.123456+00:00",
+      created_at: "2026-12-30T01:00:00.000000+00:00",
+      inbox_at: "2026-12-30T07:00:00.123456+00:00",
       read_at: null,
       title: "News",
       body: "Latest result",
@@ -217,7 +218,11 @@ describe("NotificationsService preferences", () => {
     ]);
     expect(page.nextCursor).toBeTruthy();
     const next = await service.listHistory({ limit: 1, cursor: page.nextCursor! }, principal);
-    expect(query.or).toHaveBeenCalledWith(expect.stringContaining(first.created_at));
+    expect(page.data[0]?.createdAt).toBe("2026-12-30T07:00:00.123Z");
+    expect(query.order).toHaveBeenNthCalledWith(1, "inbox_at", { ascending: false });
+    expect(query.or).toHaveBeenCalledWith(expect.stringContaining("inbox_at.lt." + first.inbox_at));
+    expect(query.or).toHaveBeenCalledWith(expect.stringContaining("inbox_at.eq." + first.inbox_at));
+    expect(query.select).toHaveBeenCalledWith(expect.stringContaining("inbox_at"));
     expect(query.select).toHaveBeenCalledWith(
       expect.stringContaining("analysis_id:data->>analysisId"),
     );

@@ -46,7 +46,6 @@ begin
   if result->>'rescheduled' is distinct from '1'
     or result#>>'{preferences,goal}' is distinct from 'false'
     or result#>>'{preferences,timezone_is_manual}' is distinct from 'false'
-    or not exists(select from public.notifications where dedup_key='test-pref' and scheduled_for<=now())
   then raise exception 'Preferences and delivery did not update together'; end if;
   perform public.update_my_notification_preferences('{"timezone":"Asia/Tokyo","quiet_hours_start":"21:15"}');
   foreach bad in array array['{"goal":null}'::jsonb,'{"goal":"false"}','{"user_id":"other"}',
@@ -71,4 +70,12 @@ begin
 end;
 $test$;
 reset role;
+-- Pending jobs are intentionally invisible to the inbox owner.
+do $test$
+begin
+  if not exists(select from public.notifications where user_id='55555555-5555-4555-8555-555555555591'
+    and dedup_key='test-pref' and scheduled_for<=now())
+  then raise exception 'Pending delivery was not rescheduled'; end if;
+end;
+$test$;
 rollback;

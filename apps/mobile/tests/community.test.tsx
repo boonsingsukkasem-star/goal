@@ -415,6 +415,21 @@ describe("CommunityScreen", () => {
     await screen.unmount();
     expect(mockReceive).toBeUndefined();
   });
+  it("clears withdrawn items and unread status when the confirmed inbox becomes empty", async () => {
+    const list = jest.mocked(goalApi.listMyNotifications);
+    list
+      .mockResolvedValueOnce({ data: [historyItem], nextCursor: "old" })
+      .mockResolvedValueOnce({ data: [], nextCursor: null });
+    const screen = await renderRouter(routes, { initialUrl: "/?language=en" });
+    expect(screen.getByText(historyItem.title)).toBeTruthy();
+    expect(screen.getByText("Unread")).toBeTruthy();
+    await act(async () => {
+      mockReceive?.();
+    });
+    expect(screen.queryByText(historyItem.title)).toBeNull();
+    expect(screen.queryByText("Unread")).toBeNull();
+    expect(list).toHaveBeenCalledTimes(2);
+  });
   it("keeps paged history, its cursor and confirmed reads after opening an AI link and going back", async () => {
     const list = jest.mocked(goalApi.listMyNotifications);
     const first = { data: [historyItem], nextCursor: "A" };

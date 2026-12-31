@@ -132,6 +132,31 @@ it("updates scores without touching preferences and cancels reads before an unfo
   expect(document.body.textContent).not.toContain("Town vs United");
 });
 
+it("clears withdrawn items, unread state and stale pagination on a confirmed empty refresh", async () => {
+  vi.useFakeTimers();
+  api.history.mockResolvedValueOnce({
+    data: [
+      {
+        id: "gone",
+        title: "ข่าวที่ถูกถอน",
+        status: "suppressed",
+        createdAt: "2026-12-31T12:00:00Z",
+        readAt: null,
+      },
+    ],
+    nextCursor: "old",
+  });
+  await act(async () => root.render(<CommunityDashboard />));
+  const inbox = document.querySelector('a[href="#notification-history"]')!;
+  expect(inbox.textContent).toContain("ยังไม่ได้อ่าน");
+  expect(document.body.textContent).toContain("ข่าวที่ถูกถอน");
+  await act(async () => vi.advanceTimersByTimeAsync(30000));
+  expect(inbox.textContent).not.toContain("ยังไม่ได้อ่าน");
+  expect(document.body.textContent).not.toContain("ข่าวที่ถูกถอน");
+  expect(document.body.textContent).not.toContain("โหลดการแจ้งเตือนเพิ่มเติม");
+  expect(document.body.textContent).toContain("ยังไม่มีการแจ้งเตือน");
+});
+
 it("refreshes only the inbox, keeping loaded pages and confirmed reads", async () => {
   vi.useFakeTimers();
   const first = {

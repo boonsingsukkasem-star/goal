@@ -16,6 +16,12 @@ blocks a late request for 24 hours and leaves later registrations intact.
 
 ## Inbox
 
+The inbox orders items by their first publication after quiet hours and eligibility checks.
+Members without a device or push credentials still receive eligible items here. A rejected
+push remains readable. Pending jobs, canceled deliveries, expired items and links to withdrawn
+or expired articles cannot be listed or marked read. A refresh replaces the range returned
+by the server and preserves previously confirmed reads.
+
 Opening an inbox item or choosing the mark-as-read action records the first read time for
 the signed-in owner. The inbox updates after server confirmation. Retrying preserves the
 original timestamp. A push delivery receipt alone does not mark an item as read.

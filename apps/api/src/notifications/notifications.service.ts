@@ -206,16 +206,16 @@ export class NotificationsService {
       .getClient(principal)
       .from("notifications")
       .select(
-        "id,category,fixture_id,title,body,status,read_at,created_at,article_id:data->>articleId,analysis_id:data->>analysisId,language:data->>language",
+        "id,category,fixture_id,title,body,status,read_at,inbox_at,article_id:data->>articleId,analysis_id:data->>analysisId,language:data->>language",
       )
       .eq("user_id", principal.userId)
-      .order("created_at", { ascending: false })
+      .order("inbox_at", { ascending: false })
       .order("id", { ascending: false })
       .limit(limit + 1);
     if (input.cursor) {
       const cursor = this.decodeCursor(input.cursor);
       query = query.or(
-        `created_at.lt.${cursor.createdAt},and(created_at.eq.${cursor.createdAt},id.lt.${cursor.id})`,
+        `inbox_at.lt.${cursor.createdAt},and(inbox_at.eq.${cursor.createdAt},id.lt.${cursor.id})`,
       );
     }
     const { data, error } = await query;
@@ -232,7 +232,7 @@ export class NotificationsService {
         language: row.language === "th" || row.language === "en" ? row.language : undefined,
         body: row.body,
         category: row.category,
-        createdAt: new Date(String(row.created_at)).toISOString(),
+        createdAt: new Date(String(row.inbox_at)).toISOString(),
         fixtureId: row.fixture_id,
         id: row.id,
         readAt: row.read_at ? new Date(String(row.read_at)).toISOString() : null,
@@ -240,7 +240,7 @@ export class NotificationsService {
         title: row.title,
       })),
       nextCursor:
-        hasMore && last ? this.encodeCursor(String(last.created_at), String(last.id)) : null,
+        hasMore && last ? this.encodeCursor(String(last.inbox_at), String(last.id)) : null,
     });
   }
 

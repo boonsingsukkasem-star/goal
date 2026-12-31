@@ -18,6 +18,36 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+it("removes expired or retracted rows when the refreshed inbox is complete", () => {
+  const readAt = "2026-12-31T02:00:00.000Z";
+  const current = {
+    data: [item("withdrawn"), { ...item("still-visible"), readAt }, item("old")],
+    nextCursor: "stale",
+  };
+  const latest = mergeNotificationHistory(current, {
+    data: [item("still-visible")],
+    nextCursor: null,
+  });
+  expect(latest).toEqual({ data: [{ ...item("still-visible"), readAt }], nextCursor: null });
+  expect(mergeNotificationHistory(latest, empty)).toEqual(empty);
+  expect(mergeNotificationHistory(latest, { data: [item("old")], nextCursor: null }, "stale")).toBe(
+    latest,
+  );
+});
+
+it("prunes missing alerts in the refreshed range and retains older loaded pages", () => {
+  const current = {
+    data: [item("gone"), item("a"), item("also-gone"), item("b"), item("older")],
+    nextCursor: "older-page",
+  };
+  const updated = mergeNotificationHistory(current, {
+    data: [item("new"), item("a"), item("b")],
+    nextCursor: "page-two",
+  });
+  expect(updated.data.map((row) => row.id)).toEqual(["new", "a", "b", "older"]);
+  expect(updated.nextCursor).toBe("older-page");
+});
+
 it("keeps server ordering within a millisecond and ignores stale pagination", () => {
   const current = { data: [item("z")], nextCursor: "a" };
   const update = mergeNotificationHistory(current, {
