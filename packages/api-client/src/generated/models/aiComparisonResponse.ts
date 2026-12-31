@@ -6,6 +6,7 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { AiComparisonResponseEntityType } from "./aiComparisonResponseEntityType";
+import type { AiComparisonResponseFailureReason } from "./aiComparisonResponseFailureReason";
 import type { AiComparisonResponseLanguage } from "./aiComparisonResponseLanguage";
 import type { AiComparisonResponseResult } from "./aiComparisonResponseResult";
 import type { AiComparisonResponseStatus } from "./aiComparisonResponseStatus";
@@ -14,6 +15,7 @@ export interface AiComparisonResponse {
   /** @pattern ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$ */
   comparisonId: string;
   entityType: AiComparisonResponseEntityType;
+  failureReason?: AiComparisonResponseFailureReason;
   language: AiComparisonResponseLanguage;
   /**
    * @maximum 9007199254740991

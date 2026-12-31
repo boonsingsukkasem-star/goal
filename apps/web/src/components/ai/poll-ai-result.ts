@@ -1,11 +1,14 @@
 type Job = { status: "queued" | "running" | "completed" | "failed" | null };
 
+export const aiUnavailable = "บริการ AI ไม่พร้อมใช้งานชั่วคราว กรุณาลองใหม่ภายหลัง";
+
 // A reservation can refer to a previously completed job. Always fetch its result
 // at least once, and never start another request while a read is in flight.
 export function pollAiResult<T extends Job>(
   read: (signal: AbortSignal) => Promise<T>,
   onResult: (job: T) => void,
   onTimeout: () => void,
+  shouldStopOnError?: (error: unknown) => boolean,
 ) {
   const controller = new AbortController();
   const { signal } = controller;
@@ -25,11 +28,16 @@ export function pollAiResult<T extends Job>(
     let job: T | undefined;
     try {
       job = await read(signal);
-    } catch {
+    } catch (error) {
+      if (!signal.aborted && shouldStopOnError?.(error)) {
+        stop();
+        return;
+      }
       // A transient read failure does not mean the queued work failed.
     }
     if (signal.aborted) return;
-    if (job && (job.status === "completed" || job.status === "failed")) {
+    // A successful match lookup can explicitly report there is no job yet.
+    if (job && (job.status === null || job.status === "completed" || job.status === "failed")) {
       stop();
       onResult(job);
       return;

@@ -350,6 +350,7 @@ export type FootballTeamProfile = z.infer<typeof footballTeamProfileSchema>;
 
 export const aiLanguageSchema = z.enum(["th", "en"]);
 export const aiAnalysisStatusSchema = z.enum(["queued", "running", "completed", "failed"]);
+const aiFailureReasonSchema = z.enum(["service_unavailable", "generation_failed"]);
 
 const aiTeamTacticalSchema = z.object({
   formation: z.string(),
@@ -408,6 +409,7 @@ export const aiMatchAnalysisSchema = aiMatchAnalysisContentSchema.extend({
 
 export const aiMatchAnalysisResponseSchema = z.object({
   analysis: aiMatchAnalysisSchema.nullable(),
+  failureReason: aiFailureReasonSchema.optional(),
   fixtureId: z.number().int().positive(),
   status: aiAnalysisStatusSchema.nullable(),
   updatedAt: z.iso.datetime().nullable(),
@@ -447,6 +449,7 @@ export const aiCompareContentSchema = z.object({
 export const aiComparisonResponseSchema = z.object({
   comparisonId: z.uuid(),
   entityType: aiCompareEntityTypeSchema,
+  failureReason: aiFailureReasonSchema.optional(),
   language: aiLanguageSchema,
   leftId: z.number().int().positive(),
   result: aiCompareContentSchema.nullable(),

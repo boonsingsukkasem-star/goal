@@ -7,7 +7,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { act, fireEvent, renderRouter } from "expo-router/testing-library";
 import { Stack, useLocalSearchParams } from "expo-router";
-import { Text } from "react-native";
+import { AppState, Text } from "react-native";
 
 import { goalApi } from "@/lib/api";
 import { AuthProvider } from "@/lib/auth/auth-context";
@@ -15,6 +15,18 @@ import AuthScreen from "../app/auth";
 import CompareScreen from "../app/compare";
 
 let mockMember: string | null = "member";
+const mockStore = new Map<string, string>();
+jest.mock("@/lib/auth/secure-storage", () => ({
+  secureSessionStorage: {
+    getItem: async (key: string) => mockStore.get(key) ?? null,
+    setItem: async (key: string, value: string) => {
+      mockStore.set(key, value);
+    },
+    removeItem: async (key: string) => {
+      mockStore.delete(key);
+    },
+  },
+}));
 jest.mock("@/lib/auth/providers", () => ({
   useAuthSettings: () => ({ external: { email: true } }),
 }));
@@ -63,7 +75,7 @@ jest.mock("@/lib/api", () => ({
       },
     ),
     requestAiComparison: jest.fn(async () => ({
-      comparisonId: "compare-1",
+      comparisonId: "0180feab-45d1-4bd5-9082-2c4607de3bda",
       status: "completed",
       quotaRemaining: 7,
     })),
@@ -142,7 +154,7 @@ function playerProfile(id: number): FootballPlayerProfile {
   };
 }
 const result: AiComparisonResponse = {
-  comparisonId: "compare-1",
+  comparisonId: "0180feab-45d1-4bd5-9082-2c4607de3bda",
   entityType: "team",
   language: "th",
   leftId: 1,
@@ -180,6 +192,7 @@ describe("AI Compare", () => {
     jest.useFakeTimers();
     jest.clearAllMocks();
     mockMember = "member";
+    mockStore.clear();
     jest.mocked(goalApi.getAiComparison).mockReset().mockResolvedValue(result);
     jest
       .mocked(goalApi.getFootballTeam)
@@ -191,7 +204,158 @@ describe("AI Compare", () => {
       .mockImplementation(async (id) => playerProfile(id));
   });
   afterEach(() => {
+    jest.restoreAllMocks();
     jest.useRealTimers();
+  });
+  it("resumes a saved owner job after restart using only its GET and validates both sides", async () => {
+    const screen = await chooseTeams();
+    await fireEvent.press(screen.getByText("COMPARE"));
+    expect(screen.getByText(/คงเหลือ 7/)).toBeTruthy();
+    expect([...mockStore.values()].join()).not.toContain("Only two recent games");
+    await screen.unmount();
+    const reopened = await start();
+    await fireEvent.press(reopened.getByText(/ดูผลเปรียบเทียบครั้งล่าสุด/));
+    expect(reopened.getByText("United vs City")).toBeTruthy();
+    expect(goalApi.requestAiComparison).toHaveBeenCalledTimes(1);
+    expect(goalApi.getAiComparison).toHaveBeenCalledTimes(2);
+    await reopened.unmount();
+    jest.mocked(goalApi.getAiComparison).mockResolvedValueOnce({ ...result, rightId: 3 });
+    const mismatch = await start();
+    await fireEvent.press(mismatch.getByText(/ดูผลเปรียบเทียบครั้งล่าสุด/));
+    expect(mismatch.queryByText("United vs City")).toBeNull();
+    expect(mismatch.getByText(/ไม่พบผลเปรียบเทียบ/)).toBeTruthy();
+  });
+
+  it.each(["other", null])(
+    "clears the saved comparison when the session becomes %s",
+    async (owner) => {
+      const first = await chooseTeams();
+      await fireEvent.press(first.getByText("COMPARE"));
+      expect([...mockStore.values()].join()).toContain(result.comparisonId);
+      await first.unmount();
+      mockMember = owner;
+      const next = await start();
+      expect(next.queryByText(/ดูผลเปรียบเทียบครั้งล่าสุด/)).toBeNull();
+      expect([...mockStore.values()].join()).not.toContain(result.comparisonId);
+      expect(goalApi.getAiComparison).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("aborts a hung result read at the deadline and retries GET without resubmitting", async () => {
+    const screen = await chooseTeams();
+    const read = jest.mocked(goalApi.getAiComparison);
+    read.mockReturnValueOnce(new Promise(() => undefined));
+    await fireEvent.press(screen.getByText("COMPARE"));
+    const signal = read.mock.lastCall?.[1]?.signal;
+    await advance(180000);
+    expect(signal?.aborted).toBe(true);
+    await fireEvent.press(screen.getByText(/ใช้เวลานานกว่าปกติ/));
+    expect(screen.getByText("United vs City")).toBeTruthy();
+    expect(goalApi.requestAiComparison).toHaveBeenCalledTimes(1);
+  });
+
+  it("stops a pending read while backgrounded and resumes when foregrounded", async () => {
+    const listeners = jest.spyOn(AppState, "addEventListener");
+    const screen = await chooseTeams();
+    const read = jest.mocked(goalApi.getAiComparison);
+    read.mockResolvedValueOnce({ ...result, status: "running", result: null });
+    await fireEvent.press(screen.getByText("COMPARE"));
+    const signal = read.mock.lastCall?.[1]?.signal;
+    async function state(value: "active" | "background") {
+      await act(async () => {
+        for (const [event, listener] of [...listeners.mock.calls])
+          if (event === "change") listener(value);
+      });
+    }
+    await state("background");
+    await advance(30000);
+    expect(signal?.aborted).toBe(true);
+    expect(read).toHaveBeenCalledTimes(1);
+    await state("active");
+    expect(screen.getByText("United vs City")).toBeTruthy();
+    expect(goalApi.requestAiComparison).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([401, 404])(
+    "offers a specific recovery instead of repeated GET for %i",
+    async (status) => {
+      const screen = await chooseTeams();
+      jest
+        .mocked(goalApi.getAiComparison)
+        .mockRejectedValueOnce(new ApiRequestError("ignore", status));
+      await fireEvent.press(screen.getByText("COMPARE"));
+      expect(
+        screen.getByText(status === 401 ? /เข้าสู่ระบบใหม่/ : /ไม่พบผลเปรียบเทียบ/),
+      ).toBeTruthy();
+      expect(screen.queryByText(/ตรวจสอบผลอีกครั้ง/)).toBeNull();
+      if (status === 404) expect([...mockStore.values()].join()).not.toContain(result.comparisonId);
+    },
+  );
+
+  it("explains an unavailable provider in English without reporting provisional quota", async () => {
+    const listeners = jest.spyOn(AppState, "addEventListener");
+    const screen = await start("/compare?language=en");
+    await fireEvent.press(screen.getAllByText("United")[0]!);
+    await fireEvent.press(screen.getByText("City"));
+    const failed = {
+      ...result,
+      language: "en",
+      status: "failed",
+      result: null,
+      failureReason: "service_unavailable",
+    } as const;
+    jest.mocked(goalApi.getAiComparison).mockResolvedValueOnce(failed);
+    await fireEvent.press(screen.getByText("COMPARE"));
+    expect(screen.getByText(/temporarily unavailable.*try again later/i)).toBeTruthy();
+    expect(screen.queryByText(/remaining|Check again/i)).toBeNull();
+    expect(goalApi.getAiComparison).toHaveBeenCalledTimes(1);
+    jest.mocked(goalApi.getAiComparison).mockRejectedValueOnce(new Error("offline"));
+    for (const state of ["background", "active"] as const) {
+      await act(async () => {
+        for (const [event, listener] of [...listeners.mock.calls])
+          if (event === "change") listener(state);
+      });
+    }
+    expect(screen.queryByText(/remaining/i)).toBeNull();
+  });
+
+  it("resumes the saved player comparison in the original language and never restores invalid metadata", async () => {
+    const screen = await start("/compare?entityType=player&language=en");
+    await fireEvent.press(screen.getAllByText("Alice")[0]!);
+    await fireEvent.press(screen.getByText("Bob"));
+    jest.mocked(goalApi.getAiComparison).mockResolvedValue({
+      ...result,
+      entityType: "player",
+      language: "en",
+      leftId: 4,
+      rightId: 5,
+    });
+    await fireEvent.press(screen.getByText("COMPARE"));
+    await screen.unmount();
+    const reopened = await start();
+    await fireEvent.press(reopened.getByText(/ดูผลเปรียบเทียบครั้งล่าสุด/));
+    expect(reopened.getByText(/Selected.*Alice/)).toBeTruthy();
+    expect(reopened.getByText("United vs City")).toBeTruthy();
+    expect(goalApi.requestAiComparison).toHaveBeenCalledTimes(1);
+    await fireEvent.press(reopened.getByRole("button", { name: "ไทย" }));
+    expect(reopened.getByText(/เลือกแล้ว.*Alice/)).toBeTruthy();
+    expect(reopened.queryByText("United vs City")).toBeNull();
+    await reopened.unmount();
+    const [key, saved] = [...mockStore.entries()][0]!;
+    mockStore.set(key, JSON.stringify({ ...JSON.parse(saved), comparisonId: "../../account" }));
+    const corrupted = await start();
+    expect(corrupted.queryByText(/ดูผลเปรียบเทียบครั้งล่าสุด/)).toBeNull();
+    expect(goalApi.getAiComparison).toHaveBeenCalledTimes(2);
+    expect(mockStore.has(key)).toBe(false);
+  });
+  it("distinguishes a missing profile on submission from an expired saved comparison", async () => {
+    const screen = await chooseTeams();
+    jest
+      .mocked(goalApi.requestAiComparison)
+      .mockRejectedValueOnce(new ApiRequestError("not found", 404));
+    await fireEvent.press(screen.getByText("COMPARE"));
+    expect(screen.getByText(/ไม่พบข้อมูลทีม.*เลือกใหม่/)).toBeTruthy();
+    expect(goalApi.getAiComparison).not.toHaveBeenCalled();
   });
   it("shows public, ordered recent results for both teams, with actual Bangkok dates and links without an AI request", async () => {
     mockMember = null;
@@ -247,12 +411,15 @@ describe("AI Compare", () => {
       language: "en",
     });
     await fireEvent.press(screen.getByText("COMPARE"));
-    expect(goalApi.requestAiComparison).toHaveBeenCalledWith({
-      entityType: "player",
-      leftId: 4,
-      rightId: 5,
-      language: "en",
-    });
+    expect(goalApi.requestAiComparison).toHaveBeenCalledWith(
+      {
+        entityType: "player",
+        leftId: 4,
+        rightId: 5,
+        language: "en",
+      },
+      expect.objectContaining({ signal: expect.anything() }),
+    );
     expect(screen.getByText("United vs City")).toBeTruthy();
     await fireEvent.press(screen.getByRole("button", { name: "ไทย" }));
     expect(screen.getByText(/ลงสำรอง/)).toBeTruthy();
@@ -296,13 +463,19 @@ describe("AI Compare", () => {
     expect(screen.getByText(/เลือกแล้ว.*United/)).toBeTruthy();
     expect(screen.getByText(/เลือกแล้ว.*City/)).toBeTruthy();
     await fireEvent.press(screen.getByText("COMPARE"));
-    expect(goalApi.requestAiComparison).toHaveBeenCalledWith({
-      entityType: "team",
-      leftId: 1,
-      rightId: 2,
-      language: "th",
-    });
-    expect(goalApi.getAiComparison).toHaveBeenCalledWith("compare-1");
+    expect(goalApi.requestAiComparison).toHaveBeenCalledWith(
+      {
+        entityType: "team",
+        leftId: 1,
+        rightId: 2,
+        language: "th",
+      },
+      expect.objectContaining({ signal: expect.anything() }),
+    );
+    expect(goalApi.getAiComparison).toHaveBeenCalledWith(
+      result.comparisonId,
+      expect.objectContaining({ signal: expect.anything() }),
+    );
     expect(screen.getByText("United vs City")).toBeTruthy();
     expect(screen.getByText("United · 1")).toBeTruthy();
     expect(screen.getByText(/Only two recent games/)).toBeTruthy();
@@ -382,12 +555,15 @@ describe("AI Compare", () => {
       result: null,
     });
     await fireEvent.press(screen.getByText("COMPARE"));
-    expect(goalApi.requestAiComparison).toHaveBeenCalledWith({
-      entityType: "player",
-      language: "th",
-      leftId: 4,
-      rightId: 5,
-    });
+    expect(goalApi.requestAiComparison).toHaveBeenCalledWith(
+      {
+        entityType: "player",
+        language: "th",
+        leftId: 4,
+        rightId: 5,
+      },
+      expect.objectContaining({ signal: expect.anything() }),
+    );
     await fireEvent.press(screen.getByText("TEAM"));
     await advance();
     await fireEvent.press(screen.getAllByText("ถัดไป")[0]!);
@@ -396,7 +572,7 @@ describe("AI Compare", () => {
     expect(goalApi.getAiComparison).toHaveBeenCalledTimes(1);
     expect(screen.queryByText("United vs City")).toBeNull();
   });
-  it("polls until completion, retries a failed read without another POST, and clears the last result on request errors", async () => {
+  it("polls until completion, retries a failed read without another POST, and labels the last result after quota exhaustion", async () => {
     const screen = await chooseTeams();
     jest
       .mocked(goalApi.getAiComparison)
@@ -413,7 +589,9 @@ describe("AI Compare", () => {
       .mockRejectedValueOnce(new ApiRequestError("limit", 429));
     await fireEvent.press(screen.getByText("COMPARE"));
     expect(screen.getByText(/ใช้สิทธิ์ AI ครบ/)).toBeTruthy();
-    expect(screen.queryByText("United vs City")).toBeNull();
+    expect(screen.getByText("United vs City")).toBeTruthy();
+    expect(screen.getByText(/ผลก่อนหน้า.*30 ธ.ค. 2569/)).toBeTruthy();
+    expect(screen.queryByText(/คงเหลือ 7/)).toBeNull();
     jest
       .mocked(goalApi.requestAiComparison)
       .mockRejectedValueOnce(new ApiRequestError("expired", 401));

@@ -124,14 +124,13 @@ describe("AI comparisons", () => {
     ];
     const stats = { select: vi.fn().mockReturnThis(), in: vi.fn() };
     stats.in.mockReturnValueOnce(stats).mockResolvedValueOnce({ data: rows, error: null });
-    const update = { update: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis() };
     const rpc = vi.fn().mockResolvedValue({
       data: [{ comparison_id: comparisonId, comparison_status: "queued", quota_remaining: 3 }],
       error: null,
     });
     const compareEntities = vi.fn().mockResolvedValue({ content: { headline: "A vs B" } });
     const client = {
-      from: (table: string) => (table === "football_fixture_player_statistics" ? stats : update),
+      from: () => stats,
       rpc,
     };
     const service = new AiAnalysisService(
@@ -154,15 +153,17 @@ describe("AI comparisons", () => {
     });
     expect(reservation.p_left_snapshot.recentFixtures[0].statistics).not.toHaveProperty("extra");
     expect(reservation.p_right_snapshot.recentFixtures[0]).not.toHaveProperty("statistics");
-    rpc.mockResolvedValue({
-      data: [
-        {
+    rpc
+      .mockResolvedValueOnce({
+        data: {
+          outcome: "claimed",
+          attempt: 1,
           left_snapshot: reservation.p_left_snapshot,
           right_snapshot: reservation.p_right_snapshot,
         },
-      ],
-      error: null,
-    });
+        error: null,
+      })
+      .mockResolvedValueOnce({ data: "completed", error: null });
     await service.process(
       {
         ...input,
@@ -182,7 +183,13 @@ describe("AI comparisons", () => {
       reservation.p_right_snapshot,
       "th",
     );
-    expect(update.update).toHaveBeenCalledWith(expect.objectContaining({ status: "completed" }));
+    expect(rpc).toHaveBeenCalledWith(
+      "finish_ai_job_v2",
+      expect.objectContaining({
+        p_generation: expect.objectContaining({ content: { headline: "A vs B" } }),
+        p_error_code: null,
+      }),
+    );
   });
   it("recovers a delayed publish for the current generation across repeated owner polls without reserving again", async () => {
     const { service, maybeSingle, rpc, retryComparison, dispatchPending } = setup({});
@@ -257,56 +264,229 @@ describe("AiAnalysisService reservations", () => {
   });
 });
 
-describe("AI worker failure states", () => {
+const jobBase = {
+  schemaVersion: 1,
+  language: "th",
+  generationId: "0198b135-d9d0-7000-8000-000000000067",
+  correlationId: "0198b135-d9d0-7000-8000-000000000068",
+  requestedAt: "2026-08-16T04:00:00.000Z",
+} as const;
+const workerJobs = [
+  {
+    ...jobBase,
+    type: "analyze-match",
+    analysisId: "0198b135-d9d0-7000-8000-000000000069",
+    fixtureId: 42,
+    sourceUpdatedAt: "2026-08-16T04:00:00.123Z",
+  },
+  {
+    ...jobBase,
+    type: "compare-entities",
+    comparisonId: "0198b135-d9d0-7000-8000-000000000070",
+    entityType: "team",
+    leftId: 1,
+    rightId: 2,
+    sourceFingerprint: "f".repeat(32),
+  },
+] as const;
+const metadata = { deliveryCount: 1, messageId: "ai-test-message" };
+function worker(attempt = 1) {
+  const team = (id: number) => ({
+    team: { id, name: "Club", founded: null, shortCode: null, imageUrl: null },
+    fixtures: [],
+  });
+  const input_snapshot = {
+    id: 42,
+    name: "Home vs Away",
+    isLive: false,
+    participants: [],
+    league: { id: 1, name: "League", imageUrl: null },
+    seasonId: 1,
+    startsAt: jobBase.requestedAt,
+    homeScore: 1,
+    awayScore: 0,
+    events: [],
+    formations: [],
+    lineups: [],
+    lengthMinutes: 90,
+    state: { code: "FT", id: 5, name: "Full Time" },
+    scores: [],
+    resultInfo: null,
+  };
+  const rpc = vi
+    .fn()
+    .mockResolvedValueOnce({
+      data: {
+        outcome: "claimed",
+        attempt,
+        input_snapshot,
+        left_snapshot: team(1),
+        right_snapshot: team(2),
+      },
+      error: null,
+    });
+  const generate = vi
+    .fn()
+    .mockResolvedValue({
+      content: { summary: { short: "Home won" }, confidence: 0.9 },
+      responseId: "resp-test",
+      inputTokens: 20,
+      outputTokens: 10,
+    });
+  const stage = vi.fn().mockResolvedValue(undefined);
+  const service = new AiAnalysisService(
+    {} as never,
+    { getClient: () => ({ rpc }) } as never,
+    {} as never,
+    {} as never,
+    { model: "model", analyzeMatch: generate, compareEntities: generate } as never,
+    {} as never,
+    { stageAiContextNotifications: stage } as never,
+  );
+  return { service, rpc, generate, stage };
+}
+
+describe.each(workerJobs)("guarded $type worker", (job) => {
+  it("does not infer again when the last allowed attempt lost its lease", async () => {
+    const { service, rpc, generate } = worker(9);
+    rpc.mockResolvedValueOnce({ data: "failed", error: null });
+    await service.process(job, metadata);
+    expect(generate).not.toHaveBeenCalled();
+    expect(rpc).toHaveBeenCalledWith(
+      "finish_ai_job_v2",
+      expect.objectContaining({
+        p_job: job,
+        p_attempt: 9,
+        p_error_code: "GENERATION_FAILED",
+        p_terminal: true,
+        p_generation: null,
+      }),
+    );
+  });
+  it("replays a hard provider refusal without calling the model again", async () => {
+    const { service, rpc, generate } = worker();
+    generate.mockRejectedValueOnce({ status: 401, code: "expired_secret_key" });
+    rpc
+      .mockRejectedValueOnce(new Error("lost reply"))
+      .mockResolvedValueOnce({ data: "already_finished", error: null })
+      .mockResolvedValueOnce({ data: { outcome: "already_finished" }, error: null });
+    await service.process(job, metadata);
+    await service.process(job, { ...metadata, deliveryCount: 2 });
+    expect(generate).toHaveBeenCalledOnce();
+    expect(rpc.mock.calls[2]).toEqual(rpc.mock.calls[1]);
+    expect(rpc).toHaveBeenCalledWith(
+      "finish_ai_job_v2",
+      expect.objectContaining({
+        p_job: job,
+        p_error_code: "OPENAI_KEY_EXPIRED",
+        p_terminal: true,
+        p_generation: null,
+      }),
+    );
+  });
+  it("submits only the claimed generation and alerts only on acknowledged match completion", async () => {
+    const { service, rpc, generate, stage } = worker();
+    rpc.mockResolvedValueOnce({ data: "completed", error: null });
+    await service.process(job, metadata);
+    expect(generate).toHaveBeenCalledOnce();
+    expect(rpc).toHaveBeenNthCalledWith(1, "claim_ai_job_v2", { p_job: job });
+    expect(rpc).toHaveBeenNthCalledWith(
+      2,
+      "finish_ai_job_v2",
+      expect.objectContaining({
+        p_job: job,
+        p_attempt: 1,
+        p_terminal: false,
+        p_error_code: null,
+        p_generation: expect.objectContaining({ model: "model", responseId: "resp-test" }),
+      }),
+    );
+    if (job.type === "analyze-match")
+      expect(stage).toHaveBeenCalledWith(42, job.analysisId, "Home won", 0.9);
+    else expect(stage).not.toHaveBeenCalled();
+  });
+  it.each(["already_finished", "stale_attempt"])(
+    "does not fan out a %s outcome",
+    async (outcome) => {
+      const { service, rpc, stage } = worker();
+      rpc.mockResolvedValueOnce({ data: outcome, error: null });
+      await service.process(job, metadata);
+      expect(stage).not.toHaveBeenCalled();
+    },
+  );
+  it.each(["already_finished", "superseded"])(
+    "does not call the model for a %s claim",
+    async (outcome) => {
+      const { service, rpc, generate } = worker();
+      rpc.mockReset().mockResolvedValue({ data: { outcome }, error: null });
+      await service.process(job, metadata);
+      expect(generate).not.toHaveBeenCalled();
+    },
+  );
+  it("leaves busy claims retriable while the first worker may still commit", async () => {
+    const { service, rpc, generate } = worker();
+    rpc.mockReset().mockResolvedValue({ data: { outcome: "in_progress" }, error: null });
+    await expect(service.process(job, metadata)).rejects.toMatchObject({ status: 503 });
+    expect(generate).not.toHaveBeenCalled();
+  });
+  it("replays an uncertain success without repeating inference or overwriting the result", async () => {
+    const { service, rpc, generate, stage } = worker();
+    rpc
+      .mockRejectedValueOnce(new Error("lost reply"))
+      .mockResolvedValueOnce({ data: "already_finished", error: null })
+      .mockResolvedValueOnce({ data: { outcome: "already_finished" }, error: null });
+    await service.process(job, metadata);
+    await service.process(job, { ...metadata, deliveryCount: 2 });
+    expect(generate).toHaveBeenCalledOnce();
+    expect(rpc.mock.calls[2]).toEqual(rpc.mock.calls[1]);
+    expect(stage).not.toHaveBeenCalled();
+  });
   it.each([
-    [1, "rate_limit_exceeded", "queued"],
-    [8, "rate_limit_exceeded", "failed"],
-    [1, "insufficient_quota", "failed"],
+    [1, "rate_limit_exceeded", "OPENAI_RATE_LIMITED", false],
+    [8, "rate_limit_exceeded", "OPENAI_RATE_LIMITED", true],
+    [1, "insufficient_quota", "OPENAI_QUOTA_EXHAUSTED", true],
+    [1, "expired_secret_key", "OPENAI_KEY_EXPIRED", true],
   ] as const)(
-    "keeps retriable delivery %i in the queue until terminal failure",
-    async (deliveryCount, code, expected) => {
-      const team = (id: number) => ({
-        team: { id, name: "Club", founded: null, shortCode: null, imageUrl: null },
-        fixtures: [],
+    "attempt %i safely stores %s before retry/ack",
+    async (attempt, code, expected, terminal) => {
+      const { service, rpc, generate, stage } = worker(attempt);
+      generate.mockRejectedValue({
+        status: code === "expired_secret_key" ? 401 : 429,
+        code,
+        message: "private-provider-text",
       });
-      const query = { update: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis() };
-      const client = {
-        from: vi.fn(() => query),
-        rpc: vi.fn().mockResolvedValue({
-          data: [{ left_snapshot: team(1), right_snapshot: team(2) }],
-          error: null,
+      rpc.mockResolvedValueOnce({ data: terminal ? "failed" : "queued", error: null });
+      const processing = service.process(job, { ...metadata, deliveryCount: 9 });
+      if (terminal) await processing;
+      else await expect(processing).rejects.toMatchObject({ message: expected, retryable: true });
+      expect(rpc).toHaveBeenNthCalledWith(
+        2,
+        "finish_ai_job_v2",
+        expect.objectContaining({
+          p_job: job,
+          p_attempt: attempt,
+          p_terminal: terminal,
+          p_error_code: expected,
+          p_generation: null,
+          p_delivery_count: 9,
         }),
-      };
-      const service = new AiAnalysisService(
-        {} as never,
-        { getClient: () => client } as never,
-        {} as never,
-        {} as never,
-        { compareEntities: vi.fn().mockRejectedValue({ status: 429, code }) } as never,
-        {} as never,
-        {} as never,
       );
-      await expect(
-        service.process(
-          {
-            type: "compare-entities",
-            entityType: "team",
-            leftId: 1,
-            rightId: 2,
-            comparisonId: "comparison",
-            generationId: "generation",
-            sourceFingerprint: "fingerprint",
-            language: "th",
-            schemaVersion: 1,
-            requestedAt: new Date().toISOString(),
-            correlationId: "correlation",
-          },
-          { deliveryCount, messageId: "message" },
-        ),
-      ).rejects.toThrow(/OPENAI_/);
-      expect(query.update).toHaveBeenCalledWith(expect.objectContaining({ status: expected }));
-      expect(query.eq).toHaveBeenCalledWith("generation_id", "generation");
-      expect(query.eq).toHaveBeenCalledWith("source_fingerprint", "fingerprint");
+      expect(JSON.stringify(rpc.mock.calls)).not.toContain("private-provider-text");
+      expect(stage).not.toHaveBeenCalled();
+    },
+  );
+  it.each([true, false])(
+    "keeps an unanswered commit retryable (provider failed %s)",
+    async (failed) => {
+      const { service, rpc, generate, stage } = worker();
+      if (failed) generate.mockRejectedValue({ status: 401, code: "expired_secret_key" });
+      rpc
+        .mockResolvedValueOnce({ data: false, error: null })
+        .mockResolvedValueOnce({ data: null, error: { message: "private storage details" } });
+      await expect(service.process(job, metadata)).rejects.toMatchObject({ status: 503 });
+      expect(generate).toHaveBeenCalledOnce();
+      expect(rpc.mock.calls[2]).toEqual(rpc.mock.calls[1]);
+      expect(stage).not.toHaveBeenCalled();
     },
   );
 });

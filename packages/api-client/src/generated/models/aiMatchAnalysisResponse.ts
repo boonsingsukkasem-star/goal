@@ -6,10 +6,12 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { AiMatchAnalysisResponseAnalysis } from "./aiMatchAnalysisResponseAnalysis";
+import type { AiMatchAnalysisResponseFailureReason } from "./aiMatchAnalysisResponseFailureReason";
 import type { AiMatchAnalysisResponseStatus } from "./aiMatchAnalysisResponseStatus";
 
 export interface AiMatchAnalysisResponse {
   analysis: AiMatchAnalysisResponseAnalysis;
+  failureReason?: AiMatchAnalysisResponseFailureReason;
   /**
    * @maximum 9007199254740991
    * @exclusiveMinimum 0

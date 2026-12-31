@@ -1,41 +1,39 @@
-import { ApiRequestError } from "@goal-app/api-client";
 import { Link } from "expo-router";
-import { useCallback, useState } from "react";
+import { useCallback } from "react";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
 
 import { goalApi } from "@/lib/api";
 import { useAuth } from "@/lib/auth/auth-context";
 
-import { useAiResult } from "@/lib/use-ai-result";
+import { AiFeedback } from "@/components/ai-feedback";
+import { aiTimestamp, useAiResult, useAiSubmission } from "@/lib/use-ai-result";
 
 export function AiMatchPanel({ fixtureId }: { fixtureId: number }) {
   const { session } = useAuth();
-  const [requesting, setRequesting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  return (
+    <MatchAnalysis
+      key={JSON.stringify([fixtureId, session?.user.id])}
+      fixtureId={fixtureId}
+      loggedIn={Boolean(session)}
+    />
+  );
+}
+
+function MatchAnalysis({ fixtureId, loggedIn }: { fixtureId: number; loggedIn: boolean }) {
   const read = useCallback(
-    () => goalApi.getAiMatchAnalysis(fixtureId, { language: "th" }),
+    (signal: AbortSignal) => goalApi.getAiMatchAnalysis(fixtureId, { language: "th" }, { signal }),
     [fixtureId],
   );
   const ai = useAiResult(read);
-  const busy = requesting || ai.pending;
-  const request = async () => {
-    setRequesting(true);
-    setError(null);
-    try {
-      await goalApi.requestAiMatchAnalysis(fixtureId, { language: "th" });
-      ai.refresh();
-    } catch (requestError) {
-      setError(
-        requestError instanceof ApiRequestError && requestError.status === 429
-          ? "ใช้สิทธิ์วิเคราะห์ครบสำหรับวันนี้แล้ว"
-          : "ส่งคำขอวิเคราะห์ไม่ได้ กรุณาลองอีกครั้ง",
-      );
-    } finally {
-      setRequesting(false);
-    }
-  };
-
-  const analysis = ai.result?.fixtureId === fixtureId ? ai.result.analysis : null;
+  const post = useAiSubmission(ai.issue);
+  const busy = post.submitting || ai.pending;
+  const issue = busy ? null : (post.issue ?? ai.issue);
+  const request = () =>
+    post.submit(
+      (signal) => goalApi.requestAiMatchAnalysis(fixtureId, { language: "th" }, { signal }),
+      ai.refresh,
+    );
+  const analysis = ai.result?.analysis ?? ai.lastCompleted?.analysis;
   return (
     <View className="mt-4 rounded-[28px] border border-accent/40 bg-surface p-6">
       <Text className="font-label text-xs tracking-[2px] text-accent">✦ AI MATCH COMPANION</Text>
@@ -43,12 +41,12 @@ export function AiMatchPanel({ fixtureId }: { fixtureId: number }) {
         อ่านเกมให้ลึกกว่าแค่สกอร์
       </Text>
 
-      {session ? (
+      {loggedIn ? (
         <Pressable
           accessibilityRole="button"
           className="mt-5 self-start rounded-full bg-accent px-5 py-3 disabled:opacity-50"
           disabled={busy}
-          onPress={request}
+          onPress={() => void request()}
         >
           <Text className="font-label text-sm text-black">
             {analysis ? "อัปเดตบทวิเคราะห์" : "วิเคราะห์เกมนี้"}
@@ -70,13 +68,7 @@ export function AiMatchPanel({ fixtureId }: { fixtureId: number }) {
           </Text>
         </View>
       )}
-      {error && <Text className="mt-4 font-body-thai text-sm text-[#FF5D73]">{error}</Text>}
-
-      {ai.error && (
-        <Pressable disabled={busy} onPress={ai.refresh}>
-          <Text className="mt-4 font-body-thai text-primary">{ai.error} · ตรวจสอบผลอีกครั้ง</Text>
-        </Pressable>
-      )}
+      <AiFeedback match issue={issue} quota={post.quota} retry={ai.refresh} />
       {!analysis ? (
         <View className="mt-5 rounded-2xl bg-background p-5">
           <Text className="text-center font-body-thai text-sm leading-6 text-muted">
@@ -85,6 +77,10 @@ export function AiMatchPanel({ fixtureId }: { fixtureId: number }) {
         </View>
       ) : (
         <View className="mt-6 gap-4">
+          <Text className="font-body-thai text-xs text-muted">
+            {busy || issue || ai.result?.status !== "completed" ? "ผลก่อนหน้า" : "วิเคราะห์เมื่อ"} ·{" "}
+            {aiTimestamp(analysis.generatedAt, false)}
+          </Text>
           <View className="rounded-2xl bg-background p-5">
             <Text className="font-label text-xs text-accent">
               MATCH SUMMARY · {Math.round(analysis.confidence * 100)}%

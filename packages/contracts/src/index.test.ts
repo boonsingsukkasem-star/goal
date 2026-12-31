@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import {
   apiErrorResponseSchema,
   aiMatchAnalysisContentSchema,
+  aiMatchAnalysisResponseSchema,
+  aiComparisonResponseSchema,
   cursorPageSchema,
   deleteAccountRequestSchema,
   footballFixtureDetailSchema,
@@ -32,6 +34,31 @@ describe("API contracts", () => {
 });
 
 describe("AI match contracts", () => {
+  it("permits only safe AI failure categories in public and owner reads", () => {
+    for (const [schema, response] of [
+      [aiMatchAnalysisResponseSchema, { fixtureId: 1, analysis: null }],
+      [
+        aiComparisonResponseSchema,
+        {
+          comparisonId: "0198b135-d9d0-7000-8000-000000000001",
+          entityType: "team",
+          leftId: 1,
+          rightId: 2,
+          language: "th",
+          result: null,
+        },
+      ],
+    ] as const) {
+      const failed = { ...response, status: "failed", updatedAt: "2026-12-31T01:00:00.000Z" };
+      expect(schema.parse({ ...failed, failureReason: "service_unavailable" })).toMatchObject({
+        failureReason: "service_unavailable",
+      });
+      expect(schema.safeParse({ ...failed, failureReason: "private-provider-text" }).success).toBe(
+        false,
+      );
+      expect(schema.safeParse(failed).success).toBe(true);
+    }
+  });
   it("rejects ratings and momentum outside explainable bounds", () => {
     const base = {
       confidence: 0.7,

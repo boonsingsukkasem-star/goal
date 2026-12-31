@@ -133,6 +133,14 @@ secret key from the [OpenAI API keys page](https://platform.openai.com/api-keys)
 Restart the local API to load changed settings. Production uses Vercel secrets and needs
 a new deployment after rotation.
 
+Match analysis and comparison share a daily user allowance measured in UTC. Reading or
+resuming a job uses no additional allowance. A confirmed provider credential or billing
+refusal returns the reserved unit to the original day. Timeouts and invalid generated
+content still count. HTTP 429 on submission means the user's own allowance is exhausted.
+The clients show a temporary service problem separately and keep any previous result dated.
+An interrupted comparison can be reopened from the same browser tab or the last signed-in
+account on the device. The saved reference contains no generated result.
+
 To enqueue today's news research in Thai and English, keep the API running and use another
 terminal:
 

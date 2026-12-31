@@ -21,7 +21,9 @@ import { NewsLanguagePicker as LanguagePicker } from "@/components/news-language
 import { goalApi } from "@/lib/api";
 import { useAuth } from "@/lib/auth/auth-context";
 
-import { useAiResult } from "@/lib/use-ai-result";
+import { AiFeedback } from "@/components/ai-feedback";
+import { aiTimestamp, useAiResult, useAiSubmission } from "@/lib/use-ai-result";
+import { readLastComparison, saveLastComparison, type LastComparison } from "@/lib/last-comparison";
 
 type ComparableItem = FootballComparisonOptionsResponseDataItem;
 
@@ -44,7 +46,7 @@ function EntitySearch({
   onSelect: (item: ComparableItem | null) => void;
   selected: ComparableItem | null;
 }) {
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(() => (selected ? itemName(selected) : ""));
   const [options, setOptions] = useState<ComparableItem[]>([]);
   const items = options.filter((candidate) => candidate.id !== excludedId);
   const kind = en ? entityType : entityType === "team" ? "ทีม" : "นักเตะ";
@@ -222,13 +224,59 @@ export default function CompareScreen() {
     language?: string;
   }>();
   const type = entityType === "player" ? "player" : "team";
-  return <CompareForm key={type} entityType={type} en={language === "en"} />;
+  const { session, loading } = useAuth();
+  const owner = session?.user.id;
+  const [saved, setSaved] = useState<LastComparison | null>(null);
+  const [restored, setRestored] = useState<LastComparison | null>(null);
+  useEffect(() => {
+    if (loading) return;
+    let active = true;
+    setRestored(null);
+    if (owner)
+      void readLastComparison(owner).then((value) => {
+        if (active) setSaved(value);
+      });
+    else setSaved(null);
+    return () => {
+      active = false;
+    };
+  }, [owner, loading]);
+  const active =
+    restored && restored.owner === owner && restored.left.entityType === type ? restored : null;
+  return (
+    <CompareForm
+      key={type + ":" + (active?.comparisonId ?? "")}
+      entityType={type}
+      en={language === "en"}
+      restored={active}
+      saved={saved?.owner === owner ? saved : null}
+      onResume={(job) => {
+        setRestored(job);
+        router.setParams({ entityType: job.left.entityType, language: job.language });
+      }}
+      onSave={setSaved}
+    />
+  );
 }
 
-function CompareForm({ entityType, en }: { entityType: "team" | "player"; en: boolean }) {
+function CompareForm({
+  entityType,
+  en,
+  restored,
+  saved,
+  onResume,
+  onSave,
+}: {
+  entityType: "team" | "player";
+  en: boolean;
+  restored: LastComparison | null;
+  saved: LastComparison | null;
+  onResume: (job: LastComparison) => void;
+  onSave: (job: LastComparison | null) => void;
+}) {
   const { session, loading } = useAuth();
-  const [left, setLeft] = useState<ComparableItem | null>(null);
-  const [right, setRight] = useState<ComparableItem | null>(null);
+  const [left, setLeft] = useState<ComparableItem | null>(restored?.left ?? null);
+  const [right, setRight] = useState<ComparableItem | null>(restored?.right ?? null);
   return (
     <SafeAreaView className="flex-1 bg-background">
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerClassName="px-5 pb-12 pt-4">
@@ -253,6 +301,18 @@ function CompareForm({ entityType, en }: { entityType: "team" | "player"; en: bo
             ? "Compare teams or players using recent match data."
             : "เปรียบเทียบทีมกับทีมหรือนักเตะกับนักเตะจากข้อมูลการแข่งขันล่าสุด"}
         </Text>
+        {saved && !left && !right && (
+          <Pressable
+            accessibilityRole="button"
+            className="mt-4 py-3"
+            onPress={() => onResume(saved)}
+          >
+            <Text className="font-body-thai text-primary">
+              {en ? "Resume last comparison" : "ดูผลเปรียบเทียบครั้งล่าสุด"} ·{" "}
+              {itemName(saved.left)} vs {itemName(saved.right)} · {saved.language.toUpperCase()}
+            </Text>
+          </Pressable>
+        )}
         <View className="mt-5 gap-4 rounded-[28px] border border-accent/40 bg-surface p-5">
           <View className="flex-row gap-2">
             {(["team", "player"] as const).map((type) => (
@@ -305,6 +365,16 @@ function CompareForm({ entityType, en }: { entityType: "team" | "player"; en: bo
         ) : session ? (
           <ComparisonRequest
             key={JSON.stringify([session.user.id, left?.id, right?.id, en])}
+            owner={session.user.id}
+            onSave={onSave}
+            resumedId={
+              restored &&
+              restored.language === (en ? "en" : "th") &&
+              left?.id === restored.left.id &&
+              right?.id === restored.right.id
+                ? restored.comparisonId
+                : null
+            }
             entityType={entityType}
             en={en}
             left={left}
@@ -332,27 +402,56 @@ function ComparisonRequest({
   en,
   left,
   right,
+  owner,
+  resumedId,
+  onSave,
 }: {
   entityType: "team" | "player";
   en: boolean;
   left: ComparableItem | null;
   right: ComparableItem | null;
+  owner: string;
+  resumedId: string | null;
+  onSave: (job: LastComparison | null) => void;
 }) {
-  const [comparisonId, setComparisonId] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
-  const [expired, setExpired] = useState(false);
+  const [comparisonId, setComparisonId] = useState(resumedId);
   const [error, setError] = useState<string | null>(null);
+  const language = en ? "en" : "th";
   const read = useMemo(
-    () => (comparisonId ? () => goalApi.getAiComparison(comparisonId) : null),
-    [comparisonId],
+    () =>
+      comparisonId && left && right
+        ? async (signal: AbortSignal) => {
+            const result = await goalApi.getAiComparison(comparisonId, { signal });
+            if (
+              result.comparisonId !== comparisonId ||
+              result.entityType !== entityType ||
+              result.language !== language ||
+              result.leftId !== left.id ||
+              result.rightId !== right.id
+            )
+              throw new ApiRequestError("Comparison not found", 404);
+            return result;
+          }
+        : null,
+    [comparisonId, entityType, left, right, language],
   );
   const ai = useAiResult(read);
-  const comparison = ai.result?.comparisonId === comparisonId ? ai.result : null;
-  const busy = submitting || ai.pending;
-  const submit = async () => {
+  const post = useAiSubmission(ai.issue);
+  const busy = post.submitting || ai.pending;
+  const issue = busy
+    ? null
+    : post.issue === "missing"
+      ? "profile-missing"
+      : (post.issue ?? ai.issue);
+  const comparison = ai.lastCompleted;
+  useEffect(() => {
+    if (ai.issue !== "missing" || !comparisonId) return;
+    onSave(null);
+    void readLastComparison(owner, comparisonId);
+  }, [ai.issue, comparisonId, owner, onSave]);
+
+  const submit = () => {
     if (busy) return;
-    setComparisonId(null);
-    setExpired(false);
     setError(null);
     if (!left || !right) {
       setError(
@@ -366,37 +465,26 @@ function ComparisonRequest({
       setError(en ? "Choose different profiles." : "ต้องเลือกสองฝั่งที่ต่างกัน");
       return;
     }
-    try {
-      setSubmitting(true);
-      const queued = await goalApi.requestAiComparison({
-        entityType,
-        language: en ? "en" : "th",
-        leftId: left.id,
-        rightId: right.id,
-      });
-      setComparisonId(queued.comparisonId);
-      ai.refresh();
-    } catch (requestError) {
-      if (requestError instanceof ApiRequestError && requestError.status === 401) {
-        setExpired(true);
-        return;
-      }
-      setError(
-        requestError instanceof ApiRequestError && requestError.status === 429
-          ? en
-            ? "Today's AI quota has been used."
-            : "ใช้สิทธิ์ AI ครบสำหรับวันนี้แล้ว"
-          : requestError instanceof ApiRequestError && requestError.status === 503
-            ? en
-              ? "AI is temporarily unavailable. You can still check recent matches below."
-              : "AI ไม่พร้อมใช้งานชั่วคราว ดูประวัติการแข่งขันด้านล่างได้"
-            : en
-              ? "Could not request a comparison. Please try again."
-              : "ส่งคำขอเปรียบเทียบไม่ได้ กรุณาลองใหม่",
-      );
-    } finally {
-      setSubmitting(false);
-    }
+    void post.submit(
+      (signal) =>
+        goalApi.requestAiComparison(
+          { entityType, language, leftId: left.id, rightId: right.id },
+          { signal },
+        ),
+      (queued) => {
+        const saved = {
+          owner,
+          comparisonId: queued.comparisonId,
+          language,
+          left,
+          right,
+        } satisfies LastComparison;
+        saveLastComparison(saved);
+        onSave(saved);
+        setComparisonId(queued.comparisonId);
+        ai.refresh();
+      },
+    );
   };
 
   return (
@@ -411,67 +499,52 @@ function ComparisonRequest({
           {busy ? (en ? "Comparing…" : "AI กำลังเปรียบเทียบ…") : "COMPARE"}
         </Text>
       </Pressable>
-      {expired && (
-        <Link className="mt-4 py-3 font-body-thai text-primary" href="/auth">
-          {en ? "Session expired · Sign in again" : "เซสชันหมดอายุ · เข้าสู่ระบบใหม่"}
-        </Link>
-      )}
       {error && <Text className="mt-4 font-body-thai text-sm text-[#FF5D73]">{error}</Text>}
-      {comparisonId &&
-        ai.error &&
-        (comparison?.status === "failed" ? (
-          <Text className="mt-4 font-body-thai text-primary">
-            {en ? "AI comparison failed. Try a new request." : ai.error}
+      <AiFeedback en={en} issue={issue} quota={post.quota} retry={ai.refresh} />
+      {left && right && comparison?.result && (
+        <View className="mt-6 gap-4">
+          <Text className="font-body-thai text-xs text-muted">
+            {busy || issue
+              ? en
+                ? "Previous result"
+                : "ผลก่อนหน้า"
+              : en
+                ? "Updated"
+                : "อัปเดตเมื่อ"}{" "}
+            · {aiTimestamp(comparison.updatedAt, en)}
           </Text>
-        ) : (
-          <Pressable accessibilityRole="button" disabled={busy} onPress={ai.refresh}>
-            <Text className="mt-4 font-body-thai text-primary">
-              {en
-                ? "Comparison not available yet · Check again"
-                : ai.error + " · ตรวจสอบผลอีกครั้ง"}
+          <View className="rounded-2xl bg-surface p-5">
+            <Text className="font-label text-xs text-accent">
+              CONFIDENCE {Math.round(comparison.result.confidence * 100)}%
             </Text>
-          </Pressable>
-        ))}
-      {!busy &&
-        !error &&
-        !ai.error &&
-        left &&
-        right &&
-        comparison?.status === "completed" &&
-        comparison.result && (
-          <View className="mt-6 gap-4">
-            <View className="rounded-2xl bg-surface p-5">
-              <Text className="font-label text-xs text-accent">
-                CONFIDENCE {Math.round(comparison.result.confidence * 100)}%
+            <Text className="mt-2 font-headline-thai text-3xl text-foreground">
+              {comparison.result.headline}
+            </Text>
+            <Text className="mt-3 font-body-thai text-sm leading-6 text-[#D9CFAC]">
+              {comparison.result.verdict}
+            </Text>
+          </View>
+          {comparison.result.dimensions.map((dimension) => (
+            <View className="rounded-2xl border border-border p-5" key={dimension.name}>
+              <Text className="font-label text-primary">{dimension.name}</Text>
+              <Text className="mt-2 font-body-thai text-sm text-foreground">
+                {itemName(left)} · {dimension.left}
               </Text>
-              <Text className="mt-2 font-headline-thai text-3xl text-foreground">
-                {comparison.result.headline}
+              <Text className="mt-1 font-body-thai text-sm text-foreground">
+                {itemName(right)} · {dimension.right}
               </Text>
-              <Text className="mt-3 font-body-thai text-sm leading-6 text-[#D9CFAC]">
-                {comparison.result.verdict}
+              <Text className="mt-3 font-body-thai text-xs leading-5 text-muted">
+                {dimension.explanation}
               </Text>
             </View>
-            {comparison.result.dimensions.map((dimension) => (
-              <View className="rounded-2xl border border-border p-5" key={dimension.name}>
-                <Text className="font-label text-primary">{dimension.name}</Text>
-                <Text className="mt-2 font-body-thai text-sm text-foreground">
-                  {itemName(left)} · {dimension.left}
-                </Text>
-                <Text className="mt-1 font-body-thai text-sm text-foreground">
-                  {itemName(right)} · {dimension.right}
-                </Text>
-                <Text className="mt-3 font-body-thai text-xs leading-5 text-muted">
-                  {dimension.explanation}
-                </Text>
-              </View>
-            ))}
-            {comparison.result.caveats.map((note, index) => (
-              <Text className="font-body-thai text-sm text-muted" key={index}>
-                {en ? "Caveat" : "ข้อจำกัด"} · {note}
-              </Text>
-            ))}
-          </View>
-        )}
+          ))}
+          {comparison.result.caveats.map((note, index) => (
+            <Text className="font-body-thai text-sm text-muted" key={index}>
+              {en ? "Caveat" : "ข้อจำกัด"} · {note}
+            </Text>
+          ))}
+        </View>
+      )}
     </>
   );
 }

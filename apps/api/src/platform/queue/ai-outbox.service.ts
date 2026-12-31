@@ -57,17 +57,23 @@ export class AiOutboxService {
     return this.dispatch(limit);
   }
 
-  async retryComparison(comparisonId: string, generationId: string): Promise<void> {
-    const eventKey = `ai-comparison:${comparisonId}:${generationId}:v1`;
-    // Most queued comparisons have already reached the worker queue. Inspect
+  retryMatch(analysisId: string, generationId: string): Promise<void> {
+    return this.retryEvent(`ai-analysis:${analysisId}:${generationId}:v1`);
+  }
+
+  retryComparison(comparisonId: string, generationId: string): Promise<void> {
+    return this.retryEvent(`ai-comparison:${comparisonId}:${generationId}:v1`);
+  }
+
+  private async retryEvent(eventKey: string): Promise<void> {
+    // Most queued requests have already reached the worker queue. Inspect
     // only due, unpublished work before taking the dispatcher's write lease.
     const { data, error } = await this.supabase
       .getClient()
-      .rpc("get_pending_ai_outbox", { p_limit: 100 })
-      .eq("event_key", eventKey);
+      .rpc("get_due_ai_outbox_event", { p_event_key: eventKey });
     if (error) throw new ServiceUnavailableException("AI outbox is unavailable");
     if (!data?.length) return;
-    await this.dispatch(100, eventKey);
+    await this.dispatch(1, eventKey);
   }
 
   private async dispatch(limit: number, eventKey?: string): Promise<AiOutboxDispatchResult> {
@@ -85,33 +91,37 @@ export class AiOutboxService {
     let failed = 0;
     let published = 0;
     try {
-      const pending = client.rpc("get_pending_ai_outbox", { p_limit: limit });
-      const { data, error } = await (eventKey ? pending.eq("event_key", eventKey) : pending);
+      const { data, error } = await (eventKey
+        ? client.rpc("get_due_ai_outbox_event", { p_event_key: eventKey })
+        : client.rpc("get_pending_ai_outbox", { p_limit: limit }));
       if (error) throw new ServiceUnavailableException("AI outbox is unavailable");
       for (const row of (data ?? []) as OutboxRow[]) {
         if (eventKey && row.event_key !== eventKey) continue;
         attempted += 1;
+        let message = "AI_QUEUE_PAYLOAD_INVALID";
         try {
           const payload = aiAnalysisJobSchema.parse(row.payload);
+          message = "AI_QUEUE_PUBLISH_FAILED";
           const result = await this.queue.publish(queueNames.aiAnalysis, payload, {
             idempotencyKey: row.event_key,
             retentionSeconds: 24 * 60 * 60,
           });
-          const { error: markError } = await client.rpc("mark_ai_outbox_published", {
+          message = "AI_QUEUE_ACK_UNCONFIRMED";
+          const { error: markError, data: marked } = await client.rpc("mark_ai_outbox_published", {
             p_message_id: result.messageId ?? "accepted-without-message-id",
             p_outbox_id: row.outbox_id,
           });
-          if (markError) throw new ServiceUnavailableException("AI outbox acknowledgement failed");
+          if (markError || marked !== true)
+            throw new ServiceUnavailableException("AI outbox acknowledgement failed");
           published += 1;
-        } catch (error) {
+        } catch {
           failed += 1;
-          const message = error instanceof Error ? error.message : "Unknown AI outbox error";
           const { error: recordError } = await client.rpc("record_ai_outbox_publish_failure", {
             p_error_message: message,
             p_outbox_id: row.outbox_id,
           });
           if (recordError) {
-            this.logger.error({ error: recordError.message, outboxId: row.outbox_id });
+            this.logger.error({ error: "AI_QUEUE_BACKOFF_UNCONFIRMED", outboxId: row.outbox_id });
           }
           this.logger.warn({
             attempt: row.publish_attempts + 1,
@@ -127,7 +137,7 @@ export class AiOutboxService {
         p_lock_key: "dispatcher:ai-outbox",
         p_owner_token: ownerToken,
       });
-      if (error) this.logger.error({ error: error.message, ownerToken });
+      if (error) this.logger.error({ error: "AI_QUEUE_RELEASE_UNCONFIRMED" });
     }
   }
 }

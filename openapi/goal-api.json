@@ -2984,6 +2984,10 @@
             "type": "string",
             "enum": ["team", "player"]
           },
+          "failureReason": {
+            "type": "string",
+            "enum": ["service_unavailable", "generation_failed"]
+          },
           "language": {
             "type": "string",
             "enum": ["th", "en"]
@@ -3318,6 +3322,10 @@
                 "type": "null"
               }
             ]
+          },
+          "failureReason": {
+            "type": "string",
+            "enum": ["service_unavailable", "generation_failed"]
           },
           "fixtureId": {
             "type": "integer",

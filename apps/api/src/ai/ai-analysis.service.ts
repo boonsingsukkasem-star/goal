@@ -37,6 +37,21 @@ export const AI_MAX_DELIVERIES = 8;
 export const AI_MATCH_PROMPT_VERSION = "match-companion-v1";
 export const AI_COMPARE_PROMPT_VERSION = "entity-compare-v1";
 type DataRow = Record<string, unknown>;
+
+// Public match reads and private comparisons never expose provider or account details.
+function failureStatus(row: DataRow | null) {
+  if (row?.status !== "failed") return {};
+  const unavailable = [
+    "OPENAI_ACCESS_DENIED",
+    "OPENAI_KEY_INVALID",
+    "OPENAI_KEY_EXPIRED",
+    "OPENAI_QUOTA_EXHAUSTED",
+    "OPENAI_RATE_LIMITED",
+    "OPENAI_TIMEOUT",
+    "OPENAI_UNAVAILABLE",
+  ].includes(String(row.error_code));
+  return { failureReason: unavailable ? "service_unavailable" : "generation_failed" };
+}
 const count = z.number().int().nonnegative().nullish();
 const comparisonStats = z.object({
   games: z
@@ -74,7 +89,7 @@ export interface AiAnalysisMetadata {
 @Injectable()
 export class AiAnalysisService {
   private readonly logger = new Logger("AiAnalysis");
-  private readonly nextComparisonRetry = new Map<string, number>();
+  private readonly nextOutboxRetry = new Map<string, number>();
   constructor(
     @Inject(ConfigService) private readonly config: ConfigService<Environment, true>,
     @Inject(SupabaseAdminService) private readonly supabase: SupabaseAdminService,
@@ -86,10 +101,13 @@ export class AiAnalysisService {
   ) {}
 
   async getMatchAnalysis(fixtureId: number, language: AiLanguage) {
+    assertPositiveId(fixtureId, "fixtureId");
     const { data, error } = await this.supabase
       .getClient()
       .from("ai_match_analyses")
-      .select("*")
+      .select(
+        "id,generation_id,status,error_code,updated_at,result,generated_at,model,prompt_version,source_updated_at",
+      )
       .eq("fixture_id", fixtureId)
       .eq("language", language)
       .order("updated_at", { ascending: false })
@@ -108,6 +126,7 @@ export class AiAnalysisService {
 
     const rows = (data ?? []) as DataRow[];
     const row = rows[0] ?? null;
+    if (row) await this.recoverQueuedJob("match", row);
     const completed = rows.find(
       (candidate) => candidate.status === "completed" && candidate.result,
     );
@@ -124,6 +143,7 @@ export class AiAnalysisService {
       : null;
     return aiMatchAnalysisResponseSchema.parse({
       analysis,
+      ...failureStatus(row),
       fixtureId,
       status: row?.status ?? null,
       updatedAt: row ? new Date(String(row.updated_at)).toISOString() : null,
@@ -131,6 +151,7 @@ export class AiAnalysisService {
   }
 
   async requestMatchAnalysis(fixtureId: number, language: AiLanguage, principal: AuthPrincipal) {
+    assertPositiveId(fixtureId, "fixtureId");
     const { data, error } = await this.reserveMatchWithSnapshot(fixtureId, language, principal);
     if (error?.code === "P0002") throw new NotFoundException("Fixture not found");
     if (error) throw new ServiceUnavailableException("Unable to reserve AI analysis");
@@ -155,40 +176,67 @@ export class AiAnalysisService {
     job: QueueJobData[typeof queueNames.aiAnalysis],
     metadata: AiAnalysisMetadata,
   ): Promise<void> {
-    if (job.type === "compare-entities") {
-      await this.processComparison(job, metadata);
+    const { data, error } = await this.supabase.getClient().rpc("claim_ai_job_v2", { p_job: job });
+    const claim = data as DataRow | null;
+    if (error || !claim) throw new ServiceUnavailableException("Unable to claim AI job");
+    if (claim.outcome === "already_finished" || claim.outcome === "superseded") return;
+    const attempt = claim.attempt;
+    if (
+      claim.outcome !== "claimed" ||
+      typeof attempt !== "number" ||
+      !Number.isSafeInteger(attempt) ||
+      attempt < 1
+    ) {
+      // A busy lease can also be a lost claim reply. Redeliver until the
+      // first worker commits or the lease expires.
+      throw new ServiceUnavailableException("AI job claim was not acknowledged");
+    }
+
+    let generation: Awaited<
+      ReturnType<OpenAiFootballService["analyzeMatch" | "compareEntities"]>
+    > | null = null;
+    let failure: ReturnType<typeof sanitizeAiJobError> | null = null;
+    try {
+      // Database retries and duplicate deliveries do not consume model attempts.
+      if (attempt > AI_MAX_DELIVERIES) throw new Error("AI attempt budget exhausted");
+      generation =
+        job.type === "compare-entities"
+          ? await this.processComparison(job, claim)
+          : await this.openai.analyzeMatch(
+              footballFixtureDetailSchema.parse(claim.input_snapshot),
+              job.language,
+            );
+    } catch (cause) {
+      failure = sanitizeAiJobError(cause);
+    }
+
+    // Never convert a storage failure into a provider failure. A lost response
+    // may mean that the result and any terminal evidence already committed.
+    const terminal = failure !== null && (!failure.retryable || attempt >= AI_MAX_DELIVERIES);
+    const outcome = await this.finishAiJob({
+      p_job: job,
+      p_attempt: attempt,
+      p_message_id: metadata.messageId,
+      p_delivery_count: metadata.deliveryCount,
+      p_generation: generation ? { ...generation, model: this.openai.model } : null,
+      p_error_code: failure?.message ?? null,
+      p_terminal: terminal,
+    });
+    if (outcome === "already_finished" || outcome === "stale_attempt") return;
+    if (failure && outcome === "queued" && !terminal) throw failure;
+    if (failure && outcome === "failed" && terminal) {
+      this.logger.warn({
+        status: "dead_lettered",
+        messageId: metadata.messageId,
+        attempt,
+        error: failure.message,
+      });
       return;
     }
-    const client = this.supabase.getClient();
-    const { data: claimedRows, error: claimError } = await client.rpc("claim_ai_match_analysis", {
-      p_analysis_id: job.analysisId,
-      p_generation_id: job.generationId,
-      p_source_updated_at: job.sourceUpdatedAt,
-    });
-    if (claimError) throw new ServiceUnavailableException("Unable to claim AI analysis");
-    const claimed = (claimedRows as DataRow[] | null)?.[0];
-    if (!claimed) return;
-
-    try {
-      const fixture = footballFixtureDetailSchema.parse(claimed.input_snapshot);
-      const generation = await this.openai.analyzeMatch(fixture, job.language);
-      const generatedAt = new Date().toISOString();
-      const { error } = await client
-        .from("ai_match_analyses")
-        .update({
-          error_code: null,
-          generated_at: generatedAt,
-          input_tokens: generation.inputTokens,
-          model: this.openai.model,
-          output_tokens: generation.outputTokens,
-          provider_response_id: generation.responseId,
-          result: generation.content,
-          status: "completed",
-        })
-        .eq("id", job.analysisId)
-        .eq("generation_id", job.generationId)
-        .eq("source_updated_at", job.sourceUpdatedAt);
-      if (error) throw new ServiceUnavailableException("Unable to save AI analysis");
+    if (outcome !== "completed" || !generation) {
+      throw new ServiceUnavailableException("AI job outcome was not acknowledged");
+    }
+    if (job.type === "analyze-match" && "summary" in generation.content) {
       await this.notifications
         .stageAiContextNotifications(
           job.fixtureId,
@@ -196,29 +244,9 @@ export class AiAnalysisService {
           generation.content.summary.short,
           generation.content.confidence,
         )
-        .catch((notificationError: unknown) =>
-          this.logger.warn({
-            analysisId: job.analysisId,
-            error:
-              notificationError instanceof Error
-                ? notificationError.message
-                : "Unknown notification staging error",
-            status: "notification_outbox_pending",
-          }),
+        .catch(() =>
+          this.logger.warn({ analysisId: job.analysisId, status: "notification_outbox_pending" }),
         );
-    } catch (error) {
-      const failure = sanitizeAiJobError(error);
-      await client
-        .from("ai_match_analyses")
-        .update({
-          error_code: failure.message,
-          status:
-            failure.retryable && metadata.deliveryCount < AI_MAX_DELIVERIES ? "queued" : "failed",
-        })
-        .eq("id", job.analysisId)
-        .eq("generation_id", job.generationId)
-        .eq("source_updated_at", job.sourceUpdatedAt);
-      throw failure;
     }
   }
 
@@ -309,33 +337,17 @@ export class AiAnalysisService {
     const { data, error } = await this.userData
       .getClient(principal)
       .from("ai_comparisons")
-      .select("id,generation_id,entity_type,language,left_id,right_id,status,result,updated_at")
+      .select(
+        "id,generation_id,entity_type,language,left_id,right_id,status,error_code,result,updated_at",
+      )
       .eq("id", comparisonId)
       .maybeSingle();
     if (error) throw new ServiceUnavailableException("AI comparison is unavailable");
     if (!data) throw new NotFoundException("AI comparison not found");
-    const now = Date.now();
-    if (
-      data.status === "queued" &&
-      now - Date.parse(data.updated_at) >= 20_000 &&
-      (this.nextComparisonRetry.get(data.generation_id) ?? 0) <= now
-    ) {
-      // The owner poll may recover a missed queue handoff before the daily cron.
-      // Never reserve another generation or re-run work already with a worker.
-      for (const [key, until] of this.nextComparisonRetry) {
-        if (until <= now) this.nextComparisonRetry.delete(key);
-      }
-      if (this.nextComparisonRetry.size < 100) {
-        this.nextComparisonRetry.set(data.generation_id, now + 30_000);
-        try {
-          await this.outbox.retryComparison(data.id, data.generation_id);
-        } catch {
-          this.logger.warn({ comparisonId, status: "comparison_outbox_pending" });
-        }
-      }
-    }
+    await this.recoverQueuedJob("comparison", data);
     return aiComparisonResponseSchema.parse({
       comparisonId: data.id,
+      ...failureStatus(data),
       entityType: data.entity_type,
       language: data.language,
       leftId: data.left_id,
@@ -346,63 +358,60 @@ export class AiAnalysisService {
     });
   }
 
+  private async recoverQueuedJob(kind: "match" | "comparison", row: DataRow) {
+    const now = Date.now();
+    const generationId = String(row.generation_id);
+    if (
+      row.status !== "queued" ||
+      !(now - Date.parse(String(row.updated_at)) >= 20_000) ||
+      (this.nextOutboxRetry.get(generationId) ?? 0) > now
+    )
+      return;
+    // Polls may recover only a due, unpublished handoff for this generation.
+    for (const [key, until] of this.nextOutboxRetry) {
+      if (until <= now) this.nextOutboxRetry.delete(key);
+    }
+    if (this.nextOutboxRetry.size >= 100) return;
+    this.nextOutboxRetry.set(generationId, now + 30_000);
+    try {
+      if (kind === "match") await this.outbox.retryMatch(String(row.id), generationId);
+      else await this.outbox.retryComparison(String(row.id), generationId);
+    } catch {
+      this.logger.warn({ kind, status: "ai_outbox_pending" });
+    }
+  }
+
   private async processComparison(
     job: Extract<QueueJobData[typeof queueNames.aiAnalysis], { type: "compare-entities" }>,
-    metadata: AiAnalysisMetadata,
-  ): Promise<void> {
+    claim: DataRow,
+  ) {
+    const schema = job.entityType === "team" ? footballTeamProfileSchema : comparisonPlayer;
+    return this.openai.compareEntities(
+      job.entityType,
+      schema.parse(claim.left_snapshot),
+      schema.parse(claim.right_snapshot),
+      job.language,
+    );
+  }
+
+  private async finishAiJob(args: DataRow): Promise<string> {
     const client = this.supabase.getClient();
-    const { data: claimedRows, error: claimError } = await client.rpc("claim_ai_comparison", {
-      p_comparison_id: job.comparisonId,
-      p_generation_id: job.generationId,
-      p_source_fingerprint: job.sourceFingerprint,
-    });
-    if (claimError) throw new ServiceUnavailableException("Unable to claim AI comparison");
-    const claimed = (claimedRows as DataRow[] | null)?.[0];
-    if (!claimed) return;
-    try {
-      const left =
-        job.entityType === "team"
-          ? footballTeamProfileSchema.parse(claimed.left_snapshot)
-          : comparisonPlayer.parse(claimed.left_snapshot);
-      const right =
-        job.entityType === "team"
-          ? footballTeamProfileSchema.parse(claimed.right_snapshot)
-          : comparisonPlayer.parse(claimed.right_snapshot);
-      const generation = await this.openai.compareEntities(
-        job.entityType,
-        left,
-        right,
-        job.language,
-      );
-      const { error } = await client
-        .from("ai_comparisons")
-        .update({
-          error_code: null,
-          input_tokens: generation.inputTokens,
-          model: this.openai.model,
-          output_tokens: generation.outputTokens,
-          provider_response_id: generation.responseId,
-          result: generation.content,
-          status: "completed",
-        })
-        .eq("id", job.comparisonId)
-        .eq("generation_id", job.generationId)
-        .eq("source_fingerprint", job.sourceFingerprint);
-      if (error) throw new ServiceUnavailableException("Unable to save AI comparison");
-    } catch (error) {
-      const failure = sanitizeAiJobError(error);
-      await client
-        .from("ai_comparisons")
-        .update({
-          error_code: failure.message,
-          status:
-            failure.retryable && metadata.deliveryCount < AI_MAX_DELIVERIES ? "queued" : "failed",
-        })
-        .eq("id", job.comparisonId)
-        .eq("generation_id", job.generationId)
-        .eq("source_fingerprint", job.sourceFingerprint);
-      throw failure;
+    for (let write = 1; write <= 2; write++) {
+      try {
+        const { data, error } = await client.rpc("finish_ai_job_v2", args);
+        if (
+          !error &&
+          typeof data === "string" &&
+          ["completed", "failed", "queued", "already_finished", "stale_attempt"].includes(data)
+        ) {
+          return data;
+        }
+      } catch {
+        // Replay only the fenced write with the original generation and attempt.
+      }
+      this.logger.warn({ status: "ai_job_write_unconfirmed", messageId: args.p_message_id, write });
     }
+    throw new ServiceUnavailableException("AI job storage is unavailable");
   }
 
   async recordDeadLetter(
@@ -471,11 +480,8 @@ export class AiAnalysisService {
   private async dispatchOutboxSafely(): Promise<void> {
     try {
       await this.outbox.dispatchPending();
-    } catch (error) {
-      this.logger.warn({
-        error: error instanceof Error ? error.message : "Unknown AI outbox dispatch error",
-        status: "outbox_pending",
-      });
+    } catch {
+      this.logger.warn({ status: "outbox_pending" });
     }
   }
 }

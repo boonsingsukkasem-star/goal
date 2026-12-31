@@ -29,8 +29,8 @@ export default async function MatchPage({
     throw error;
   }
   const ai = await goalApi()
-    .getAiMatchAnalysis(id, { language: "th" })
-    .catch(() => ({ analysis: null, fixtureId: id, status: null, updatedAt: null }) as const);
+    .getAiMatchAnalysis(id, { language: "th" }, { signal: AbortSignal.timeout(8_000) })
+    .catch(() => null);
   const newsLanguage = (await searchParams).newsLanguage === "en" ? "en" : "th";
   const relatedNews = await goalApi()
     .listMatchRelatedNews(id, { language: newsLanguage, limit: 4 })

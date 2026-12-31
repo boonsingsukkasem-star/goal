@@ -56,7 +56,7 @@ export class LocalWorkerQueue {
         const delay = retryDelay(topic, deliveryCount, cause);
         if (
           failure?.retryable !== false &&
-          (topic === "news-ingestion" || deliveryCount < 8) &&
+          (ai || deliveryCount < 8) &&
           Date.now() + delay * 1000 < expires
         ) {
           writeStructuredLog("warn", "LocalQueue", {
@@ -68,7 +68,7 @@ export class LocalWorkerQueue {
           return;
         }
         try {
-          if (!worker.recordDeadLetter || (topic === "news-ingestion" && failure?.retryable)) {
+          if (!worker.recordDeadLetter || (ai && failure?.retryable)) {
             writeStructuredLog("error", "LocalQueue", { event: "job_unacknowledged", ...metadata });
             return;
           }

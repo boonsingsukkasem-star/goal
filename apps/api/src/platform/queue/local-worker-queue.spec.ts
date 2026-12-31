@@ -134,6 +134,22 @@ describe("standalone development queue", () => {
       expect.objectContaining({ message: "NOTIFICATION_JOB_FAILED" }),
     );
   });
+  it("lets the AI ledger decide terminal status even after repeated storage outages", async () => {
+    const { publisher, handlers } = setup();
+    const worker = handlers["ai-analysis"];
+    for (let i = 0; i < 8; i++) worker.process.mockRejectedValueOnce(new Error("storage down"));
+    const { messageId } = await publisher.publish("ai-analysis", jobs["ai-analysis"], {
+      idempotencyKey: "ai",
+      retentionSeconds: 24 * 60 * 60,
+    });
+    await vi.runAllTimersAsync();
+    expect(worker.process).toHaveBeenCalledTimes(9);
+    expect(worker.process).toHaveBeenLastCalledWith(
+      jobs["ai-analysis"],
+      expect.objectContaining({ messageId, deliveryCount: 9 }),
+    );
+    expect(worker.recordDeadLetter).not.toHaveBeenCalled();
+  });
   it("honors a football provider retry delay and cancels outstanding timers on shutdown", async () => {
     const { publisher, handlers } = setup();
     const worker = handlers["football-sync"];

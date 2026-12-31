@@ -8,6 +8,7 @@ import {
   useState,
 } from "react";
 
+import { readLastComparison } from "@/lib/last-comparison";
 import { getSupabaseClient, registerSessionAutoRefresh } from "./supabase";
 
 interface AuthContextValue {
@@ -42,6 +43,11 @@ export function AuthProvider({ children }: PropsWithChildren) {
       unregisterRefresh();
     };
   }, [supabase]);
+
+  const owner = session?.user.id;
+  useEffect(() => {
+    if (!loading) void readLastComparison(owner);
+  }, [loading, owner]);
 
   const value = useMemo(
     () => ({ configured: Boolean(supabase), loading, session }),

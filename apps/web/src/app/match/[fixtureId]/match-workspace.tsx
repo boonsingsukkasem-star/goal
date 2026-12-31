@@ -19,9 +19,10 @@ import {
   Flash as Zap,
 } from "iconoir-react";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
-import { pollAiResult } from "@/components/ai/poll-ai-result";
+import { aiUnavailable, pollAiResult } from "@/components/ai/poll-ai-result";
+import { reservationTimeout, useAiReservation } from "@/components/ai/use-ai-reservation";
 import { StatePanel } from "@/components/shared/state-panel";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -211,63 +212,120 @@ export function MatchWorkspace({
   initialAi,
 }: {
   fixture: FootballFixtureDetail;
-  initialAi: AiMatchAnalysisResponse;
+  initialAi: AiMatchAnalysisResponse | null;
 }) {
   const [activeTab, setActiveTab] = useState<MatchTab>("overview");
   const [localAi, setLocalAi] = useState<AiMatchAnalysisResponse | null>(null);
-  const ai = freshestAnalysis(initialAi, localAi);
+  const ai = initialAi ? freshestAnalysis(initialAi, localAi) : localAi;
+  const updatedAt = ai?.updatedAt ?? null;
   const [signedIn, setSignedIn] = useState(false);
-  const [requesting, setRequesting] = useState(false);
+  const [quota, setQuota] = useState<number | null>(null);
+  const owner = useRef<string | null>(null);
+  const { requesting, reserve, cancel } = useAiReservation();
   const [error, setError] = useState<string | null>(null);
-  const [requested, setRequested] = useState(false);
+  const [requestedAt, setRequestedAt] = useState<string | null | undefined>();
   const [timedOutAt, setTimedOutAt] = useState<string | null | undefined>();
-  const timedOut = timedOutAt !== undefined && timedOutAt === ai.updatedAt;
-  const polling = requested || (!timedOut && (ai.status === "queued" || ai.status === "running"));
+  const timedOut = timedOutAt !== undefined && timedOutAt === updatedAt;
+  // A newer terminal server result supersedes even a hung client-side GET.
+  const polling =
+    requestedAt === updatedAt ||
+    (!timedOut && (ai?.status === "queued" || ai?.status === "running"));
+  const serviceUnavailable = ai?.status === "failed" && ai.failureReason === "service_unavailable";
 
   useEffect(() => {
     const supabase = configureClient();
-    const listener = supabase?.auth.onAuthStateChange((_event, session) =>
-      setSignedIn(Boolean(session)),
-    );
-    return () => listener?.data.subscription.unsubscribe();
-  }, []);
+    const listener = supabase?.auth.onAuthStateChange((_event, session) => {
+      const userId = session?.user.id ?? null;
+      if (owner.current !== userId) {
+        setQuota(null);
+        cancel();
+        setError(null);
+        owner.current = userId;
+      }
+      setSignedIn(Boolean(session));
+    });
+    return () => {
+      owner.current = null;
+      listener?.data.subscription.unsubscribe();
+    };
+  }, [cancel]);
 
   useEffect(() => {
     if (!polling) return;
     return pollAiResult(
       (signal) => getAiMatchAnalysis(fixture.id, { language: "th" }, { signal }),
       (result) => {
+        if (result.status === "failed" && result.failureReason === "service_unavailable") {
+          setQuota(null);
+        }
         setLocalAi(result);
-        setRequested(false);
+        setRequestedAt(undefined);
         setTimedOutAt(undefined);
         setError(null);
       },
       () => {
-        setRequested(false);
-        setTimedOutAt(ai.updatedAt);
+        setRequestedAt(undefined);
+        setTimedOutAt(updatedAt);
+      },
+      (cause) => {
+        if (!(cause instanceof ApiRequestError) || ![401, 403, 404].includes(cause.status))
+          return false;
+        setRequestedAt(undefined);
+        setTimedOutAt(updatedAt);
+        if (cause.status === 401 || cause.status === 403) {
+          setSignedIn(false);
+          setQuota(null);
+        }
+        setError(cause.status === 404 ? "ไม่พบแมตช์นี้" : "กรุณาเข้าสู่ระบบใหม่ก่อนใช้ AI Tactics");
+        return true;
       },
     );
-  }, [polling, fixture.id, ai.updatedAt]);
+  }, [polling, fixture.id, updatedAt]);
 
   const requestAnalysis = async () => {
-    setRequesting(true);
+    if (requesting || polling) return;
     setError(null);
-    try {
-      configureClient();
-      await requestAiMatchAnalysis(fixture.id, { language: "th" });
+    if (timedOut || !ai) {
       setTimedOutAt(undefined);
-      setRequested(true);
-    } catch (requestError) {
-      setError(
-        requestError instanceof ApiRequestError && requestError.status === 429
-          ? "ใช้สิทธิ์วิเคราะห์ครบสำหรับวันนี้แล้ว"
-          : requestError instanceof ApiRequestError && requestError.status === 401
-            ? "กรุณาเข้าสู่ระบบใหม่ก่อนใช้ AI Tactics"
-            : "ส่งคำขอวิเคราะห์ไม่ได้ กรุณาลองอีกครั้ง",
-      );
-    } finally {
-      setRequesting(false);
+      setRequestedAt(updatedAt);
+      return;
     }
+    if (!owner.current) return;
+    await reserve(
+      (signal) => {
+        configureClient();
+        return requestAiMatchAnalysis(fixture.id, { language: "th" }, { signal });
+      },
+      (reservation) => {
+        setQuota(reservation.quotaRemaining);
+        setTimedOutAt(undefined);
+        setRequestedAt(updatedAt);
+      },
+      (requestError) => {
+        if (requestError === reservationTimeout) {
+          setQuota(null);
+          setTimedOutAt(updatedAt);
+          setError(reservationTimeout);
+          return;
+        }
+        if (requestError instanceof ApiRequestError && requestError.status === 401) {
+          setSignedIn(false);
+          setQuota(null);
+        }
+        if (requestError instanceof ApiRequestError && requestError.status === 429) setQuota(0);
+        setError(
+          requestError instanceof ApiRequestError && requestError.status === 429
+            ? "ใช้สิทธิ์วิเคราะห์ครบสำหรับวันนี้แล้ว"
+            : requestError instanceof ApiRequestError && requestError.status === 401
+              ? "กรุณาเข้าสู่ระบบใหม่ก่อนใช้ AI Tactics"
+              : requestError instanceof ApiRequestError && requestError.status === 404
+                ? "ไม่พบแมตช์นี้"
+                : requestError instanceof ApiRequestError && requestError.status === 503
+                  ? aiUnavailable
+                  : "ส่งคำขอวิเคราะห์ไม่ได้ กรุณาลองอีกครั้ง",
+        );
+      },
+    );
   };
 
   return (
@@ -299,18 +357,24 @@ export function MatchWorkspace({
       </TabsContent>
       <TabsContent value="ai">
         <AiTacticsPanel
-          analysis={ai.analysis}
+          analysis={ai?.analysis ?? null}
           error={
             error ??
             (timedOut && !requesting
-              ? "การวิเคราะห์ใช้เวลานานกว่าปกติ กรุณาลองอีกครั้ง"
-              : ai.status === "failed" && !requesting && !polling
-                ? "วิเคราะห์แมตช์ไม่สำเร็จ กรุณาลองอีกครั้ง"
-                : null)
+              ? "ยังไม่ได้รับผลวิเคราะห์ ตรวจสอบงานเดิมได้โดยไม่ใช้สิทธิ์เพิ่ม"
+              : !ai && !polling
+                ? "โหลดบทวิเคราะห์ไม่ได้ กรุณาตรวจสอบผลอีกครั้ง"
+                : ai?.status === "failed" && !requesting && !polling
+                  ? serviceUnavailable
+                    ? aiUnavailable
+                    : "วิเคราะห์แมตช์ไม่สำเร็จ กรุณาลองอีกครั้ง"
+                  : null)
           }
           fixture={fixture}
           isWorking={requesting || polling}
           onRequest={() => void requestAnalysis()}
+          quota={serviceUnavailable && !polling ? null : quota}
+          recheck={(timedOut || !ai) && (signedIn || !error)}
           signedIn={signedIn}
         />
       </TabsContent>
@@ -619,6 +683,8 @@ function AiTacticsPanel({
   fixture,
   isWorking,
   onRequest,
+  quota,
+  recheck,
   signedIn,
 }: {
   analysis: Analysis | null;
@@ -626,11 +692,19 @@ function AiTacticsPanel({
   fixture: FootballFixtureDetail;
   isWorking: boolean;
   onRequest: () => void;
+  quota: number | null;
+  recheck: boolean;
   signedIn: boolean;
 }) {
   return (
     <div className="grid grid-cols-1 gap-4 py-6 lg:grid-cols-12">
       <div className="flex flex-col gap-4 lg:col-span-8">
+        {analysis ? (
+          <p className="text-xs text-muted-foreground">
+            {isWorking || recheck || error ? "บทวิเคราะห์ก่อนหน้า" : "วิเคราะห์เมื่อ"}{" "}
+            <time dateTime={analysis.generatedAt}>{formatKickoff(analysis.generatedAt)}</time>
+          </p>
+        ) : null}
         {fixture.momentum.length > 0 || analysis?.momentum.length ? (
           <MomentumChart analysis={analysis} fixture={fixture} />
         ) : null}
@@ -643,6 +717,8 @@ function AiTacticsPanel({
         fixture={fixture}
         isWorking={isWorking}
         onRequest={onRequest}
+        quota={quota}
+        recheck={recheck}
         signedIn={signedIn}
       />
     </div>
@@ -893,6 +969,8 @@ function AiLiveFeed({
   fixture,
   isWorking,
   onRequest,
+  quota,
+  recheck,
   signedIn,
 }: {
   analysis: Analysis | null;
@@ -900,6 +978,8 @@ function AiLiveFeed({
   fixture: FootballFixtureDetail;
   isWorking: boolean;
   onRequest: () => void;
+  quota: number | null;
+  recheck: boolean;
   signedIn: boolean;
 }) {
   const items = [
@@ -995,7 +1075,7 @@ function AiLiveFeed({
             <AlertDescription className="text-current">{error}</AlertDescription>
           </Alert>
         ) : null}
-        {signedIn ? (
+        {signedIn || recheck ? (
           <Button className="w-full rounded-none" disabled={isWorking} onClick={onRequest}>
             {isWorking ? (
               <>
@@ -1003,7 +1083,12 @@ function AiLiveFeed({
               </>
             ) : (
               <>
-                <RefreshCw /> {analysis ? "อัปเดต AI Analysis" : "วิเคราะห์แมตช์นี้"}
+                <RefreshCw />{" "}
+                {recheck
+                  ? "ตรวจสอบผลอีกครั้ง"
+                  : analysis
+                    ? "อัปเดต AI Analysis"
+                    : "วิเคราะห์แมตช์นี้"}
               </>
             )}
           </Button>
@@ -1014,6 +1099,11 @@ function AiLiveFeed({
             </Link>
           </Button>
         )}
+        {signedIn && quota != null ? (
+          <p role="status" className="mt-3 text-center text-xs text-muted-foreground">
+            สิทธิ์ AI วันนี้คงเหลือ {quota} ครั้ง
+          </p>
+        ) : null}
         <p className="mt-3 text-center text-[0.65rem] leading-5 text-muted-foreground">
           AI ใช้เฉพาะข้อมูล Match API ที่ตรวจสอบได้และอาจคลาดเคลื่อน
         </p>

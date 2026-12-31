@@ -32,9 +32,15 @@ const players = ["First Player", "Second Player"].map((displayName, index) => ({
   imageUrl: null,
   dateOfBirth: null,
 }));
+const comparisonId = "33b20524-43d8-47e6-b99d-0ba2b0094ea3";
 const done = {
   status: "completed",
-  comparisonId: "job",
+  comparisonId,
+  entityType: "player",
+  leftId: 1,
+  rightId: 2,
+  language: "th",
+  updatedAt: "2026-12-30T13:00:00Z",
   result: {
     headline: "Private verdict",
     verdict: "Analysis",
@@ -64,8 +70,11 @@ beforeEach(() => {
     return { data: { subscription: { unsubscribe: vi.fn() } } };
   });
   api.list.mockReset().mockResolvedValue({ data: players, hasMore: false, page: 1 });
-  api.profile.mockReset().mockResolvedValue({ player: players[0], recentFixtures: [] });
-  api.request.mockReset().mockResolvedValue({ comparisonId: "job", status: "queued" });
+  api.profile.mockReset().mockImplementation(async (id: number) => ({
+    player: players.find((player) => player.id === id),
+    recentFixtures: [],
+  }));
+  api.request.mockReset().mockResolvedValue({ comparisonId, status: "queued", quotaRemaining: 2 });
   api.read.mockReset().mockResolvedValue(done);
   document.body.innerHTML = '<div id="root"></div>';
   root = createRoot(document.getElementById("root")!);
@@ -100,6 +109,128 @@ async function submit() {
 }
 
 describe("comparison interactions", () => {
+  it("releases a comparison POST after 30 seconds without automatically posting again", async () => {
+    await mount();
+    let accept!: (value: unknown) => void;
+    api.request.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          accept = resolve;
+        }),
+    );
+    await submit();
+    const button = document.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+    await act(async () => vi.advanceTimersByTimeAsync(29_999));
+    expect(button.disabled).toBe(true);
+    await act(async () => vi.advanceTimersByTimeAsync(1));
+    expect(button.disabled).toBe(false);
+    expect(api.request.mock.calls[0]![1].signal.aborted).toBe(true);
+    expect(document.body.textContent).toContain("ยังยืนยันไม่ได้ว่าระบบได้รับคำขอ");
+    await act(async () => accept({ comparisonId, quotaRemaining: 99 }));
+    expect(api.read).not.toHaveBeenCalled();
+    expect(api.request).toHaveBeenCalledOnce();
+    await submit();
+    expect(document.body.textContent).toContain("Private verdict");
+  });
+
+  it("aborts an in-flight POST when switching comparison type and ignores late results", async () => {
+    await mount();
+    let accept!: (value: unknown) => void;
+    api.request.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          accept = resolve;
+        }),
+    );
+    await submit();
+    const team = [...document.querySelectorAll("button")].find(
+      (button) => button.textContent === "Team vs Team",
+    );
+    await act(async () => team!.click());
+    expect(api.request.mock.calls[0]![1].signal.aborted).toBe(true);
+    await act(async () => accept({ comparisonId, quotaRemaining: 99 }));
+    expect(api.read).not.toHaveBeenCalled();
+    expect(JSON.stringify(sessionStorage)).not.toContain(comparisonId);
+    expect(document.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it("rechecks a timed-out reservation by ID without creating another request", async () => {
+    await mount();
+    api.read.mockImplementationOnce(() => new Promise(() => {}));
+    await submit();
+    expect(document.body.textContent).toContain("สิทธิ์ AI วันนี้คงเหลือ 2 ครั้ง");
+    await act(async () => vi.advanceTimersByTimeAsync(180_000));
+    expect(api.read.mock.calls[0]![1].signal.aborted).toBe(true);
+    expect(document.body.textContent).toContain("ตรวจสอบผลอีกครั้ง");
+    await submit();
+    expect(api.request).toHaveBeenCalledOnce();
+    expect(api.read.mock.lastCall?.[0]).toBe(comparisonId);
+    expect(document.body.textContent).toContain("Private verdict");
+  });
+
+  it("distinguishes an unavailable service from personal quota and lets a later request succeed", async () => {
+    await mount();
+    api.read.mockResolvedValueOnce({
+      ...done,
+      result: null,
+      status: "failed",
+      failureReason: "service_unavailable",
+    });
+    await submit();
+    expect(document.body.textContent).toContain("บริการ AI ไม่พร้อมใช้งานชั่วคราว");
+    expect(document.body.textContent).not.toContain("สิทธิ์ AI วันนี้คงเหลือ");
+    await submit();
+    expect(api.request).toHaveBeenCalledTimes(2);
+    expect(document.body.textContent).toContain("Private verdict");
+    expect(document.body.textContent).not.toContain("ไม่พร้อมใช้งาน");
+    api.request.mockRejectedValueOnce(new ApiRequestError("private error", 429));
+    await submit();
+    expect(document.body.textContent).toContain("ใช้สิทธิ์ AI ครบสำหรับวันนี้แล้ว");
+    expect(document.body.textContent).not.toContain("สิทธิ์ AI วันนี้คงเหลือ 2 ครั้ง");
+  });
+
+  it("restores the owner's last job on reload without storing content and clears it on account change", async () => {
+    await mount();
+    await submit();
+    expect(JSON.stringify(sessionStorage)).toContain(comparisonId);
+    expect(JSON.stringify(sessionStorage)).not.toContain("Private verdict");
+    expect(JSON.stringify(sessionStorage)).not.toContain("First Player");
+    act(() => root.unmount());
+    root = createRoot(document.getElementById("root")!);
+    await mount(false);
+    expect(api.read).toHaveBeenCalledTimes(2);
+    expect(api.request).toHaveBeenCalledOnce();
+    expect(document.body.textContent).toContain("Private verdict");
+    expect(document.body.textContent).toContain("Second Player");
+    await act(async () => session("SIGNED_IN", { user: { id: "fan-b" } }));
+    expect(JSON.stringify(sessionStorage)).not.toContain(comparisonId);
+    expect(document.body.textContent).not.toContain("Private verdict");
+    expect(document.body.textContent).not.toContain("Second Player");
+  });
+
+  it("rejects a result for a different comparison pair", async () => {
+    await mount();
+    api.read.mockResolvedValueOnce({ ...done, leftId: 99 });
+    await submit();
+    expect(document.body.textContent).not.toContain("Private verdict");
+    expect(document.querySelector('[role="alert"]')).not.toBeNull();
+  });
+
+  it("labels a prior result for the same pair while refreshing, but clears it if access expires", async () => {
+    await mount();
+    await submit();
+    api.read
+      .mockResolvedValueOnce({ status: "running" })
+      .mockRejectedValueOnce(new ApiRequestError("expired", 401));
+    await submit();
+    expect(document.body.textContent).toContain("Private verdict");
+    expect(document.body.textContent).toContain("ผลเปรียบเทียบก่อนหน้า");
+    expect(document.querySelector("time")?.dateTime).toBe(done.updatedAt);
+    await act(async () => vi.advanceTimersByTimeAsync(5_000));
+    expect(document.body.textContent).not.toContain("Private verdict");
+    expect(JSON.stringify(sessionStorage)).not.toContain(comparisonId);
+  });
+
   it("selects distinct players, polls the reservation and hides the verdict on account change", async () => {
     await mount(false);
     for (const input of document.querySelectorAll<HTMLInputElement>('input[role="combobox"]')) {
@@ -171,7 +302,9 @@ describe("comparison interactions", () => {
       expect(api.list.mock.lastCall?.[0]).toMatchObject({ q: name, entityType: "team" });
       await act(async () => document.querySelector<HTMLElement>("[cmdk-item]")!.click());
     }
-    api.read.mockRejectedValueOnce(new ApiRequestError("temporarily offline", 503));
+    api.read
+      .mockRejectedValueOnce(new ApiRequestError("temporarily offline", 503))
+      .mockResolvedValueOnce({ ...done, leftId: 10, rightId: 11, entityType: "team" });
     await submit();
     expect(api.request.mock.lastCall?.[0]).toMatchObject({
       entityType: "team",

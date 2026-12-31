@@ -13,7 +13,10 @@ import {
   type FootballPlayerProfile,
   type FootballTeamProfile,
 } from "@goal-app/api-client";
-import { footballComparisonOptionSchema } from "@goal-app/contracts";
+import {
+  aiComparisonRequestResponseSchema,
+  footballComparisonOptionSchema,
+} from "@goal-app/contracts";
 import {
   Activity,
   ArrowSeparate as ArrowRightLeft,
@@ -24,7 +27,8 @@ import {
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 
-import { pollAiResult } from "@/components/ai/poll-ai-result";
+import { aiUnavailable, pollAiResult } from "@/components/ai/poll-ai-result";
+import { reservationTimeout, useAiReservation } from "@/components/ai/use-ai-reservation";
 import { FootballEntityAvatar } from "@/components/football/entity-avatar";
 import { SearchCombobox } from "@/components/shared/search-combobox";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -46,6 +50,36 @@ type ProfileState = EntityProfile | "error" | null;
 const emptyCatalogItems: FootballComparisonOptionsResponseDataItem[] = [];
 
 const pendingComparisonKey = "goal.pending-comparison";
+const lastComparisonKey = "goal.last-comparison";
+
+// Store only the owner and a validated pointer. Results always come from the
+// authenticated API, even on a reload. Storage is optional in private browsers.
+function saveComparison(owner?: string, comparisonId?: string) {
+  try {
+    if (owner && comparisonId) {
+      sessionStorage.setItem(lastComparisonKey, JSON.stringify({ owner, comparisonId }));
+    } else {
+      sessionStorage.removeItem(lastComparisonKey);
+    }
+  } catch {
+    // Comparing still works without reload recovery.
+  }
+}
+
+function savedComparison(owner: string) {
+  try {
+    const raw = sessionStorage.getItem(lastComparisonKey);
+    if (!raw) return null;
+    const saved = JSON.parse(raw);
+    if (saved.owner === owner) {
+      return aiComparisonRequestResponseSchema.shape.comparisonId.parse(saved.comparisonId);
+    }
+  } catch {
+    // Ignore malformed or unavailable session storage.
+  }
+  saveComparison();
+  return null;
+}
 
 export function pendingComparison(raw: string | null, now: number) {
   if (!raw) return null;
@@ -112,11 +146,14 @@ export function AiComparePanel({
   const [right, setRight] = useState<ComparableItem | null>(null);
   const [leftProfile, setLeftProfile] = useState<ProfileState>(null);
   const [rightProfile, setRightProfile] = useState<ProfileState>(null);
-  const [signedIn, setSignedIn] = useState(false);
+  const [userId, setUserId] = useState<string | null>(null);
+  const signedIn = Boolean(userId);
+  const [quota, setQuota] = useState<number | null>(null);
+  const [timedOut, setTimedOut] = useState(false);
   const [comparisonId, setComparisonId] = useState<string | null>(null);
   const [comparison, setComparison] = useState<AiComparisonResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [requesting, setRequesting] = useState(false);
+  const { requesting, reserve, cancel } = useAiReservation();
   const selectionVersion = useRef(0);
   const profiles = useRef<{ left?: AbortController; right?: AbortController }>({});
   const initialCatalog =
@@ -129,84 +166,134 @@ export function AiComparePanel({
     const current = profiles.current;
     let owner: string | undefined;
     const listener = supabase?.auth.onAuthStateChange((_event, session) => {
-      setSignedIn(Boolean(session));
-      if (owner !== session?.user.id) {
+      setUserId(session?.user.id ?? null);
+      if (!session || owner !== session.user.id) {
+        if (owner || !session) {
+          saveComparison();
+          current.left?.abort();
+          current.right?.abort();
+          setLeft(null);
+          setRight(null);
+          setLeftProfile(null);
+          setRightProfile(null);
+        }
         owner = session?.user.id;
+        setQuota(null);
+        setTimedOut(false);
         selectionVersion.current += 1;
         setComparison(null);
         setComparisonId(null);
-        setRequesting(false);
+        cancel();
         setError(null);
       }
     });
     return () => {
+      selectionVersion.current += 1;
       listener?.data.subscription.unsubscribe();
       current.left?.abort();
       current.right?.abort();
     };
-  }, []);
+  }, [cancel]);
+
+  const loadProfile = useCallback(
+    async (
+      side: "left" | "right",
+      item: Pick<ComparableItem, "entityType" | "id">,
+      restore = false,
+    ) => {
+      profiles.current[side]?.abort();
+      const controller = new AbortController();
+      profiles.current[side] = controller;
+      const { signal } = controller;
+      const update = side === "left" ? setLeftProfile : setRightProfile;
+      update(null);
+      try {
+        configureClient();
+        const profile =
+          item.entityType === "player"
+            ? await getFootballPlayer(item.id, { signal })
+            : await getFootballTeam(item.id, { signal });
+        if (signal.aborted) return;
+        if (restore) {
+          const select = side === "left" ? setLeft : setRight;
+          select(
+            isPlayerProfile(profile)
+              ? { ...profile.player, entityType: "player" }
+              : { ...profile.team, entityType: "team" },
+          );
+        }
+        update(profile);
+      } catch {
+        if (!signal.aborted) update("error");
+      }
+    },
+    [],
+  );
 
   useEffect(() => {
-    if (!comparisonId) return;
+    if (!comparisonId || timedOut || !userId) return;
     const version = selectionVersion.current;
-    const stop = pollAiResult(
-      async (signal) => {
-        try {
-          return await getAiComparison(comparisonId, { signal });
-        } catch (cause) {
-          if (
-            !signal.aborted &&
-            version === selectionVersion.current &&
-            cause instanceof ApiRequestError &&
-            [401, 403, 404].includes(cause.status)
-          ) {
-            stop();
-            setComparisonId(null);
-            if (cause.status === 401) setSignedIn(false);
-            setError(
-              cause.status === 401
-                ? "กรุณาเข้าสู่ระบบใหม่ก่อนใช้ AI Comparison"
-                : "ไม่พบผลเปรียบเทียบสำหรับบัญชีนี้ กรุณาเริ่มเปรียบเทียบอีกครั้ง",
-            );
-          }
-          throw cause;
-        }
-      },
+    const selection = left && right ? { leftId: left.id, rightId: right.id, entityType } : null;
+    return pollAiResult(
+      (signal) => getAiComparison(comparisonId, { signal }),
       (value) => {
         if (version !== selectionVersion.current) return;
         setComparisonId(null);
-        setComparison(value);
-        setError(
-          value.status === "failed" ? "AI ไม่สามารถสร้างผลเปรียบเทียบจากข้อมูลชุดนี้ได้" : null,
-        );
+        if (
+          value.comparisonId !== comparisonId ||
+          value.language !== "th" ||
+          (selection &&
+            (value.leftId !== selection.leftId ||
+              value.rightId !== selection.rightId ||
+              value.entityType !== selection.entityType))
+        ) {
+          saveComparison();
+          setComparison(null);
+          setError("ผลเปรียบเทียบไม่ตรงกับรายการที่เลือก กรุณาเลือกใหม่");
+          return;
+        }
+        if (!selection) {
+          setEntityType(value.entityType);
+          void loadProfile("left", { entityType: value.entityType, id: value.leftId }, true);
+          void loadProfile("right", { entityType: value.entityType, id: value.rightId }, true);
+        }
+        if (value.status === "completed") setComparison(value);
+        if (value.status === "failed" && value.failureReason === "service_unavailable") {
+          setQuota(null);
+          setError(aiUnavailable);
+        } else {
+          setError(
+            value.status === "failed"
+              ? "AI ไม่สามารถสร้างผลเปรียบเทียบจากข้อมูลชุดนี้ได้ กรุณาลองอีกครั้ง"
+              : null,
+          );
+        }
       },
       () => {
         if (version !== selectionVersion.current) return;
+        setTimedOut(true);
+        setError("ยังไม่ได้รับผลเปรียบเทียบ ตรวจสอบงานเดิมได้โดยไม่ใช้สิทธิ์เพิ่ม");
+      },
+      (cause) => {
+        if (version !== selectionVersion.current) return true;
+        if (!(cause instanceof ApiRequestError) || ![401, 403, 404].includes(cause.status))
+          return false;
         setComparisonId(null);
-        setError("การเปรียบเทียบใช้เวลานานกว่าปกติ กรุณาลองอีกครั้ง");
+        setComparison(null);
+        saveComparison();
+        if (cause.status === 401) {
+          setUserId(null);
+          setQuota(null);
+        }
+        setError(
+          cause.status === 401
+            ? "กรุณาเข้าสู่ระบบใหม่ก่อนใช้ AI Comparison"
+            : "ไม่พบผลเปรียบเทียบสำหรับบัญชีนี้ กรุณาเริ่มเปรียบเทียบอีกครั้ง",
+        );
+        return true;
       },
     );
-    return stop;
-  }, [comparisonId]);
-
-  const loadProfile = useCallback(async (side: "left" | "right", item: ComparableItem) => {
-    profiles.current[side]?.abort();
-    const controller = new AbortController();
-    profiles.current[side] = controller;
-    const { signal } = controller;
-    const update = side === "left" ? setLeftProfile : setRightProfile;
-    update(null);
-    try {
-      configureClient();
-      const profile =
-        item.entityType === "player"
-          ? await getFootballPlayer(item.id, { signal })
-          : await getFootballTeam(item.id, { signal });
-      if (!signal.aborted) update(profile);
-    } catch {
-      if (!signal.aborted) update("error");
-    }
-  }, []);
+  }, [comparisonId, timedOut, userId, left, right, entityType, loadProfile]);
 
   const rememberSelection = () => {
     try {
@@ -220,7 +307,7 @@ export function AiComparePanel({
   };
 
   useEffect(() => {
-    if (!signedIn) return;
+    if (!userId || left || right) return;
     let canceled = false;
     void Promise.resolve().then(() => {
       if (canceled) return;
@@ -230,7 +317,11 @@ export function AiComparePanel({
           Date.now(),
         );
         sessionStorage.removeItem(pendingComparisonKey);
-        if (!selection || left || right) return;
+        if (!selection) {
+          setComparisonId(savedComparison(userId));
+          return;
+        }
+        saveComparison();
         setEntityType(selection.left?.entityType ?? selection.right!.entityType);
         setLeft(selection.left);
         setRight(selection.right);
@@ -243,13 +334,15 @@ export function AiComparePanel({
     return () => {
       canceled = true;
     };
-  }, [signedIn, left, right, loadProfile]);
+  }, [userId, left, right, loadProfile]);
 
   const selectEntity = (side: "left" | "right", item: ComparableItem | null) => {
+    saveComparison();
     setComparison(null);
     setComparisonId(null);
+    setTimedOut(false);
     selectionVersion.current += 1;
-    setRequesting(false);
+    cancel();
     setError(null);
     if (side === "left") {
       setLeft(item);
@@ -270,17 +363,23 @@ export function AiComparePanel({
     setRight(null);
     setLeftProfile(null);
     setRightProfile(null);
+    saveComparison();
     setComparison(null);
     setComparisonId(null);
+    setTimedOut(false);
     selectionVersion.current += 1;
-    setRequesting(false);
+    cancel();
     setError(null);
   };
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (requesting || comparisonId) return;
+    if (requesting || (comparisonId && !timedOut)) return;
     setError(null);
+    if (timedOut && comparisonId) {
+      setTimedOut(false);
+      return;
+    }
     if (!left || !right) {
       setError(`กรุณาเลือก${entityType === "player" ? "นักเตะ" : "ทีม"}ทั้งสองฝั่ง`);
       return;
@@ -289,41 +388,64 @@ export function AiComparePanel({
       setError("ต้องเลือกข้อมูลสองฝั่งที่ต่างกัน");
       return;
     }
-    if (!signedIn) {
+    if (!userId) {
       setError("กรุณาเข้าสู่ระบบก่อนใช้ AI Comparison");
       return;
     }
 
-    const version = selectionVersion.current;
-    setRequesting(true);
-    setComparison(null);
-    try {
-      configureClient();
-      const queued = await requestAiComparison({
-        entityType,
-        language: "th",
-        leftId: left.id,
-        rightId: right.id,
-      });
-      if (version === selectionVersion.current) setComparisonId(queued.comparisonId);
-    } catch (requestError) {
-      if (version !== selectionVersion.current) return;
-      if (requestError instanceof ApiRequestError && requestError.status === 401)
-        setSignedIn(false);
-      setError(
-        requestError instanceof ApiRequestError && requestError.status === 429
-          ? "ใช้สิทธิ์ AI ครบสำหรับวันนี้แล้ว"
-          : requestError instanceof ApiRequestError && requestError.status === 401
-            ? "กรุณาเข้าสู่ระบบใหม่ก่อนใช้ AI Comparison"
-            : "ส่งคำขอเปรียบเทียบไม่ได้ กรุณาตรวจสอบข้อมูลแล้วลองอีกครั้ง",
-      );
-    } finally {
-      if (version === selectionVersion.current) setRequesting(false);
-    }
+    await reserve(
+      (signal) => {
+        configureClient();
+        return requestAiComparison(
+          {
+            entityType,
+            language: "th",
+            leftId: left.id,
+            rightId: right.id,
+          },
+          { signal },
+        );
+      },
+      (queued) => {
+        saveComparison(userId, queued.comparisonId);
+        setQuota(queued.quotaRemaining);
+        setComparisonId(queued.comparisonId);
+      },
+      (requestError) => {
+        if (requestError === reservationTimeout) {
+          setQuota(null);
+          setError(reservationTimeout);
+          return;
+        }
+        if (
+          requestError instanceof ApiRequestError &&
+          [401, 403, 404].includes(requestError.status)
+        ) {
+          setComparison(null);
+          saveComparison();
+        }
+        if (requestError instanceof ApiRequestError && requestError.status === 401) {
+          setUserId(null);
+          setQuota(null);
+        }
+        if (requestError instanceof ApiRequestError && requestError.status === 429) setQuota(0);
+        setError(
+          requestError instanceof ApiRequestError && requestError.status === 429
+            ? "ใช้สิทธิ์ AI ครบสำหรับวันนี้แล้ว"
+            : requestError instanceof ApiRequestError && requestError.status === 401
+              ? "กรุณาเข้าสู่ระบบใหม่ก่อนใช้ AI Comparison"
+              : requestError instanceof ApiRequestError && requestError.status === 404
+                ? "ไม่พบโปรไฟล์ที่เลือก กรุณาเลือกข้อมูลใหม่"
+                : requestError instanceof ApiRequestError && requestError.status === 503
+                  ? aiUnavailable
+                  : "ส่งคำขอเปรียบเทียบไม่ได้ กรุณาตรวจสอบข้อมูลแล้วลองอีกครั้ง",
+        );
+      },
+    );
   };
 
-  const result = comparison?.result ?? null;
-  const isWorking = requesting || comparisonId !== null;
+  const result = signedIn ? (comparison?.result ?? null) : null;
+  const isWorking = requesting || (comparisonId !== null && !timedOut);
 
   return (
     <main className="min-h-screen bg-[#0d0e12]">
@@ -343,6 +465,7 @@ export function AiComparePanel({
           </div>
           <AiVerdict
             leftName={left ? itemName(left) : null}
+            previousAt={isWorking || error ? comparison?.updatedAt : undefined}
             result={result}
             rightName={right ? itemName(right) : null}
             signedIn={signedIn}
@@ -408,14 +531,23 @@ export function AiComparePanel({
           ) : (
             <Button
               className="rounded-none"
-              disabled={!left || !right || isWorking}
+              disabled={isWorking || (!timedOut && (!left || !right))}
               size="lg"
               type="submit"
             >
               <ArrowRightLeft />
-              {isWorking ? "AI กำลังเปรียบเทียบ…" : "เริ่ม AI Comparison"}
+              {isWorking
+                ? "AI กำลังเปรียบเทียบ…"
+                : timedOut
+                  ? "ตรวจสอบผลอีกครั้ง"
+                  : "เริ่ม AI Comparison"}
             </Button>
           )}
+          {signedIn && quota != null ? (
+            <span role="status" className="text-center text-xs text-muted-foreground">
+              สิทธิ์ AI วันนี้คงเหลือ {quota} ครั้ง
+            </span>
+          ) : null}
           {left && right ? (
             <span className="text-center font-label text-[0.65rem] tracking-[0.08em] text-muted-foreground uppercase">
               ใช้โปรไฟล์ล่าสุดจาก API-Football และบริบทการแข่งขันที่ Goal ตรวจสอบแล้ว
@@ -460,11 +592,13 @@ export function AiComparePanel({
 
 function AiVerdict({
   leftName,
+  previousAt,
   result,
   rightName,
   signedIn,
 }: {
   leftName: string | null;
+  previousAt?: string;
   result: NonNullable<AiComparisonResponse["result"]> | null;
   rightName: string | null;
   signedIn: boolean;
@@ -491,6 +625,18 @@ function AiVerdict({
           </p>
           {result ? (
             <h2 className="mt-1 font-headline text-xl uppercase">{result.headline}</h2>
+          ) : null}
+          {result && previousAt ? (
+            <p className="mt-1 text-xs text-muted-foreground">
+              ผลเปรียบเทียบก่อนหน้า{" "}
+              <time dateTime={previousAt}>
+                {new Date(previousAt).toLocaleString("th-TH", {
+                  dateStyle: "medium",
+                  timeStyle: "short",
+                  timeZone: "Asia/Bangkok",
+                })}
+              </time>
+            </p>
           ) : null}
           <p className="mt-1 text-sm leading-6 text-foreground-warm">{message}</p>
         </div>

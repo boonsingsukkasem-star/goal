@@ -109,9 +109,16 @@ select is((select analysis_status from first_reservation), 'queued', 'first requ
 select is((select should_enqueue from first_reservation), true, 'first request publishes work');
 select is((select quota_remaining from first_reservation), 1, 'first request reserves one quota unit');
 select is((select reservation_outcome from first_reservation), 'queued', 'fresh work has an explicit queued outcome');
-select is((select count(*)::integer from app_private.outbox_events), 1, 'reservation commits an outbox event atomically');
-select is((select count(*)::integer from public.ai_daily_usage), 1, 'quota row is created');
-select is((select request_count from public.ai_daily_usage), 1, 'quota count is incremented once');
+-- Scope checks to this test's work on populated Cloud projects.
+create temporary view test_ai_usage as
+select request_count from public.ai_daily_usage
+where user_id = '44444444-4444-4444-8444-444444444444' and usage_date = (now() at time zone 'utc')::date;
+create temporary table first_handoff as
+select id from app_private.outbox_events where topic = 'ai-analysis'
+  and payload->>'analysisId' = (select analysis_id::text from first_reservation);
+select is((select count(*)::integer from first_handoff), 1, 'reservation commits an outbox event atomically');
+select is((select count(*)::integer from test_ai_usage), 1, 'quota row is created');
+select is((select request_count from test_ai_usage), 1, 'quota count is incremented once');
 
 create temporary table duplicate_reservation as
 select * from public.reserve_ai_match_analysis(
@@ -123,7 +130,7 @@ select * from public.reserve_ai_match_analysis(
 select is((select should_enqueue from duplicate_reservation), false, 'duplicate request is deduplicated');
 select is((select quota_remaining from duplicate_reservation), 1, 'duplicate request costs no quota');
 select is((select reservation_outcome from duplicate_reservation), 'reused', 'deduplication is explicit');
-select is((select request_count from public.ai_daily_usage), 1, 'deduplication preserves quota count');
+select is((select request_count from test_ai_usage), 1, 'deduplication preserves quota count');
 
 update public.ai_match_analyses set status = 'failed' where fixture_id = 4003 and language = 'th';
 select is(
@@ -135,7 +142,7 @@ select is(
   true,
   'failed work may be explicitly retried'
 );
-select is((select request_count from public.ai_daily_usage), 2, 'retry reserves final quota unit');
+select is((select request_count from test_ai_usage), 2, 'retry reserves final quota unit');
 
 update public.ai_match_analyses set status = 'completed' where fixture_id = 4003 and language = 'th';
 update public.football_fixtures
@@ -152,9 +159,12 @@ select is((select quota_remaining from exhausted_reservation), 0,
 select is((select reservation_outcome from exhausted_reservation), 'quota_exhausted',
   'stale completed work never masquerades as a completed reservation');
 
+create temporary table system_budget as
+select coalesce((select request_count from public.ai_system_daily_usage
+  where usage_date=(now() at time zone 'utc')::date),0)+2 as cap;
 select is(
   (select should_enqueue from public.reserve_system_ai_match_analysis(
-    4003, 'th', 'match-companion-v1', 'fulltime', 2, array[4001]::bigint[],
+    4003, 'th', 'match-companion-v1', 'fulltime', (select cap from system_budget), array[4001]::bigint[],
     (select coalesce(provider_last_processed_at, updated_at) from public.football_fixtures where id = 4003),
     '{"id":4003,"phase":"fulltime"}'::jsonb
   )),
@@ -163,7 +173,7 @@ select is(
 );
 select is(
   (select should_enqueue from public.reserve_system_ai_match_analysis(
-    4003, 'th', 'match-companion-v1', 'fulltime', 2, array[4001]::bigint[],
+    4003, 'th', 'match-companion-v1', 'fulltime', (select cap from system_budget), array[4001]::bigint[],
     (select coalesce(provider_last_processed_at, updated_at) from public.football_fixtures where id = 4003),
     '{"id":4003,"phase":"fulltime"}'::jsonb
   )),
@@ -172,7 +182,7 @@ select is(
 );
 select is(
   (select should_enqueue from public.reserve_system_ai_match_analysis(
-    4003, 'th', 'match-companion-v1', 'halftime', 2, array[4001]::bigint[],
+    4003, 'th', 'match-companion-v1', 'halftime', (select cap from system_budget), array[4001]::bigint[],
     (select coalesce(provider_last_processed_at, updated_at) from public.football_fixtures where id = 4003),
     '{"id":4003,"phase":"halftime"}'::jsonb
   )), true, 'half-time and full-time snapshots are stored independently'
@@ -182,7 +192,7 @@ select is((select count(*)::integer from public.ai_match_analyses
   'both automatic milestones remain available');
 select is(
   (select reservation_outcome from public.reserve_system_ai_match_analysis(
-    4004, 'th', 'match-companion-v1', 'halftime', 2, array[4001]::bigint[],
+    4004, 'th', 'match-companion-v1', 'halftime', (select cap from system_budget), array[4001]::bigint[],
     (select coalesce(provider_last_processed_at, updated_at) from public.football_fixtures where id = 4004),
     '{"id":4004}'::jsonb
   )), 'budget_exhausted', 'automatic generation stops at the transactional daily budget'
@@ -212,7 +222,7 @@ select is(
   false,
   'unchanged comparison is deduplicated'
 );
-select is((select request_count from public.ai_daily_usage), 3, 'deduplicated comparison costs no extra quota');
+select is((select request_count from test_ai_usage), 3, 'deduplicated comparison costs no extra quota');
 select is((select reservation_outcome from public.reserve_ai_comparison(
   '44444444-4444-4444-8444-444444444444', 'team', 4101, 4102, 'th',
   'entity-compare-v1', 4, '{"team":{"id":4101},"fixtures":[{"id":1}]}'::jsonb,
@@ -238,7 +248,7 @@ insert into public.ai_system_daily_usage (usage_date, request_count)
 values ((timezone('utc', now()))::date - 91, 1);
 update app_private.outbox_events
 set published_at = timezone('utc', now()) - interval '8 days'
-where id = (select id from app_private.outbox_events order by created_at limit 1);
+where id = (select id from first_handoff);
 
 select lives_ok(
   $$select public.run_auth_retention(date_trunc('day', timezone('utc', now())) - interval '1 second')$$,
