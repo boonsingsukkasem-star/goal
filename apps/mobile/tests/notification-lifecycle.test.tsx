@@ -8,11 +8,19 @@ import { Stack, useLocalSearchParams } from "expo-router";
 import { NotificationLifecycle } from "@/lib/notifications/notification-lifecycle";
 
 const notificationId = "0198b135-d9d0-7000-8000-000000000003";
-const notification = (identifier: string) => ({
+const notification = (
+  identifier: string,
+  data: Record<string, unknown> = {
+    notificationId,
+    fixtureId: 42,
+    category: "ai_context",
+    language: "en",
+  },
+) => ({
   notification: {
     request: {
       identifier,
-      content: { data: { notificationId, fixtureId: 42, category: "ai_context", language: "en" } },
+      content: { data },
     },
   },
 });
@@ -59,6 +67,10 @@ const routes = {
   _layout: Layout,
   index: () => <Text>HOME</Text>,
   "match/[fixtureId]": Match,
+  news: () => {
+    const { articleId, tab, language } = useLocalSearchParams();
+    return <Text>{[articleId, tab, language].join("/")}</Text>;
+  },
   community: () => <Text>COMMUNITY</Text>,
 };
 async function advance(ms: number) {
@@ -79,6 +91,24 @@ describe("owner-bound push tap retry", () => {
   afterEach(() => {
     jest.restoreAllMocks();
     jest.useRealTimers();
+  });
+  it("opens localized trending news on cold start and a lineup from a live tap", async () => {
+    const articleId = "0198b135-d9d0-7000-8000-000000000002";
+    mockLast = notification("news", {
+      notificationId,
+      category: "trending_news",
+      articleId,
+      language: "en",
+    });
+    const screen = await renderRouter(routes);
+    expect(screen.getByText(articleId + "/trending/en")).toBeTruthy();
+    await act(async () =>
+      mockReceive(
+        notification("lineup", { notificationId: articleId, category: "lineup", fixtureId: 42 }),
+      ),
+    );
+    expect(screen.getByText("42/lineups/")).toBeTruthy();
+    expect(mockRead.mock.calls.map(([id]) => id)).toEqual([notificationId, articleId]);
   });
   it("pins a pending read to the signed-in owner even if the API client's session changes", async () => {
     mockSession = { user: { id: "A" }, access_token: "test-member-A" };

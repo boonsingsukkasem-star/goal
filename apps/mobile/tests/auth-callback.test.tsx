@@ -71,7 +71,10 @@ function SignupMatch() {
     );
   return (
     <Pressable onPress={() => router.push("/auth")}>
-      <Text>ACCESS MATCH {fixtureId}</Text>
+      <Text>
+        ACCESS MATCH {fixtureId}
+        {tab === "lineups" ? " LINEUPS" : ""}
+      </Text>
     </Pressable>
   );
 }
@@ -214,6 +217,12 @@ describe("mobile auth callback", () => {
     await fireEvent.press(screen.getByText("บันทึกรหัสผ่าน"));
     expect(await screen.findByText(/ลิงก์ไม่ถูกต้อง/)).toBeTruthy();
     expect(mockUpdate).not.toHaveBeenCalled();
+  });
+  it("keeps a lineup alert across email confirmation on a cold launch", async () => {
+    await signup("/match/17?tab=lineups");
+    mockExchange.mockResolvedValueOnce({ data: { session: {} }, error: null });
+    const screen = await renderRouter(routes, { initialUrl: "/auth/callback?code=signup-lineups" });
+    expect(await screen.findByText("ACCESS MATCH 17 LINEUPS")).toBeTruthy();
   });
   it("filters AI notification parameters on email signup", async () => {
     await signup("/match/17?tab=ai&language=fr&analysisId=invalid");

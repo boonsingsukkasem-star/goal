@@ -4,6 +4,8 @@ import { authReturnPath } from "./return-path";
 
 it.each([
   "/match/12",
+  "/match/12?tab=lineups",
+  "/match/12?tab=stats",
   "/match/12?tab=ai",
   "/match/12?tab=ai&language=th",
   "/match/12?tab=ai&language=en&analysisId=0198b135-d9d0-7000-8000-000000000042",
@@ -23,6 +25,7 @@ it.each([
   "/\\example.com",
   "/login",
   "/match/../admin",
+  "/match/12?tab=lineups&next=https://example.com",
   "/compare?url=x",
   "/match/42?tab=ai&language=en&next=/news",
   "/match/42?tab=ai&language=en&analysisId=not-an-id",

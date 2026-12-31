@@ -23,13 +23,23 @@ export function isUuid(value: unknown): value is string {
 export const isArticleId = isUuid;
 
 export function notificationDestination(data?: Record<string, unknown>) {
-  if (isArticleId(data?.articleId)) {
-    return { pathname: "/news" as const, params: { articleId: data.articleId } };
-  }
-  if (data?.category === "breaking_news" || data?.category === "trending_news") {
-    return { pathname: "/news" as const };
+  const trending = data?.category === "trending_news";
+  const articleId = isArticleId(data?.articleId) ? data.articleId : null;
+  if (articleId || trending || data?.category === "breaking_news") {
+    const params = {
+      ...(articleId && { articleId }),
+      ...(trending && { tab: "trending" }),
+      ...(data?.language === "en" && { language: "en" }),
+    };
+    return { pathname: "/news" as const, ...(Object.keys(params).length && { params }) };
   }
   const fixtureId = footballRouteId(data?.fixtureId);
+  if (fixtureId && data?.category === "lineup") {
+    return {
+      pathname: "/match/[fixtureId]" as const,
+      params: { fixtureId: String(fixtureId), tab: "lineups" as const },
+    };
+  }
   const analysisId = isUuid(data?.analysisId) ? data.analysisId : undefined;
   if (fixtureId && (analysisId || data?.category === "ai_context")) {
     return {

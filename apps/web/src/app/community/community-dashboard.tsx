@@ -26,6 +26,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
 import { matchAiHref } from "@/app/match/match-ai-link";
+import { newsHref, storyHref } from "@/components/news/news-links";
 import { FavoriteChip } from "@/components/community/favorite-chip";
 import { FollowedMatchRow } from "@/components/community/followed-match-row";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -538,7 +539,10 @@ function PersonalDashboard() {
                     <Link
                       onClick={() => void markRead(item)}
                       className="text-sm text-primary"
-                      href={`/news?articleId=${item.articleId}`}
+                      href={storyHref(
+                        { id: item.articleId, language: item.language === "en" ? "en" : "th" },
+                        item.category === "trending_news" ? "trending" : "latest",
+                      )}
                     >
                       อ่านข่าว
                     </Link>
@@ -549,16 +553,25 @@ function PersonalDashboard() {
                       href={
                         item.category === "ai_context"
                           ? matchAiHref(item.fixtureId, item.language, item.analysisId)
-                          : `/match/${item.fixtureId}`
+                          : item.category === "lineup"
+                            ? `/match/${item.fixtureId}?tab=lineups`
+                            : `/match/${item.fixtureId}`
                       }
                     >
-                      {item.category === "ai_context" ? "ดูบทวิเคราะห์ AI" : "ดูแมตช์"}
+                      {item.category === "ai_context"
+                        ? "ดูบทวิเคราะห์ AI"
+                        : item.category === "lineup"
+                          ? "ดูรายชื่อผู้เล่น"
+                          : "ดูแมตช์"}
                     </Link>
                   ) : item.category === "breaking_news" || item.category === "trending_news" ? (
                     <Link
                       onClick={() => void markRead(item)}
                       className="text-sm text-primary"
-                      href="/news"
+                      href={newsHref(
+                        item.language === "en" ? "en" : "th",
+                        item.category === "trending_news" ? "trending" : "latest",
+                      )}
                     >
                       ดูข่าว
                     </Link>

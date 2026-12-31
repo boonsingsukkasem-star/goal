@@ -24,9 +24,11 @@ function minuteLabel(minute: number | null, extra: number | null) {
 export function MatchData({
   fixture,
   en = false,
+  lineupsFirst = false,
 }: {
   fixture: FootballFixtureDetail;
   en?: boolean;
+  lineupsFirst?: boolean;
 }) {
   const scores = fixture.scores.filter((score) => score.goals != null);
   function emptySection(
@@ -89,6 +91,66 @@ export function MatchData({
     group.values.set(item.teamId, item.value);
     stats.set(key, group);
   }
+  const lineups = (
+    <View className="mt-4 border border-border bg-surface p-4">
+      <Text
+        className={
+          en
+            ? "font-headline text-2xl text-foreground"
+            : "font-headline-thai text-2xl text-foreground"
+        }
+      >
+        {en ? "Formations and lineups" : "แผนและรายชื่อผู้เล่น"}
+      </Text>
+      {fixture.lineups.length === 0 && (
+        <Text className="mt-4 font-body-thai text-sm text-muted">
+          {emptySection("lineups", "รายชื่อผู้เล่น", "ยังไม่มีการประกาศรายชื่อ")}
+        </Text>
+      )}
+      {(fixture.lineups.length > 0 || fixture.formations.length > 0) && (
+        <View className="mt-5 gap-5">
+          {[home, away]
+            .filter((team): team is NonNullable<typeof team> => Boolean(team))
+            .map((team) => (
+              <View className="rounded-md bg-background p-4" key={team.id}>
+                <View className="flex-row items-center justify-between gap-3">
+                  <Link
+                    className="flex-1 font-headline-thai text-xl text-foreground"
+                    href={{ pathname: "/team/[teamId]", params: { teamId: team.id } }}
+                  >
+                    {team.name}
+                  </Link>
+                  <Text className="rounded-full bg-primary px-3 py-1 font-label text-primary-foreground">
+                    {formation.get(team.id) ?? "–"}
+                  </Text>
+                </View>
+                <View className="mt-4 gap-2">
+                  {fixture.lineups
+                    .filter((row) => row.teamId === team.id)
+                    .sort(
+                      (a, b) =>
+                        (a.formationPosition ?? 999) - (b.formationPosition ?? 999) ||
+                        (a.jerseyNumber ?? 999) - (b.jerseyNumber ?? 999),
+                    )
+                    .map((player) => (
+                      <Link
+                        className="rounded-sm border border-border px-3 py-2 font-body-thai text-foreground"
+                        href={{
+                          pathname: "/player/[playerId]",
+                          params: { playerId: player.playerId },
+                        }}
+                        key={player.id}
+                      >
+                        {player.jerseyNumber ?? "–"} · {player.playerName}
+                      </Link>
+                    ))}
+                </View>
+              </View>
+            ))}
+        </View>
+      )}
+    </View>
+  );
   return (
     <>
       {fixture.detailIssue && (
@@ -106,6 +168,7 @@ export function MatchData({
                 : "อัปเดตรายละเอียดไม่ได้ชั่วคราว แสดงข้อมูลที่บันทึกไว้"}
         </Text>
       )}
+      {lineupsFirst && lineups}
       <View className="mt-4 border border-border bg-surface p-4">
         <Text
           className={
@@ -151,64 +214,7 @@ export function MatchData({
           )}
         </View>
       </View>
-      <View className="mt-4 border border-border bg-surface p-4">
-        <Text
-          className={
-            en
-              ? "font-headline text-2xl text-foreground"
-              : "font-headline-thai text-2xl text-foreground"
-          }
-        >
-          {en ? "Formations and lineups" : "แผนและรายชื่อผู้เล่น"}
-        </Text>
-        {fixture.lineups.length === 0 && (
-          <Text className="mt-4 font-body-thai text-sm text-muted">
-            {emptySection("lineups", "รายชื่อผู้เล่น", "ยังไม่มีการประกาศรายชื่อ")}
-          </Text>
-        )}
-        {(fixture.lineups.length > 0 || fixture.formations.length > 0) && (
-          <View className="mt-5 gap-5">
-            {[home, away]
-              .filter((team): team is NonNullable<typeof team> => Boolean(team))
-              .map((team) => (
-                <View className="rounded-md bg-background p-4" key={team.id}>
-                  <View className="flex-row items-center justify-between gap-3">
-                    <Link
-                      className="flex-1 font-headline-thai text-xl text-foreground"
-                      href={{ pathname: "/team/[teamId]", params: { teamId: team.id } }}
-                    >
-                      {team.name}
-                    </Link>
-                    <Text className="rounded-full bg-primary px-3 py-1 font-label text-primary-foreground">
-                      {formation.get(team.id) ?? "–"}
-                    </Text>
-                  </View>
-                  <View className="mt-4 gap-2">
-                    {fixture.lineups
-                      .filter((row) => row.teamId === team.id)
-                      .sort(
-                        (a, b) =>
-                          (a.formationPosition ?? 999) - (b.formationPosition ?? 999) ||
-                          (a.jerseyNumber ?? 999) - (b.jerseyNumber ?? 999),
-                      )
-                      .map((player) => (
-                        <Link
-                          className="rounded-sm border border-border px-3 py-2 font-body-thai text-foreground"
-                          href={{
-                            pathname: "/player/[playerId]",
-                            params: { playerId: player.playerId },
-                          }}
-                          key={player.id}
-                        >
-                          {player.jerseyNumber ?? "–"} · {player.playerName}
-                        </Link>
-                      ))}
-                  </View>
-                </View>
-              ))}
-          </View>
-        )}
-      </View>
+      {!lineupsFirst && lineups}
       <View className="mt-4 border border-border bg-surface p-4">
         <Text
           className={

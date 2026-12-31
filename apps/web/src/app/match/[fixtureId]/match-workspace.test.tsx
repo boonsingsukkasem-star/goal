@@ -39,6 +39,16 @@ function renderMatch(value: FootballFixtureDetail) {
 }
 
 describe("match presentation", () => {
+  it("honors a lineup alert on the first render", () => {
+    const html = renderToStaticMarkup(
+      createElement(MatchWorkspace, {
+        fixture,
+        initialAi: null,
+        initialTab: "lineups",
+      }),
+    );
+    expect(html).toMatch(/data-state="active"[^>]*id="[^"]*-trigger-lineups"/);
+  });
   it("distinguishes a deferred detail check from missing provider xG", () => {
     const limited = {
       ...fixture,

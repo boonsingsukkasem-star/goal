@@ -86,6 +86,17 @@ describe("AI match companion", () => {
   afterEach(() => {
     jest.useRealTimers();
   });
+  it("shows lineups first only for a lineup alert and never submits AI", async () => {
+    const screen = await renderRouter(matchRoutes, {
+      initialUrl: "/match/42?tab=lineups&language=en",
+    });
+    const headings = () =>
+      screen.getAllByText(/Formations and lineups|Key events/).map((node) => node.props.children);
+    expect(headings()).toEqual(["Formations and lineups", "Key events"]);
+    await act(async () => router.setParams({ tab: "overview" }));
+    expect(headings()).toEqual(["Key events", "Formations and lineups"]);
+    expect(request).not.toHaveBeenCalled();
+  });
   it("opens the league in the season of the selected match", async () => {
     function League() {
       const { leagueId, seasonId } = useLocalSearchParams();

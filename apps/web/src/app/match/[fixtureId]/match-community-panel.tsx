@@ -23,10 +23,12 @@ type Team = { id: number; name: string };
 
 export function MatchCommunityPanel({
   fixtureId,
+  initialTab,
   teams,
   startsAt,
 }: {
   fixtureId: number;
+  initialTab?: "lineups" | "stats" | "overview" | "ai";
   teams: Team[];
   startsAt: string;
 }) {
@@ -36,6 +38,11 @@ export function MatchCommunityPanel({
       key={`${fixtureId}:${startsAt}:${userId ?? "guest"}`}
       startsAt={startsAt}
       fixtureId={fixtureId}
+      loginNext={
+        initialTab === "lineups" || initialTab === "stats"
+          ? encodeURIComponent(`/match/${fixtureId}?tab=${initialTab}`)
+          : `/match/${fixtureId}`
+      }
       teams={teams}
       signedIn={Boolean(userId)}
     />
@@ -44,11 +51,13 @@ export function MatchCommunityPanel({
 
 function FanPanel({
   fixtureId,
+  loginNext,
   startsAt,
   teams,
   signedIn,
 }: {
   fixtureId: number;
+  loginNext: string;
   startsAt: string;
   teams: Team[];
   signedIn: boolean;
@@ -231,7 +240,7 @@ function FanPanel({
                   : "Follow match"}
           </Button>
         ) : (
-          <Link className="text-sm text-primary" href={`/login?next=/match/${fixtureId}`}>
+          <Link className="text-sm text-primary" href={`/login?next=${loginNext}`}>
             เข้าสู่ระบบเพื่อ Follow และเชียร์
           </Link>
         )}

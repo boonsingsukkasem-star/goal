@@ -231,7 +231,7 @@ export function MatchWorkspace({
 }: {
   fixture: FootballFixtureDetail;
   initialAi: AiMatchAnalysisResponse | null;
-  initialTab?: "ai" | "overview";
+  initialTab?: MatchTab;
   language?: AiLanguage;
   analysisId?: string;
   pinned?: boolean;

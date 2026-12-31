@@ -176,6 +176,7 @@ describe("NotificationsService preferences", () => {
     const first = {
       id: payload.notificationId,
       article_id: payload.correlationId,
+      language: "en",
       category: "breaking_news",
       fixture_id: null,
       created_at: "2026-12-30T07:00:00.123456+00:00",
@@ -207,7 +208,9 @@ describe("NotificationsService preferences", () => {
     const userData = { getClient: () => ({ from: () => query }) } as unknown as SupabaseUserService;
     const service = new NotificationsService({} as never, {} as never, userData, {} as never);
     const page = await service.listHistory({ limit: 1 }, principal);
-    expect(page.data).toMatchObject([{ articleId: first.article_id, fixtureId: null }]);
+    expect(page.data).toMatchObject([
+      { articleId: first.article_id, fixtureId: null, language: "en" },
+    ]);
     expect(page.nextCursor).toBeTruthy();
     const next = await service.listHistory({ limit: 1, cursor: page.nextCursor! }, principal);
     expect(query.or).toHaveBeenCalledWith(expect.stringContaining(first.created_at));
@@ -610,8 +613,72 @@ describe("NotificationsService outbox", () => {
       { publish } as unknown as VercelQueuePublisher,
     );
 
-    return { service, upsert, fetchMock, publish, updateNotification, preferenceRead, existing };
+    return {
+      service,
+      upsert,
+      fetchMock,
+      publish,
+      updateNotification,
+      preferenceRead,
+      existing,
+      rpc,
+    };
   }
+
+  it.each([true, false, "offline"] as const)(
+    "rechecks a delayed news alert before Expo delivery (%s)",
+    async (eligible) => {
+      const { service, rpc, fetchMock, preferenceRead, updateNotification } = deliverySetup();
+      try {
+        const data = { articleId: payload.correlationId, language: "en" };
+        rpc
+          .mockResolvedValueOnce({
+            data: [
+              {
+                category: "trending_news",
+                user_id: payload.generationId,
+                fixture_id: null,
+                data,
+                title: "Trending football news",
+                body: "Headline",
+              },
+            ],
+            error: null,
+          })
+          .mockResolvedValueOnce(
+            eligible === "offline"
+              ? { error: { code: "57014" }, data: null }
+              : { error: null, data: eligible },
+          );
+        preferenceRead.mockResolvedValueOnce({
+          data: { trending_news: true, news_breaking: false },
+          error: null,
+        });
+        if (eligible === "offline")
+          await expect(service.process(payload)).rejects.toMatchObject({ status: 503 });
+        else await service.process(payload);
+        expect(rpc).toHaveBeenCalledWith("can_deliver_news_notification", {
+          p_notification_id: payload.notificationId,
+          p_generation_id: payload.generationId,
+        });
+        if (eligible === true) {
+          const messages = JSON.parse(String(fetchMock.mock.calls[0]![1]!.body));
+          expect(messages[0].data).toEqual({
+            ...data,
+            notificationId: payload.notificationId,
+            category: "trending_news",
+          });
+        } else {
+          expect(fetchMock).not.toHaveBeenCalled();
+          expect(updateNotification).toHaveBeenCalledWith(
+            expect.objectContaining({ status: eligible === "offline" ? "failed" : "suppressed" }),
+          );
+        }
+      } finally {
+        fetchMock.mockRestore();
+      }
+    },
+  );
 
   it("binds ticket decisions to the exact registration and sends Android's channel only on Android", async () => {
     const { service, upsert, fetchMock, publish } = deliverySetup();

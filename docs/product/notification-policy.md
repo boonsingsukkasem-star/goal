@@ -20,6 +20,11 @@ Opening an inbox item or choosing the mark-as-read action records the first read
 the signed-in owner. The inbox updates after server confirmation. Retrying preserves the
 original timestamp. A push delivery receipt alone does not mark an item as read.
 
+Lineup alerts open the selected fixture's lineup first, including after sign-in.
+News alerts open the identified article in its published language. Trending alerts
+return to Trending and breaking alerts return to Latest. Older alerts without a
+story ID open the feed directly.
+
 ## Default preferences
 
 | Event                                                | Default                      |
@@ -43,6 +48,12 @@ original timestamp. A push delivery receipt alone does not mark an item as read.
   default and is never enabled through a dark pattern.
 - AI context alerts: at most one per 15 minutes and three per match.
 - News: at most two notifications per day per user.
+- Each bilingual story counts once. Match published editions from the same research,
+  topic, category, primary URL and complete citation set. Prefer the profile language
+  when both editions qualify. Only explicit links to current favorites can trigger alerts.
+- A story eligible for both news categories uses breaking when enabled, otherwise
+  trending when enabled. Recheck publication, expiry, preferences and favorites before
+  sending a queued alert, including after quiet hours.
 - Deduplicate by user, fixture/event, category, and score/event version.
 
 Store every device independently. Process Expo push receipts, disable `DeviceNotRegistered` tokens,

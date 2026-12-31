@@ -502,7 +502,18 @@ export class NotificationsService {
             : Promise.resolve({ data: null, error: null }),
         ]);
       if (preferenceError || followError || !preference) this.unavailable();
+      // Quiet hours can hold a story after its retraction or the last matching unfollow.
+      let newsEligible = true;
+      if (notification.category === "breaking_news" || notification.category === "trending_news") {
+        const check = await client.rpc("can_deliver_news_notification", {
+          p_notification_id: job.notificationId,
+          p_generation_id: job.generationId,
+        });
+        if (check.error || typeof check.data !== "boolean") this.unavailable();
+        newsEligible = check.data;
+      }
       if (
+        !newsEligible ||
         !this.categoryEnabled(String(notification.category), preference as DataRow) ||
         (notification.fixture_id && (!follow || !follow.notifications_enabled))
       ) {
@@ -512,7 +523,10 @@ export class NotificationsService {
         }
         const { error: suppressError } = await client
           .from("notifications")
-          .update({ error_code: "PREFERENCE_DISABLED", status: "suppressed" })
+          .update({
+            error_code: newsEligible ? "PREFERENCE_DISABLED" : "NEWS_OBSOLETE",
+            status: "suppressed",
+          })
           .eq("id", job.notificationId)
           .eq("generation_id", job.generationId);
         if (suppressError) this.unavailable();

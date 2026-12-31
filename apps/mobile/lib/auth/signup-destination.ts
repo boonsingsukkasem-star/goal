@@ -36,7 +36,11 @@ function allowedDestination(pathname: unknown, params: Record<string, unknown> =
       if (params.tab !== "ai")
         return {
           pathname,
-          params: { fixtureId, ...(params.language === "en" ? { language: "en" } : {}) },
+          params: {
+            fixtureId,
+            ...(params.tab === "lineups" && { tab: "lineups" }),
+            ...(params.language === "en" ? { language: "en" } : {}),
+          },
         };
       return {
         pathname,

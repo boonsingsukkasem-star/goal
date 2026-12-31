@@ -144,6 +144,7 @@ it.each([
   ["ai_context", "xx", "bad-id&next=bad", "/match/42?tab=ai&language=th"],
   ["ai_context", "en", "00000000-0000-0000-0000-000000000000", "/match/42?tab=ai&language=en"],
   ["goal", "en", "0198b135-d9d0-7000-8000-000000000007", "/match/42"],
+  ["lineup", undefined, undefined, "/match/42?tab=lineups"],
 ] as const)(
   "routes a %s inbox item with language %s to its own destination",
   async (category, language, analysisId, href) => {
@@ -173,6 +174,36 @@ it.each([
     expect(api.markRead).toHaveBeenCalledExactlyOnceWith(id);
   },
 );
+it.each([
+  ["trending_news", "en", "language=en&mode=trending"],
+  ["breaking_news", "th", "mode=latest"],
+] as const)(
+  "keeps the language and feed of %s on the article link",
+  async (category, language, query) => {
+    const articleId = "0198b135-d9d0-7000-8000-000000000006";
+    api.history.mockResolvedValueOnce({
+      data: [
+        {
+          id: "0198b135-d9d0-7000-8000-000000000003",
+          category,
+          language,
+          articleId,
+          title: "Alert",
+          status: "sent",
+          createdAt: "2026-12-31T09:00:00Z",
+          readAt: null,
+          fixtureId: null,
+        },
+      ],
+      nextCursor: null,
+    });
+    await act(async () => root.render(<CommunityDashboard />));
+    expect(document.querySelector("article a")?.getAttribute("href")).toBe(
+      `/news?${query}&articleId=${articleId}`,
+    );
+  },
+);
+
 it("marks an inbox item only after confirmation and lets a failed request be retried", async () => {
   const id = "0198b135-d9d0-7000-8000-000000000003";
   api.history.mockResolvedValueOnce({

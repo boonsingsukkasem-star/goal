@@ -2,10 +2,30 @@ import { describe, expect, it, jest } from "@jest/globals";
 import { notificationDestination, openNotification } from "@/lib/route-ids";
 
 describe("notification links", () => {
+  it("opens lineups directly and returns from localized news to its feed", () => {
+    expect(notificationDestination({ category: "lineup", fixtureId: 42 })).toEqual({
+      pathname: "/match/[fixtureId]",
+      params: { fixtureId: "42", tab: "lineups" },
+    });
+    const articleId = "0198b135-d9d0-7000-8000-000000000004";
+    expect(
+      notificationDestination({ category: "trending_news", articleId, language: "en" }),
+    ).toEqual({
+      pathname: "/news",
+      params: { articleId, language: "en", tab: "trending" },
+    });
+    expect(
+      notificationDestination({ category: "breaking_news", articleId, language: "bad" }),
+    ).toEqual({
+      pathname: "/news",
+      params: { articleId },
+    });
+  });
   it("opens legacy news at the feed and deep-links a validated AI job in its original language", () => {
     for (const category of ["breaking_news", "trending_news"]) {
       expect(notificationDestination({ category, url: "https://not-a-target.test" })).toEqual({
         pathname: "/news",
+        ...(category === "trending_news" && { params: { tab: "trending" } }),
       });
     }
     const analysisId = "0198b135-d9d0-7000-8000-000000000003";

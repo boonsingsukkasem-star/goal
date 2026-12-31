@@ -59,7 +59,9 @@ function NotificationLink({ item, onOpen }: { item: History[number]; onOpen: () 
     destination.pathname === "/news"
       ? "อ่านข่าว →"
       : "tab" in destination.params
-        ? "ดูบทวิเคราะห์ →"
+        ? destination.params.tab === "lineups"
+          ? "ดูรายชื่อผู้เล่น →"
+          : "ดูบทวิเคราะห์ →"
         : "ดูการแข่งขัน →";
   return (
     <Link onPress={onOpen} className="mt-2 font-body-thai text-primary" href={destination}>

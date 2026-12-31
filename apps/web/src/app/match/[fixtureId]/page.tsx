@@ -36,7 +36,8 @@ export default async function MatchPage({
   }
   const id = fixture.id;
   const query = await searchParams;
-  const initialTab = query.tab === "ai" ? "ai" : "overview";
+  const initialTab =
+    query.tab === "ai" || query.tab === "lineups" || query.tab === "stats" ? query.tab : "overview";
   const language = query.language === "en" ? "en" : "th";
   const pinned = initialTab === "ai" && query.analysisId !== undefined;
   const analysisId = pinned ? matchAnalysisId(query.analysisId) : undefined;
@@ -77,6 +78,7 @@ export default async function MatchPage({
           <div className="lg:col-span-5">
             <MatchCommunityPanel
               fixtureId={id}
+              initialTab={initialTab}
               startsAt={fixture.startsAt}
               teams={fixture.participants.map(({ team }) => ({ id: team.id, name: team.name }))}
             />

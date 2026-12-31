@@ -43,6 +43,17 @@ describe("MatchCommunityPanel", () => {
       vi.unstubAllGlobals();
     }
   });
+  it("keeps the lineup destination when following from an alert requires login", () => {
+    const html = renderToStaticMarkup(
+      <MatchCommunityPanel
+        fixtureId={42}
+        startsAt="2020-01-01T02:00:00Z"
+        teams={[]}
+        initialTab="lineups"
+      />,
+    );
+    expect(html).toContain("next=%2Fmatch%2F42%3Ftab%3Dlineups");
+  });
   it("renders the anonymous aggregate boundary and signed-in actions", () => {
     const html = renderToStaticMarkup(
       createElement(MatchCommunityPanel, {

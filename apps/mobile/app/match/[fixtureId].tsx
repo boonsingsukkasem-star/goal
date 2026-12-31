@@ -28,8 +28,10 @@ export default function MatchScreen() {
       key={id}
       id={id}
       aiFirst={tab === "ai"}
+      lineupsFirst={tab === "lineups"}
       newsFirst={
-        tab === "news" || (tab !== "ai" && (newsLanguage === "en" || newsLanguage === "th"))
+        tab === "news" ||
+        (tab !== "ai" && tab !== "lineups" && (newsLanguage === "en" || newsLanguage === "th"))
       }
       newsLanguage={
         newsLanguage === "en" || (newsLanguage === undefined && language === "en") ? "en" : "th"
@@ -43,6 +45,7 @@ export default function MatchScreen() {
 function MatchDetail({
   id,
   aiFirst,
+  lineupsFirst,
   newsFirst,
   newsLanguage,
   language,
@@ -50,6 +53,7 @@ function MatchDetail({
 }: {
   id: number | null;
   aiFirst: boolean;
+  lineupsFirst: boolean;
   newsFirst: boolean;
   newsLanguage: "th" | "en";
   language: "th" | "en";
@@ -204,7 +208,7 @@ function MatchDetail({
             </View>
             {aiFirst && aiPanel}
             {newsFirst && related}
-            <MatchData en={en} fixture={fixture} />
+            <MatchData lineupsFirst={lineupsFirst} en={en} fixture={fixture} />
             <MatchCommunityPanel
               en={en}
               startsAt={fixture.startsAt}
