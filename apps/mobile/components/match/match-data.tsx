@@ -1,5 +1,5 @@
 import type { FootballFixtureDetail } from "@goal-app/api-client";
-import { matchEventText, matchMinute } from "@goal-app/config";
+import { eventCheckLabel, matchEventText, matchMinute } from "@goal-app/config";
 import { Link } from "expo-router";
 import { Text, View } from "react-native";
 import { playerHref, teamHref } from "@/lib/football-links";
@@ -26,6 +26,7 @@ export function MatchData({
   en?: boolean;
   lineupsFirst?: boolean;
 }) {
+  const eventCheck = eventCheckLabel(fixture, en);
   const scores = fixture.scores.filter((score) => score.goals != null);
   function emptySection(
     key: "events" | "lineups" | "statistics" | "scores",
@@ -172,6 +173,7 @@ export function MatchData({
         >
           {en ? "Key events" : "เหตุการณ์สำคัญ"}
         </Text>
+        {eventCheck && <Text className="mt-1 font-body-thai text-sm text-muted">{eventCheck}</Text>}
         <View className="mt-5 gap-4">
           {fixture.events.length === 0 ? (
             <Text className="font-body-thai text-sm text-muted">

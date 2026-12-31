@@ -326,6 +326,45 @@ describe("hourly Free final scores", () => {
     expect(provider.getFixturesPage).not.toHaveBeenCalled();
   });
 
+  it("fills the existing batch with newly finished matches first and keeps the live queue order", async () => {
+    const { service, provider, q, config } = hourly("2026-12-31T16:00:00Z", [42]);
+    config.get.mockImplementation((key) => (key === "FOOTBALL_DETAIL_BATCH_SIZE" ? 2 : []));
+    provider.getInplayLivescores.mockResolvedValue([match(7, "2H", 68)]);
+    const final = { ...match(42, "FT", 120), goals: { home: 0, away: 0 } };
+    provider.getFixturesPage.mockResolvedValue({ data: [final] });
+    q.then!.mockImplementationOnce((resolve) =>
+      resolve({ data: [{ api_football_id: 42 }], error: null }),
+    ).mockImplementationOnce((resolve) =>
+      resolve({ data: [7, 8].map((api_football_id) => ({ api_football_id })), error: null }),
+    );
+    provider.getFixtureDetails.mockResolvedValue([final, match(7, "2H", 68)]);
+    const save = vi.spyOn(service, "ingestFixture");
+    await service.syncLive(false);
+    expect(provider.getFixtureDetails).toHaveBeenCalledExactlyOnceWith([42, 7]);
+    expect(save.mock.calls.map(([row]) => row.fixture.id)).toEqual([42, 7]);
+  });
+
+  it("prevents incomplete details from erasing new and previously saved final scores", async () => {
+    const { service, provider, q } = hourly("2026-12-31T16:00:00Z", [42]);
+    provider.getFixturesPage.mockResolvedValue({ data: [match(42, "FT", 120)] });
+    q.then!.mockImplementationOnce((resolve) =>
+      resolve({ data: [{ api_football_id: 42 }], error: null }),
+    ).mockImplementationOnce((resolve) =>
+      resolve({
+        data: [42, 43].map((api_football_id) => ({ api_football_id, state_code: "FT" })),
+        error: null,
+      }),
+    );
+    provider.getFixtureDetails.mockResolvedValue([
+      { ...match(42, "FT", 120), goals: { home: 1, away: null } },
+      match(43, "2H", 110),
+    ]);
+    const save = vi.spyOn(service, "ingestFixture");
+    await service.syncLive(false);
+    expect(provider.getFixtureDetails).toHaveBeenCalledExactlyOnceWith([42, 43]);
+    expect(save).not.toHaveBeenCalled();
+  });
+
   it("uses a spare detail slot when yesterday has no pending fixtures", async () => {
     const { service, provider, q } = hourly("2027-01-01T03:00:00Z", [7]);
     q.then!.mockImplementationOnce((resolve) =>
@@ -358,6 +397,26 @@ describe("hourly Free final scores", () => {
 });
 
 describe("API-Football synchronization", () => {
+  it.each([120, 7200])(
+    "retains a completed score on an incomplete detail lookup %i minutes after kickoff",
+    async (minutes) => {
+      const { service, provider, q } = setup();
+      const invalid = { ...match(42, "FT", minutes), goals: { home: null, away: 0 } };
+      provider.subscription.mockResolvedValue({ free: true });
+      provider.getFixture.mockResolvedValue(invalid);
+      provider.getFixtureDetails.mockResolvedValue([invalid]);
+      q.maybeSingle!.mockResolvedValue({
+        data: { api_football_id: 42, starts_at: invalid.fixture.date, state_code: "FT" },
+        error: null,
+      });
+      const save = vi.spyOn(service, "ingestFixture");
+      const batch = vi.spyOn(service, "ingestBatch");
+      expect(await service.refreshFixtureIfDue(77)).toBe("unavailable");
+      expect(save).not.toHaveBeenCalled();
+      expect(batch).not.toHaveBeenCalled();
+    },
+  );
+
   it("keeps a detail quota failure isolated from shared live feed status", async () => {
     const { service, provider, q } = setup();
     q.maybeSingle!.mockResolvedValue({

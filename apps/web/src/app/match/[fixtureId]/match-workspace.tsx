@@ -7,7 +7,7 @@ import {
   type AiMatchAnalysisResponse,
   type FootballFixtureDetail,
 } from "@goal-app/api-client";
-import { matchEventText, matchMinute } from "@goal-app/config";
+import { eventCheckLabel, matchEventText, matchMinute } from "@goal-app/config";
 import type { AiLanguage } from "@goal-app/contracts";
 import {
   Activity,
@@ -512,6 +512,7 @@ function OverviewPanel({ fixture, en }: { fixture: FootballFixtureDetail; en: bo
       </Card>
     );
   }
+  const eventCheck = eventCheckLabel(fixture, en);
   const scores = fixture.scores.filter((score) => score.goals != null);
   const events = [...fixture.events].sort(
     (left, right) => (right.minute ?? 0) - (left.minute ?? 0),
@@ -521,6 +522,7 @@ function OverviewPanel({ fixture, en }: { fixture: FootballFixtureDetail; en: bo
       <Card className="lg:col-span-8">
         <CardHeader>
           <CardTitle className="tracking-[0.04em]">Match Timeline</CardTitle>
+          {eventCheck && <p className="text-sm text-muted-foreground">{eventCheck}</p>}
         </CardHeader>
         <CardContent>
           {events.length > 0 ? (

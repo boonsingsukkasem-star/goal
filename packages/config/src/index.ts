@@ -115,6 +115,37 @@ export function getFixtureRange(mode: FixtureRangeMode, date = new Date()) {
   return { from: from.toISOString(), to: to.toISOString() };
 }
 
+// Scores and event lists can come from different provider requests.
+// Only display a separate check time when the difference is visible in the UI.
+export function eventCheckLabel(
+  fixture: {
+    sourceUpdatedAt?: string | null;
+    dataStatus?: Record<string, { checkedAt?: string; state: string }>;
+  },
+  en: boolean,
+): string | null {
+  const events = fixture.dataStatus?.events;
+  if (
+    !events?.checkedAt ||
+    !fixture.sourceUpdatedAt ||
+    (events.state !== "available" && events.state !== "empty")
+  )
+    return null;
+  const checked = Date.parse(events.checkedAt);
+  const updated = Date.parse(fixture.sourceUpdatedAt);
+  if (!(Math.floor(checked / 60_000) < Math.floor(updated / 60_000))) return null;
+  const time = new Intl.DateTimeFormat(en ? "en-GB" : "th-TH", {
+    timeZone: defaultTimeZone,
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).format(checked);
+  return en ? `Events checked · ${time} ICT` : `ตรวจเหตุการณ์ล่าสุด · ${time} เวลาไทย`;
+}
+
 const thaiEvents: Record<string, string> = {
   goal: "ทำประตู",
   "normal goal": "ทำประตู",

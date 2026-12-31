@@ -17,6 +17,16 @@ import { calculateMomentum, momentumModelVersion, type StatSnapshot } from "./fo
 
 type FootballSyncJob = QueueJobData["football-sync"];
 
+function isPlayedFinal(code: string | null) {
+  return code === "FT" || code === "AET" || code === "PEN";
+}
+
+function hasFinalScore(row: ApiFootballFixture) {
+  return (
+    isPlayedFinal(row.fixture.status.short) && row.goals.home != null && row.goals.away != null
+  );
+}
+
 export interface FootballSyncMetadata {
   deliveryCount: number;
   messageId: string;
@@ -234,9 +244,7 @@ export class FootballSyncService {
             for (const row of nearby.data ?? []) ids.push(Number(row.api_football_id));
         }
         const details = await this.provider.getFixtureDetails(ids, true);
-        const finals = details.filter((row) =>
-          ["FT", "PEN", "AET"].includes(row.fixture.status.short),
-        );
+        const finals = details.filter(hasFinalScore);
         const target = finals.find((row) => row.fixture.id === providerId);
         if (!target) return "unavailable";
         await this.ingestBatch(
@@ -246,11 +254,9 @@ export class FootballSyncService {
         );
         return;
       }
-      await this.ingestFixture(
-        await this.provider.getFixture(providerId, plan.free),
-        false,
-        fetchedAt,
-      );
+      const detail = await this.provider.getFixture(providerId, plan.free);
+      if (isPlayedFinal(data.state_code) && !hasFinalScore(detail)) return "unavailable";
+      await this.ingestFixture(detail, false, fetchedAt);
     } catch (error) {
       this.logger.warn({
         operation: "fixture_detail_refresh",
@@ -580,14 +586,12 @@ export class FootballSyncService {
     const page = await this.provider.getFixturesPage(date, date, 1);
     const finals: ApiFootballFixture[] = [];
     for (const entry of page.data) {
-      const { fixture, goals } = entry;
+      const { fixture } = entry;
       const kickoff = Date.parse(fixture.date);
       if (
         !pending.has(fixture.id) ||
-        !["FT", "AET", "PEN"].includes(fixture.status.short) ||
-        !(kickoff >= start && kickoff < start + 86_400_000 && kickoff <= Date.parse(fetchedAt)) ||
-        goals.home == null ||
-        goals.away == null
+        !hasFinalScore(entry) ||
+        !(kickoff >= start && kickoff < start + 86_400_000 && kickoff <= Date.parse(fetchedAt))
       )
         continue;
       pending.delete(fixture.id);
@@ -616,10 +620,10 @@ export class FootballSyncService {
   ) {
     const client = this.supabase.getClient();
     // Durable reconciliation: recover final whistles after restarts, and collect post-match corrections.
-    // Prioritize active matches, then reconcile the least recently checked completed matches.
+    const limit = this.config.get("FOOTBALL_DETAIL_BATCH_SIZE", { infer: true });
     const { data: due, error } = await client
       .from("football_fixtures")
-      .select("api_football_id")
+      .select("api_football_id,state_code")
       .not("api_football_id", "is", null)
       .gte("starts_at", new Date(Date.now() - 26 * 3600_000).toISOString())
       .lte("starts_at", new Date(Date.now() + 60 * 60_000).toISOString())
@@ -628,21 +632,21 @@ export class FootballSyncService {
       )
       .order("is_live", { ascending: false })
       .order("detail_checked_at", { ascending: true, nullsFirst: true })
-      .limit(this.config.get("FOOTBALL_DETAIL_BATCH_SIZE", { infer: true }));
+      .limit(limit);
     if (error) throw new ServiceUnavailableException("Fixture reconciliation is unavailable");
-    const ids = (due ?? []).map((row) => Number(row.api_football_id));
+    // A Free date scan saves scores only. Give these finals first access to
+    // the same detail request before the next hourly scan loses that context.
+    const settled = persisted.filter(hasFinalScore).map((row) => row.fixture.id);
+    const finalIds = new Set(settled);
+    const ids = new Set<number>(free ? settled : []);
+    for (const row of due ?? []) {
+      const id = Number(row.api_football_id);
+      ids.add(id);
+      if (isPlayedFinal(row.state_code)) finalIds.add(id);
+    }
     const detailAt = new Date().toISOString();
-    for (const fixture of await this.provider.getFixtureDetails(ids)) {
-      if (
-        free &&
-        persisted.some(
-          (saved) =>
-            saved.fixture.id === fixture.fixture.id &&
-            ["FT", "AET", "PEN"].includes(saved.fixture.status.short) &&
-            !["FT", "AET", "PEN"].includes(fixture.fixture.status.short),
-        )
-      )
-        continue;
+    for (const fixture of await this.provider.getFixtureDetails([...ids].slice(0, limit))) {
+      if (finalIds.has(fixture.fixture.id) && !hasFinalScore(fixture)) continue;
       await this.ingestFixture(fixture, scheduleAi, detailAt, persisted);
     }
   }

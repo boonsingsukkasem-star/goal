@@ -105,6 +105,19 @@ describe("match presentation", () => {
     expect(formatKickoff(fixture.startsAt)).toContain("01:30");
   });
 
+  it("dates older event snapshots in Bangkok and omits redundant or missing times", () => {
+    const completed = {
+      ...fixture,
+      state: { id: 5, code: "FT", name: "Full time" },
+      sourceUpdatedAt: "2026-12-31T16:56:56Z",
+    };
+    const html = (checkedAt?: string) =>
+      renderMatch({ ...completed, dataStatus: { events: { state: "empty", checkedAt } } });
+    expect(html("2026-12-31T15:56:45Z")).toMatch(/ตรวจเหตุการณ์ล่าสุด.*22:56.*เวลาไทย/);
+    expect(html(completed.sourceUpdatedAt)).not.toContain("ตรวจเหตุการณ์ล่าสุด");
+    expect(html()).not.toContain("ตรวจเหตุการณ์ล่าสุด");
+  });
+
   it("does not describe a completed match as waiting to kick off", () => {
     const html = renderMatch({
       ...fixture,

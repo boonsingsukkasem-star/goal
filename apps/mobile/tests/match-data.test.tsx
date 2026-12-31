@@ -52,6 +52,22 @@ function Player() {
 }
 const routes = { index: Details, "player/[playerId]": Player };
 describe("match data", () => {
+  it("dates the event snapshot separately from the updated score in English", async () => {
+    const screen = await renderRouter({
+      ...routes,
+      index: () => (
+        <MatchData
+          en
+          fixture={{
+            ...fixture,
+            sourceUpdatedAt: "2026-12-31T16:56:56Z",
+            dataStatus: { events: { state: "available", checkedAt: "2026-12-31T15:56:45Z" } },
+          }}
+        />
+      ),
+    });
+    expect(screen.getByText(/Events checked.*22:56.*ICT/)).toBeTruthy();
+  });
   it.each([false, true])(
     "labels the event with its team and avoids duplicating a missing player's event (en=%s)",
     async (en) => {
