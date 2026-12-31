@@ -2,6 +2,7 @@
   "expo": {
     "name": "Goal",
     "slug": "goal",
+    "icon": "./assets/brand/icon.png",
     "version": "0.1.0",
     "orientation": "portrait",
     "scheme": "goal",
@@ -20,6 +21,8 @@
     "android": {
       "package": "th.co.goal.app",
       "adaptiveIcon": {
+        "foregroundImage": "./assets/brand/adaptive.png",
+        "monochromeImage": "./assets/brand/adaptive.png",
         "backgroundColor": "#121317"
       }
     },
@@ -31,6 +34,9 @@
       [
         "expo-splash-screen",
         {
+          "image": "./assets/brand/splash.png",
+          "imageWidth": 168,
+          "resizeMode": "contain",
           "backgroundColor": "#121317"
         }
       ],
@@ -43,6 +49,7 @@
       [
         "expo-notifications",
         {
+          "icon": "./assets/brand/notification.png",
           "color": "#EAEA00",
           "defaultChannel": "match-updates"
         }

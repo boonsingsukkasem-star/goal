@@ -9,6 +9,7 @@
   },
   "scripts": {
     "build": "turbo run build",
+    "mobile:assets": "node scripts/mobile-brand.mjs --write",
     "test:theme": "node scripts/check-theme.mjs",
     "check": "pnpm test:theme && pnpm test:security && pnpm test:secrets && pnpm test:swagger-dev && pnpm orval:check && turbo run lint typecheck test build && pnpm test:artifact",
     "audit:prod": "pnpm audit --prod",
@@ -63,6 +64,7 @@
     "orval": "8.24.0",
     "postcss": "8.5.35",
     "prettier": "3.9.6",
+    "sharp": "0.35.6",
     "supabase": "2.114.0",
     "tsup": "8.5.1",
     "turbo": "2.10.10",

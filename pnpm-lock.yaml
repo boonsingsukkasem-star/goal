@@ -49,6 +49,9 @@ importers:
       prettier:
         specifier: 3.9.6
         version: 3.9.6
+      sharp:
+        specifier: 0.35.6
+        version: 0.35.6(@types/node@26.2.0)
       supabase:
         specifier: 2.114.0
         version: 2.114.0
@@ -218,6 +221,9 @@ importers:
       expo-status-bar:
         specifier: ~57.0.1
         version: 57.0.1(expo@57.0.34)(react-native@0.86.3(@babel/core@7.29.21)(@react-native/jest-preset@0.86.3(@babel/core@7.29.21)(react@19.2.3))(@react-native/metro-config@0.86.3(@babel/core@7.29.21))(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)
+      expo-system-ui:
+        specifier: ~57.0.4
+        version: 57.0.4(expo@57.0.34)(react-native-web@0.21.2(react-dom@19.2.3(react@19.2.3))(react@19.2.3))(react-native@0.86.3(@babel/core@7.29.21)(@react-native/jest-preset@0.86.3(@babel/core@7.29.21)(react@19.2.3))(@react-native/metro-config@0.86.3(@babel/core@7.29.21))(@types/react@19.2.18)(react@19.2.3))
       expo-updates:
         specifier: ~57.0.29
         version: 57.0.29(expo@57.0.34)(react-native@0.86.3(@babel/core@7.29.21)(@react-native/jest-preset@0.86.3(@babel/core@7.29.21)(react@19.2.3))(@react-native/metro-config@0.86.3(@babel/core@7.29.21))(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)
@@ -5561,6 +5567,16 @@ packages:
       expo-font: '*'
       react: '*'
       react-native: '*'
+
+  expo-system-ui@57.0.4:
+    resolution: {integrity: sha512-z//rxQJzhTNA1PcKrUtWmrd21jAS3nEDu1b0n8B/7LTTR933OcsZYP1HnbaZifuo2ZH/h7nce2Ow61WZ1Ig2bg==}
+    peerDependencies:
+      expo: '*'
+      react-native: '*'
+      react-native-web: '*'
+    peerDependenciesMeta:
+      react-native-web:
+        optional: true
 
   expo-updates-interface@57.0.2:
     resolution: {integrity: sha512-x3SA5toiHZEkW+5oeNdUM1Rvt6M3ExegQsSwS3Z1+S9gn9utGYTGBkb8MBQivhjIZiRlQYDIhauxA8kySQEWtQ==}
@@ -11030,8 +11046,7 @@ snapshots:
 
   '@humanwhocodes/retry@0.4.3': {}
 
-  '@img/colour@1.1.0':
-    optional: true
+  '@img/colour@1.1.0': {}
 
   '@img/sharp-darwin-arm64@0.35.6':
     optionalDependencies:
@@ -15430,6 +15445,17 @@ snapshots:
       react-native: 0.86.3(@babel/core@7.29.21)(@react-native/jest-preset@0.86.3(@babel/core@7.29.21)(react@19.2.3))(@react-native/metro-config@0.86.3(@babel/core@7.29.21))(@types/react@19.2.18)(react@19.2.3)
       sf-symbols-typescript: 2.2.0
 
+  expo-system-ui@57.0.4(expo@57.0.34)(react-native-web@0.21.2(react-dom@19.2.3(react@19.2.3))(react@19.2.3))(react-native@0.86.3(@babel/core@7.29.21)(@react-native/jest-preset@0.86.3(@babel/core@7.29.21)(react@19.2.3))(@react-native/metro-config@0.86.3(@babel/core@7.29.21))(@types/react@19.2.18)(react@19.2.3)):
+    dependencies:
+      '@react-native/normalize-colors': 0.86.3
+      debug: 4.4.3(supports-color@8.1.1)
+      expo: 57.0.34(@babel/core@7.29.21)(@expo/dom-webview@57.0.1)(@expo/metro-runtime@57.0.19)(expo-router@57.0.32)(react-dom@19.2.3(react@19.2.3))(react-native-web@0.21.2(react-dom@19.2.3(react@19.2.3))(react@19.2.3))(react-native-worklets@0.10.1(@babel/core@7.29.21)(@react-native/metro-config@0.86.3(@babel/core@7.29.21))(react-native@0.86.3(@babel/core@7.29.21)(@react-native/jest-preset@0.86.3(@babel/core@7.29.21)(react@19.2.3))(@react-native/metro-config@0.86.3(@babel/core@7.29.21))(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native@0.86.3(@babel/core@7.29.21)(@react-native/jest-preset@0.86.3(@babel/core@7.29.21)(react@19.2.3))(@react-native/metro-config@0.86.3(@babel/core@7.29.21))(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)(typescript@6.0.3)
+      react-native: 0.86.3(@babel/core@7.29.21)(@react-native/jest-preset@0.86.3(@babel/core@7.29.21)(react@19.2.3))(@react-native/metro-config@0.86.3(@babel/core@7.29.21))(@types/react@19.2.18)(react@19.2.3)
+    optionalDependencies:
+      react-native-web: 0.21.2(react-dom@19.2.3(react@19.2.3))(react@19.2.3)
+    transitivePeerDependencies:
+      - supports-color
+
   expo-updates-interface@57.0.2(expo@57.0.34):
     dependencies:
       expo: 57.0.34(@babel/core@7.29.21)(@expo/dom-webview@57.0.1)(@expo/metro-runtime@57.0.19)(expo-router@57.0.32)(react-dom@19.2.3(react@19.2.3))(react-native-web@0.21.2(react-dom@19.2.3(react@19.2.3))(react@19.2.3))(react-native-worklets@0.10.1(@babel/core@7.29.21)(@react-native/metro-config@0.86.3(@babel/core@7.29.21))(react-native@0.86.3(@babel/core@7.29.21)(@react-native/jest-preset@0.86.3(@babel/core@7.29.21)(react@19.2.3))(@react-native/metro-config@0.86.3(@babel/core@7.29.21))(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native@0.86.3(@babel/core@7.29.21)(@react-native/jest-preset@0.86.3(@babel/core@7.29.21)(react@19.2.3))(@react-native/metro-config@0.86.3(@babel/core@7.29.21))(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)(typescript@6.0.3)
@@ -18636,7 +18662,6 @@ snapshots:
       '@img/sharp-win32-ia32': 0.35.6
       '@img/sharp-win32-x64': 0.35.6
       '@types/node': 26.2.0
-    optional: true
 
   shebang-command@2.0.0:
     dependencies:

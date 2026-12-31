@@ -9,6 +9,7 @@ on:
       - "apps/web/public/brand/**"
       - "packages/design-tokens/**"
       - "scripts/check-theme.mjs"
+      - "scripts/mobile-brand.mjs"
       - "package.json"
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"

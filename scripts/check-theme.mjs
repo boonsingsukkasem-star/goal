@@ -2,6 +2,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import postcss from "postcss";
 import ts from "typescript";
+import { verifyMobileBrand } from "./mobile-brand.mjs";
 
 const require = createRequire(import.meta.url);
 const read = (path) => readFileSync(new URL("../" + path, import.meta.url), "utf8");
@@ -230,6 +231,9 @@ for (const [index, state] of ["Active", "Inactive"].entries()) {
 const rootLayout = read("apps/mobile/app/_layout.tsx");
 const dark = luminance(semantic.background) < luminance(semantic.foreground);
 expect("Expo appearance", expo.userInterfaceStyle, dark ? "dark" : "light");
+const installed = requireMobile("./package.json").dependencies;
+if (!installed["expo-system-ui"])
+  problems.push("Android needs expo-system-ui to apply userInterfaceStyle");
 expect("Status bar", rootLayout.match(/<StatusBar\s+style="(\w+)"/)?.[1], dark ? "light" : "dark");
 const layout = rootLayout.match(/useFonts\(\{([^}]+)\}/)?.[1] ?? "";
 for (const [role, name, weight] of [
@@ -273,7 +277,14 @@ for (const size of ["sm", "md", "lg", "xl"]) {
 const plugin = (name) => expo.plugins.find((p) => p[0] === name)?.[1];
 expect("Splash", plugin("expo-splash-screen")?.backgroundColor, semantic.background);
 expect("Adaptive icon", expo.android.adaptiveIcon.backgroundColor, semantic.background);
+expect(
+  "Themed Android icon",
+  expo.android.adaptiveIcon.monochromeImage,
+  expo.android.adaptiveIcon.foregroundImage,
+);
+expect("Splash logo scaling", plugin("expo-splash-screen")?.resizeMode, "contain");
 expect("Notifications", plugin("expo-notifications")?.color, semantic.primary);
+problems.push(...(await verifyMobileBrand(expo)));
 
 function luminance(hex) {
   const [r, g, b] = hex
@@ -316,5 +327,5 @@ if (problems.length) {
   process.exitCode = 1;
 } else
   console.log(
-    "Mobile theme matches the web score shell. Logo, navigation, fonts, contrast, radii and Expo colors passed.",
+    "Mobile theme matches the web score shell. Logo, app icons, splash, navigation, fonts, contrast, radii and Expo colors passed.",
   );

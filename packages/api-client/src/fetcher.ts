@@ -68,6 +68,7 @@ export class ApiResponseValidationError extends Error {
 const successResponseSchemas: ReadonlyArray<{
   method: string;
   openApiPath: string;
+  publicRead?: true;
   path: RegExp;
   schema: {
     safeParse(
@@ -77,24 +78,28 @@ const successResponseSchemas: ReadonlyArray<{
 }> = [
   {
     method: "GET",
+    publicRead: true,
     openApiPath: "/v1/football/comparison-options",
     path: /^\/v1\/football\/comparison-options$/,
     schema: footballComparisonOptionsResponseSchema,
   },
   {
     method: "GET",
+    publicRead: true,
     openApiPath: "/v1/football/explore",
     path: /^\/v1\/football\/explore$/,
     schema: footballCatalogResponseSchema,
   },
   {
     method: "GET",
+    publicRead: true,
     openApiPath: "/v1/health",
     path: /^\/v1\/health$/,
     schema: healthResponseSchema,
   },
   {
     method: "GET",
+    publicRead: true,
     openApiPath: "/v1/health/ready",
     path: /^\/v1\/health\/ready$/,
     schema: readinessResponseSchema,
@@ -119,6 +124,7 @@ const successResponseSchemas: ReadonlyArray<{
   },
   {
     method: "GET",
+    publicRead: true,
     openApiPath: "/v1/ai/matches/{fixtureId}/analysis",
     path: /^\/v1\/ai\/matches\/\d+\/analysis$/,
     schema: aiMatchAnalysisResponseSchema,
@@ -143,36 +149,42 @@ const successResponseSchemas: ReadonlyArray<{
   },
   {
     method: "GET",
+    publicRead: true,
     openApiPath: "/v1/football/fixtures",
     path: /^\/v1\/football\/fixtures$/,
     schema: footballFixturePageSchema,
   },
   {
     method: "GET",
+    publicRead: true,
     openApiPath: "/v1/football/fixtures/{fixtureId}",
     path: /^\/v1\/football\/fixtures\/\d+$/,
     schema: footballFixtureDetailSchema,
   },
   {
     method: "GET",
+    publicRead: true,
     openApiPath: "/v1/football/leagues/{leagueId}/standings",
     path: /^\/v1\/football\/leagues\/\d+\/standings$/,
     schema: footballStandingsSchema,
   },
   {
     method: "GET",
+    publicRead: true,
     openApiPath: "/v1/football/leagues/{leagueId}",
     path: /^\/v1\/football\/leagues\/\d+$/,
     schema: footballLeagueProfileSchema,
   },
   {
     method: "GET",
+    publicRead: true,
     openApiPath: "/v1/football/teams/{teamId}",
     path: /^\/v1\/football\/teams\/\d+$/,
     schema: footballTeamProfileSchema,
   },
   {
     method: "GET",
+    publicRead: true,
     openApiPath: "/v1/football/players/{playerId}",
     path: /^\/v1\/football\/players\/\d+$/,
     schema: footballPlayerProfileSchema,
@@ -221,12 +233,14 @@ const successResponseSchemas: ReadonlyArray<{
   },
   {
     method: "GET",
+    publicRead: true,
     openApiPath: "/v1/news",
     path: /^\/v1\/news$/,
     schema: newsArticlePageSchema,
   },
   {
     method: "GET",
+    publicRead: true,
     openApiPath: "/v1/news/trending",
     path: /^\/v1\/news\/trending$/,
     schema: newsArticlePageSchema,
@@ -239,6 +253,7 @@ const successResponseSchemas: ReadonlyArray<{
   },
   {
     method: "GET",
+    publicRead: true,
     openApiPath: "/v1/news/related/matches/{fixtureId}",
     path: /^\/v1\/news\/related\/matches\/\d+$/,
     schema: relatedNewsResponseSchema,
@@ -293,6 +308,7 @@ const successResponseSchemas: ReadonlyArray<{
   },
   {
     method: "GET",
+    publicRead: true,
     openApiPath: "/v1/community/matches/{fixtureId}/heatmap",
     path: /^\/v1\/community\/matches\/\d+\/heatmap$/,
     schema: fanHeatmapResponseSchema,
@@ -309,11 +325,12 @@ export const validatedSuccessOperations = successResponseSchemas.map(
   ({ method, openApiPath }) => `${method} ${openApiPath}`,
 );
 
-function validateSuccessResponse<T>(method: string, path: string, body: unknown): T {
-  const pathname = path.split("?", 1)[0] ?? path;
-  const route = successResponseSchemas.find(
-    (candidate) => candidate.method === method && candidate.path.test(pathname),
-  );
+function validateSuccessResponse<T>(
+  method: string,
+  pathname: string,
+  route: (typeof successResponseSchemas)[number] | undefined,
+  body: unknown,
+): T {
   if (!route) {
     throw new ApiResponseValidationError(
       "Generated API operation has no runtime response validator",
@@ -343,10 +360,15 @@ export async function goalFetch<T>(path: string, options: RequestInit = {}): Pro
   // A route change can reconfigure the client while a session lookup is in flight.
   const runtime = configuredRuntime;
   if (!runtime) throw new Error("Goal API is not configured");
+  const method = String(options.method ?? "GET").toUpperCase();
+  const pathname = path.split("?", 1)[0] ?? path;
+  const route = successResponseSchemas.find(
+    (candidate) => candidate.method === method && candidate.path.test(pathname),
+  );
   const headers = new Headers(options.headers);
   headers.set("accept", "application/json");
   // Account mutations may already have verified the owner of the open form.
-  if (!headers.has("authorization")) {
+  if (!route?.publicRead && !headers.has("authorization")) {
     const token = await runtime.getAccessToken?.();
     if (token) headers.set("authorization", `Bearer ${token}`);
   }
@@ -371,7 +393,6 @@ export async function goalFetch<T>(path: string, options: RequestInit = {}): Pro
     );
   }
   if (response.status === 204) return undefined as T;
-  const method = String(options.method ?? "GET").toUpperCase();
   let body: unknown;
   try {
     body = await response.json();
@@ -380,7 +401,7 @@ export async function goalFetch<T>(path: string, options: RequestInit = {}): Pro
       cause: error,
     });
   }
-  return validateSuccessResponse<T>(method, path, body);
+  return validateSuccessResponse<T>(method, pathname, route, body);
 }
 
 export type ErrorType<Error> = ApiRequestError & { responseBody?: Error };

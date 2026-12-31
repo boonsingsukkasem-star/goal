@@ -8,6 +8,8 @@ import {
   configureGoalApi,
   exploreFootballCatalog,
   getFootballFixture,
+  goalFetch,
+  listMyFavorites,
   listFootballComparisonOptions,
   listFootballFixtures,
   validatedSuccessOperations,
@@ -36,12 +38,37 @@ describe("Orval Goal API client", () => {
       getAccessToken: async () => "first-session",
       fetcher: first,
     });
-    const pending = listFootballFixtures();
+    const pending = listMyFavorites();
     configureGoalApi({ baseUrl: "https://other.example.test", fetcher: second });
     await pending;
     expect(second).not.toHaveBeenCalled();
-    expect(first.mock.calls[0]?.[0]).toBe("https://api.example.test/v1/football/fixtures");
+    expect(first.mock.calls[0]?.[0]).toBe("https://api.example.test/v1/community/me/favorites");
     expect(first.mock.calls[0]?.[1].headers.get("authorization")).toBe("Bearer first-session");
+  });
+
+  it("loads only public reads without a session when secure storage is unavailable", async () => {
+    const fetcher = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
+    const getAccessToken = vi.fn().mockRejectedValue(new Error("Keychain unavailable"));
+    configureGoalApi({ baseUrl: "https://api.example.test", fetcher, getAccessToken });
+
+    for (const [path, item] of Object.entries(openApi.paths)) {
+      for (const [method, operation] of Object.entries(item)) {
+        if (!("responses" in operation)) continue;
+        const url = path.replace(/\{[^}]+\}/g, "42") + "?language=th";
+        const request = goalFetch(url, { method });
+        if (method === "get" && !("security" in operation)) {
+          await expect(request, path).resolves.toBeUndefined();
+          expect(fetcher.mock.lastCall?.[1].headers.has("authorization")).toBe(false);
+          expect(getAccessToken).not.toHaveBeenCalled();
+        } else {
+          await expect(request, path).rejects.toThrow("Keychain unavailable");
+          expect(fetcher).not.toHaveBeenCalled();
+        }
+        fetcher.mockClear();
+        getAccessToken.mockClear();
+      }
+    }
+    await expect(goalFetch("/v1/football/private")).rejects.toThrow("Keychain unavailable");
   });
 
   it("keeps an explicit owner's credential when the active session changes", async () => {
