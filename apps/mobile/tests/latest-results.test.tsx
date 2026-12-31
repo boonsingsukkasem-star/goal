@@ -424,6 +424,21 @@ describe("Historical scores", () => {
     await fireEvent.press(screen.getByText("ดูโปรแกรมวันนี้"));
     expect(screen.getByText("MATCH CALENDAR")).toBeTruthy();
   });
+  it.each(["/live", "/?language=en", "/fixtures?language=en"])(
+    "shows the daily budget reset in Bangkok only for a daily limit on %s",
+    async (initialUrl) => {
+      const page = hourly("2026-12-31T16:30:00Z");
+      list.mockResolvedValue({ ...page, feed: { ...page.feed!, issueCode: "daily_quota" } });
+      const screen = await renderRouter(routes, { initialUrl });
+      expect(
+        screen.getAllByText(
+          initialUrl.includes("language=en") ? /07:00.*Bangkok/ : /07:00.*เวลาไทย/,
+        ).length,
+      ).toBeGreaterThan(0);
+      expect(screen.queryByText(/ไม่มีการแข่งขันสด|unavailable|ขัดข้อง/)).toBeNull();
+      if (initialUrl === "/live") expect(screen.getByText(/ตรวจผลสดล่าสุด.*23:30/)).toBeTruthy();
+    },
+  );
   it("shows the actual hourly source cadence after a fresh check instead of promising ten-second updates", async () => {
     list.mockResolvedValue(hourly(new Date().toISOString()));
     const screen = await renderRouter(routes, { initialUrl: "/live" });

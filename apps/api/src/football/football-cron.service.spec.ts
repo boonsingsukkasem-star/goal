@@ -65,8 +65,58 @@ describe("FootballCronService", () => {
   });
   afterEach(() => {
     vi.unstubAllEnvs();
+    vi.useRealTimers();
   });
 
+  it.each(["quota", "daily_quota", null])(
+    "allows a new UTC budget to recover after a late refresh with %s",
+    async (issueCode) => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date("2026-12-31T23:58:00Z"));
+      vi.stubEnv("VERCEL_ENV", "production");
+      const { service, queue, rpc } = setup();
+      await service.refreshFeedIfDue(
+        { liveOnly: true },
+        {
+          plan: "free",
+          refreshSeconds: 3600,
+          calendarFrom: null,
+          calendarTo: null,
+          liveUpdatedAt: null,
+          calendarUpdatedAt: null,
+          issueCode,
+        },
+      );
+      expect(rpc).toHaveBeenCalledWith(
+        "try_acquire_cron_lock",
+        expect.objectContaining({ p_lock_key: "football:refresh:live", p_ttl_seconds: 120 }),
+      );
+      if (issueCode) expect(queue.publish).toHaveBeenCalledTimes(1);
+    },
+  );
+  it("rechecks yesterday's daily limit after rollover even if a partial scan saved scores just before midnight", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2027-01-01T00:02:00Z"));
+    vi.stubEnv("VERCEL_ENV", "production");
+    const { service, queue } = setup();
+    await service.refreshFeedIfDue(
+      { liveOnly: true },
+      {
+        plan: "free",
+        refreshSeconds: 3600,
+        calendarFrom: null,
+        calendarTo: null,
+        liveUpdatedAt: "2026-12-31T23:46:00Z",
+        calendarUpdatedAt: null,
+        issueCode: "daily_quota",
+      },
+    );
+    expect(queue.publish).toHaveBeenCalledExactlyOnceWith(
+      "football-sync",
+      expect.objectContaining({ type: "sync-live-updates" }),
+      expect.anything(),
+    );
+  });
   it("publishes only stale first-page refreshes on production, with a shared cooldown", async () => {
     vi.stubEnv("VERCEL_ENV", "production");
     const { service, queue, rpc } = setup();

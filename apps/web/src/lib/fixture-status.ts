@@ -1,5 +1,5 @@
 import type { FootballFixturePage, FootballFixturePageDataItem } from "@goal-app/api-client";
-import { shootoutLabel } from "@goal-app/config";
+import { dailyScoreLimitNotice, shootoutLabel } from "@goal-app/config";
 type Fixture = Pick<
   FootballFixturePageDataItem,
   "state" | "startsAt" | "isLive" | "scoreObservedAt"
@@ -62,6 +62,8 @@ export function feedIssueMessage(code?: string | null) {
   switch (code) {
     case "plan":
       return "API-Football ปฏิเสธการเข้าถึง กรุณาตรวจสอบสิทธิ์ API และแพ็กเกจ";
+    case "daily_quota":
+      return dailyScoreLimitNotice();
     case "quota":
       return "โควตา API-Football ไม่เพียงพอสำหรับการอัปเดต";
     case "provider":
@@ -102,5 +104,6 @@ export function liveScanLabel(feed: Feed) {
         timeZone: "Asia/Bangkok",
       }).format(checked)
     : null;
+  if (feed.issueCode === "daily_quota") return stamp ? `ตรวจล่าสุด ${stamp} น. (เวลาไทย)` : null;
   return `ตรวจผลประมาณทุก ${interval}${stamp ? ` · ตรวจล่าสุด ${stamp} น.` : ""}`;
 }

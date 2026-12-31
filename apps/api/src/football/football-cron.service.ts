@@ -13,7 +13,7 @@ import type { FootballFixturePage } from "@goal-app/contracts";
 import { ConfigService } from "@nestjs/config";
 
 import type { FixtureListQueryDto } from "./football.dto";
-import { ApiFootballService } from "./provider/api-football.service";
+import { ApiFootballService, secondsToBudgetReset } from "./provider/api-football.service";
 import type { Environment } from "../config/environment";
 import { SupabaseAdminService } from "../auth/supabase-admin.service";
 import { VercelQueuePublisher } from "../platform/queue/vercel-queue.publisher";
@@ -48,7 +48,10 @@ export class FootballCronService {
     const now = new Date();
     const day = 86_400_000;
     const age = (stamp?: string | null) => (stamp ? now.getTime() - Date.parse(stamp) : Infinity);
-    const blocked = feed?.issueCode === "plan" || feed?.issueCode === "quota";
+    const blocked =
+      feed?.issueCode === "plan" ||
+      feed?.issueCode === "quota" ||
+      feed?.issueCode === "daily_quota";
     const cadence =
       blocked || feed?.plan === "free"
         ? 3600
@@ -65,8 +68,20 @@ export class FootballCronService {
       (!query.from || Date.parse(query.from) <= now.getTime() + 3600_000) &&
       (!query.to || Date.parse(query.to) >= now.getTime() - day);
     const jobs: Promise<unknown>[] = [];
-    if (nearToday && age(feed?.liveUpdatedAt) >= cadence * 1000) {
-      jobs.push(this.enqueueDue("live", cadence, () => this.publishLive(now, cadence)));
+    const newBudget =
+      feed?.issueCode === "daily_quota" &&
+      (!feed.liveUpdatedAt ||
+        Date.parse(feed.liveUpdatedAt) < Math.floor(now.getTime() / day) * day);
+    if (nearToday && (newBudget || age(feed?.liveUpdatedAt) >= cadence * 1000)) {
+      jobs.push(
+        this.enqueueDue(
+          "live",
+          feed?.plan === "free" || feed?.issueCode === "daily_quota"
+            ? Math.min(cadence, secondsToBudgetReset(now.getTime()))
+            : cadence,
+          () => this.publishLive(now, cadence),
+        ),
+      );
     }
     // Probe subscription recovery with one live job before fanning out calendar jobs.
     if (!blocked && age(feed?.calendarUpdatedAt) >= day) {

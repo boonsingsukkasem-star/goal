@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiFootballRequestError } from "./provider/api-football.service";
+import {
+  ApiFootballRequestError,
+  ApiFootballDailyBudgetError,
+} from "./provider/api-football.service";
 import { FootballSyncService } from "./football-sync.service";
 import fixture from "./provider/__fixtures__/finished-match.json";
 import { apiFootballFixtureSchema } from "./provider/api-football.schemas";
@@ -232,6 +235,15 @@ describe("hourly Free final scores", () => {
     return context;
   }
 
+  it("bounds the worker lease at UTC midnight, including a denied scan", async () => {
+    const { service, provider, rpc } = hourly("2026-12-31T23:58:00Z", []);
+    provider.getInplayLivescores.mockRejectedValue(new ApiFootballRequestError("quota", 429));
+    await expect(service.syncLive(false)).rejects.toMatchObject({ status: 429 });
+    expect(rpc).toHaveBeenCalledWith(
+      "try_acquire_cron_lock",
+      expect.objectContaining({ p_lock_key: "api-football:free-hourly", p_ttl_seconds: 120 }),
+    );
+  });
   it("settles only unresolved scored finals, keeps the current live events and stages one fanout per match", async () => {
     const { service, provider, rpc, follows, q } = hourly(
       "2026-12-31T14:15:00Z",
@@ -424,6 +436,38 @@ describe("hourly Free final scores", () => {
     expect(details).not.toHaveBeenCalled();
   });
 
+  it("reports a daily budget stop with the successful live check even when the detail step cannot run", async () => {
+    const { service, provider, q } = hourly("2026-12-31T23:57:00Z", [7]);
+    provider.getFixtureDetails.mockRejectedValue(new ApiFootballDailyBudgetError());
+    await service.syncLive(false);
+    expect(q.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        live_updated_at: new Date().toISOString(),
+        issue_code: "daily_quota",
+      }),
+    );
+  });
+  it("persists the daily limit once and never records a rejected scan as successful", async () => {
+    const { service, provider, q, rpc } = hourly("2026-12-31T23:57:00Z", []);
+    rpc.mockResolvedValueOnce({ data: false, error: null });
+    provider.getInplayLivescores.mockRejectedValue(new ApiFootballDailyBudgetError());
+    await service.process(
+      {
+        type: "sync-live-updates",
+        mode: "scan",
+        schemaVersion: 2,
+        requestedAt: new Date().toISOString(),
+        correlationId: "quota-test",
+      },
+      { deliveryCount: 1, messageId: "quota-test" },
+    );
+    expect(q.update).toHaveBeenCalledWith(expect.objectContaining({ issue_code: "daily_quota" }));
+    expect(rpc).toHaveBeenCalledWith(
+      "record_football_sync_dead_letter",
+      expect.objectContaining({ p_delivery_count: 1 }),
+    );
+    expect(rpc).not.toHaveBeenCalledWith("record_football_sync_processed", expect.anything());
+  });
   it("stops after a quota denial without suppressing live fanout or clearing the warning", async () => {
     const { service, provider, q, follows } = hourly("2027-01-01T03:00:00Z", [7]);
     provider.getInplayLivescores.mockResolvedValue([match(15, "2H", 80)]);
@@ -481,7 +525,7 @@ describe("API-Football synchronization", () => {
   );
 
   it("keeps a detail quota failure isolated from shared live feed status", async () => {
-    const { service, provider, q } = setup();
+    const { service, provider, q, rpc } = setup();
     q.maybeSingle!.mockResolvedValue({
       data: {
         api_football_id: 42,
@@ -494,6 +538,10 @@ describe("API-Football synchronization", () => {
     provider.subscription.mockResolvedValue({ free: true });
     provider.getFixture.mockRejectedValue(new ApiFootballRequestError("quota reserve", 429));
     expect(await service.refreshFixtureIfDue(77)).toBe("quota");
+    expect(rpc).toHaveBeenCalledWith("release_cron_lock", {
+      p_lock_key: "api-football:detail:77",
+      p_owner_token: rpc.mock.calls[0]![1].p_owner_token,
+    });
     expect(q.update).not.toHaveBeenCalled();
   });
   it("fills selected and nearby missing finals together on Free without replaying AI or regressing finals", async () => {

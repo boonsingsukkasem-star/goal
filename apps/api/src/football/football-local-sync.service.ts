@@ -5,7 +5,12 @@ import { ConfigService } from "@nestjs/config";
 
 import { SupabaseAdminService } from "../auth/supabase-admin.service";
 import type { Environment } from "../config/environment";
-import { ApiFootballRequestError, ApiFootballService } from "./provider/api-football.service";
+import {
+  ApiFootballDailyBudgetError,
+  ApiFootballRequestError,
+  ApiFootballService,
+  secondsToBudgetReset,
+} from "./provider/api-football.service";
 import { FootballSyncService } from "./football-sync.service";
 
 const liveIntervalMs = 60_000;
@@ -111,6 +116,13 @@ export class FootballLocalSyncService implements OnModuleDestroy {
   }
 
   private retryDelay(error: unknown): number {
+    if (error instanceof ApiFootballDailyBudgetError) {
+      // The pending pages and next check still belong to yesterday.
+      this.nextCalendarAt = 0;
+      this.nextLiveAt = 0;
+      this.nextPageAt = 0;
+      return secondsToBudgetReset() * 1000;
+    }
     if (!(error instanceof ApiFootballRequestError)) return 60_000;
     if (error.status === 401 || error.status === 403) return 15 * 60_000;
     return Math.max(60_000, (error.retryAfterSeconds ?? 60) * 1000);

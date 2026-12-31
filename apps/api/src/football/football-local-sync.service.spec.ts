@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { ApiFootballDailyBudgetError } from "./provider/api-football.service";
 import { FootballLocalSyncService, localFixtureDates } from "./football-local-sync.service";
 afterEach(() => {
   vi.useRealTimers();
@@ -52,6 +53,56 @@ describe("development sync against hosted Supabase", () => {
       expect(sync.syncLive.mock.calls.length).toBeGreaterThanOrEqual(2);
       expect(provider.getFixturesPage).toHaveBeenCalledWith("2026-10-19", "2026-10-19", 1);
       expect(sync.recordFeedIssue).not.toHaveBeenCalled();
+    } finally {
+      await service.onModuleDestroy();
+    }
+  });
+  it("waits for the new allowance and rebuilds the three-day UTC window before retrying the calendar", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-31T23:59:50Z"));
+    vi.stubEnv("VERCEL", "");
+    const config: Record<string, unknown> = {
+      NODE_ENV: "development",
+      APP_ENV: "nonprod",
+      FOOTBALL_LOCAL_AUTO_SYNC: true,
+      API_FOOTBALL_API_KEY: "test",
+    };
+    const provider = {
+      subscription: vi.fn().mockResolvedValue({ free: true }),
+      getFixturesPage: vi
+        .fn()
+        .mockRejectedValueOnce(new ApiFootballDailyBudgetError())
+        .mockResolvedValue({ data: [], hasMore: false }),
+    };
+    const sync = {
+      syncCatalog: vi.fn(),
+      syncLive: vi.fn(),
+      recordFeedIssue: vi.fn().mockResolvedValue(undefined),
+      ingestBatch: vi.fn(),
+      recordCalendarDate: vi.fn(),
+    };
+    const client = {
+      from: () => ({ select: () => ({ limit: async () => ({ error: null }) }) }),
+      rpc: vi.fn().mockResolvedValue({ data: true, error: null }),
+    };
+    const service = new FootballLocalSyncService(
+      { get: (key: string) => config[key] } as never,
+      provider as never,
+      sync as never,
+      { isConfigured: true, getClient: () => client } as never,
+    );
+    service.start();
+    try {
+      await vi.advanceTimersByTimeAsync(9999);
+      expect(provider.getFixturesPage).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(provider.getFixturesPage.mock.calls.map((call) => call[0])).toEqual([
+        "2026-12-31",
+        "2027-01-01",
+        "2026-12-31",
+        "2027-01-02",
+      ]);
+      expect(sync.syncLive).toHaveBeenCalledTimes(1);
     } finally {
       await service.onModuleDestroy();
     }

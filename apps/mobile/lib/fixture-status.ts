@@ -3,7 +3,7 @@ import type {
   FootballFixturePage,
   FootballFixturePageDataItem,
 } from "@goal-app/api-client";
-import { defaultTimeZone, matchStateName } from "@goal-app/config";
+import { dailyScoreLimitNotice, defaultTimeZone, matchStateName } from "@goal-app/config";
 export { matchTime } from "@goal-app/config";
 
 type FixtureState = Pick<FootballFixturePageDataItem, "state" | "isLive">;
@@ -40,10 +40,11 @@ type Feed = FootballFixturePage["feed"];
 
 export function liveCheckInfo(feed: Feed, en = false) {
   if (!feed) return null;
-  const hourly = feed.plan === "free" && feed.refreshSeconds === 3600;
+  const hourly =
+    feed.issueCode !== "daily_quota" && feed.plan === "free" && feed.refreshSeconds === 3600;
   const checked = feed.liveUpdatedAt;
   const stale = checked && Date.now() - Date.parse(checked) >= 10 * 60_000;
-  if (!hourly && (!stale || feed.issueCode)) return null;
+  if (!hourly && feed.issueCode !== "daily_quota" && (!stale || feed.issueCode)) return null;
   const cadence = hourly
     ? en
       ? "Live scores update about hourly"
@@ -68,6 +69,7 @@ export function feedWarning(feed: Feed, live = false, en = false) {
     return en
       ? "Update status is unknown. Some matches may be missing."
       : "ยังไม่ทราบสถานะการอัปเดตผลฟุตบอล ข้อมูลอาจไม่ครบ";
+  if (feed.issueCode === "daily_quota") return dailyScoreLimitNotice(en);
   const updatedAt = live ? feed.liveUpdatedAt : feed.calendarUpdatedAt;
   if (!feed.issueCode) {
     if (!live && feed.missingCalendarDates?.length)

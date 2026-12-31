@@ -11,7 +11,12 @@ import { NotificationsService } from "../notifications/notifications.service";
 import { VercelQueuePublisher } from "../platform/queue/vercel-queue.publisher";
 import { FootballReadService } from "./football-read.service";
 import { claimCalendarDays, publishCalendarDay } from "./football-calendar";
-import { ApiFootballRequestError, ApiFootballService } from "./provider/api-football.service";
+import {
+  ApiFootballRequestError,
+  ApiFootballService,
+  ApiFootballDailyBudgetError,
+  secondsToBudgetReset,
+} from "./provider/api-football.service";
 import { liveStatusCodes, type ApiFootballFixture } from "./provider/api-football.schemas";
 import { calculateMomentum, momentumModelVersion, type StatSnapshot } from "./football-momentum";
 
@@ -80,9 +85,12 @@ export class FootballSyncService {
       this.logExecution(job, metadata, startedAt, "succeeded");
     } catch (error) {
       await this.recordFeedIssue(error).catch(() => undefined);
+      // A retry during the same daily ceiling cannot make progress and
+      // may mistake a held hourly lease for a successful scan.
       const permanent =
-        error instanceof ApiFootballRequestError &&
-        [401, 403, 404, 422].includes(error.status ?? 0);
+        error instanceof ApiFootballDailyBudgetError ||
+        (error instanceof ApiFootballRequestError &&
+          [401, 403, 404, 422].includes(error.status ?? 0));
       if (!permanent && metadata.deliveryCount < 8) {
         this.logExecution(job, metadata, startedAt, "retrying", error);
         throw error;
@@ -189,6 +197,8 @@ export class FootballSyncService {
       .maybeSingle();
     if (error) return "unavailable";
     if (!data?.api_football_id) return;
+    const lease = { p_lock_key: `api-football:detail:${fixtureId}`, p_owner_token: randomUUID() };
+    let held = false;
     try {
       const age = data.detail_checked_at
         ? Date.now() - new Date(data.detail_checked_at).getTime()
@@ -220,12 +230,12 @@ export class FootballSyncService {
       )
         return;
       const { data: acquired, error: lockError } = await client.rpc("try_acquire_cron_lock", {
-        p_lock_key: `api-football:detail:${fixtureId}`,
-        p_owner_token: randomUUID(),
+        ...lease,
         p_ttl_seconds: plan.free ? 3600 : 60,
       });
       if (lockError) return "unavailable";
       if (!acquired) return historical && !complete ? "pending" : undefined;
+      held = true;
       const fetchedAt = new Date().toISOString();
       const providerId = Number(data.api_football_id);
       if (plan.free && historical) {
@@ -273,6 +283,14 @@ export class FootballSyncService {
         fixtureId,
         error: this.errorMessage(error),
       });
+      if (held && error instanceof ApiFootballRequestError && error.status === 429) {
+        try {
+          const release = await client.rpc("release_cron_lock", lease);
+          if (release.error) throw release.error;
+        } catch {
+          this.logger.warn({ operation: "fixture_detail_lease_release", fixtureId });
+        }
+      }
       // An optional detail read cannot establish a calendar or live-feed outage.
       return error instanceof ApiFootballRequestError && error.status === 429
         ? "quota"
@@ -356,13 +374,15 @@ export class FootballSyncService {
 
   async recordFeedIssue(error: unknown) {
     const code =
-      error instanceof ApiFootballRequestError
-        ? error.status === 429
-          ? "quota"
-          : error.status === 403
-            ? "plan"
-            : "provider"
-        : "sync";
+      error instanceof ApiFootballDailyBudgetError
+        ? "daily_quota"
+        : error instanceof ApiFootballRequestError
+          ? error.status === 429
+            ? "quota"
+            : error.status === 403
+              ? "plan"
+              : "provider"
+          : "sync";
     await this.supabase
       .getClient()
       .from("football_feed_status")
@@ -524,7 +544,7 @@ export class FootballSyncService {
       const { data: acquired, error: leaseError } = await client.rpc("try_acquire_cron_lock", {
         p_lock_key: "api-football:free-hourly",
         p_owner_token: randomUUID(),
-        p_ttl_seconds: 3600,
+        p_ttl_seconds: Math.min(3600, secondsToBudgetReset()),
       });
       if (leaseError) throw new ServiceUnavailableException("Football quota lease unavailable");
       if (!acquired) return;
@@ -542,6 +562,11 @@ export class FootballSyncService {
         : { allowDetail: true, issue: null };
       issue = reconciliation.issue;
       if (reconciliation.allowDetail) await this.reconcileDetails(plan.free, scheduleAi, persisted);
+    } catch (error) {
+      // The live snapshot has already been saved. A denied detail batch
+      // must not leave the last successful live check stuck on an older scan.
+      if (!(error instanceof ApiFootballDailyBudgetError)) throw error;
+      issue = "daily_quota";
     } finally {
       await this.stageFollowedFixturesSafely(persisted);
     }
@@ -583,6 +608,8 @@ export class FootballSyncService {
         // A failed secondary snapshot cannot invalidate the live scores already stored.
         const status = error instanceof ApiFootballRequestError ? error.status : null;
         this.logger.warn({ operation: "free_final_scores", date, status });
+        if (error instanceof ApiFootballDailyBudgetError)
+          return { allowDetail: false, issue: "daily_quota" };
         if (status === 401 || status === 403 || status === 429)
           return { allowDetail: false, issue: status === 429 ? "quota" : "plan" };
       }

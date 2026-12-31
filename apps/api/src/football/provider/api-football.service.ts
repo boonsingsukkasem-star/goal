@@ -18,6 +18,22 @@ export class ApiFootballRequestError extends Error {
     this.name = "ApiFootballRequestError";
   }
 }
+const dayMs = 86_400_000;
+const budgetDay = (ms: number) => Math.floor(ms / dayMs);
+
+export function secondsToBudgetReset(now = Date.now()) {
+  return Math.ceil((dayMs - (now % dayMs)) / 1000);
+}
+
+// Only the app's atomic daily ceiling has a known reset. A provider 429
+// or the smaller interactive allowance may recover sooner.
+export class ApiFootballDailyBudgetError extends ApiFootballRequestError {
+  constructor(now = Date.now()) {
+    super("API-Football daily quota reserve reached", 429, secondsToBudgetReset(now));
+    this.name = "ApiFootballDailyBudgetError";
+  }
+}
+
 export interface ApiFootballPage<T> {
   data: T[];
   hasMore: boolean;
@@ -38,15 +54,25 @@ export class ApiFootballService {
   private planCheck?: ReturnType<ApiFootballService["fetchSubscription"]>;
   private accessBlockedUntil = 0;
 
-  async subscription() {
-    if (this.planCache && Date.now() - this.planCache.checkedAt < 300_000) return this.planCache;
+  async subscription(): Promise<NonNullable<ApiFootballService["planCache"]>> {
+    const now = Date.now();
+    if (
+      this.planCache &&
+      now - this.planCache.checkedAt < 300_000 &&
+      budgetDay(this.planCache.checkedAt) === budgetDay(now)
+    )
+      return this.planCache;
     if (Date.now() < this.accessBlockedUntil) {
       throw new ApiFootballRequestError("API-Football subscription is unavailable", 403);
     }
     this.planCheck ??= this.fetchSubscription().finally(() => {
       this.planCheck = undefined;
     });
-    return this.planCheck;
+    const plan = await this.planCheck;
+    // A status call started before midnight can finish in the new budget day.
+    // Concurrent callers share the replacement probe via planCheck.
+    if (budgetDay(plan.checkedAt) !== budgetDay(Date.now())) return this.subscription();
+    return plan;
   }
 
   private async fetchSubscription() {
@@ -56,6 +82,7 @@ export class ApiFootballService {
       "status",
       `${this.config.get("API_FOOTBALL_BASE_URL", { infer: true }).replace(/\/$/, "")}/`,
     );
+    const checkedAt = Date.now();
     const response = await fetch(url, {
       headers: { "x-apisports-key": key },
       signal: AbortSignal.timeout(8000),
@@ -81,7 +108,7 @@ export class ApiFootballService {
     }
     this.planCache = {
       free: result.response.subscription.plan === "Free",
-      checkedAt: Date.now(),
+      checkedAt,
       limit: result.response.requests?.limit_day ?? 100,
       observed: result.response.requests?.current ?? 0,
       remaining: Math.max(
@@ -105,33 +132,36 @@ export class ApiFootballService {
         429,
         Math.ceil((this.blockedUntil - Date.now()) / 1000),
       );
-    const plan = await this.subscription();
+    let plan = await this.subscription();
+    // Even a cache hit yields to the event loop before the atomic reservation.
+    // Never submit an observation under a day different from its sample.
+    let now = new Date();
+    if (budgetDay(plan.checkedAt) !== budgetDay(now.getTime())) {
+      plan = await this.subscription();
+      now = new Date();
+      if (budgetDay(plan.checkedAt) !== budgetDay(now.getTime()))
+        throw new ServiceUnavailableException("Football quota day changed");
+    }
     // Apply the lower ceiling inside the same atomic reservation as every other
     // worker. Hourly scans can still use their three calls, including this hour.
-    const reserve = onDemand && plan.free ? 3 * (24 - new Date().getUTCHours()) : 0;
-    if (plan.remaining <= 5 + reserve || plan.limit <= 5 + reserve)
-      throw new ApiFootballRequestError(
-        "API-Football daily quota reserve reached",
-        429,
-        Math.ceil(
-          (Date.UTC(
-            new Date().getUTCFullYear(),
-            new Date().getUTCMonth(),
-            new Date().getUTCDate() + 1,
-          ) -
-            Date.now()) /
-            1000,
-        ),
-      );
+    const reserve = onDemand && plan.free ? 3 * (24 - now.getUTCHours()) : 0;
+    const denied = () =>
+      reserve
+        ? new ApiFootballRequestError(
+            "API-Football live allowance reserved",
+            429,
+            Math.ceil((3600_000 - (now.getTime() % 3600_000)) / 1000),
+          )
+        : new ApiFootballDailyBudgetError(now.getTime());
+    if (plan.remaining <= 5 + reserve || plan.limit <= 5 + reserve) throw denied();
     if (this.supabase) {
       const { data, error } = await this.supabase.getClient().rpc("reserve_api_football_request", {
-        p_day: new Date().toISOString().slice(0, 10),
+        p_day: now.toISOString().slice(0, 10),
         p_limit: plan.limit - reserve,
         p_observed: plan.observed,
       });
       if (error) throw new ServiceUnavailableException("Football quota reservation is unavailable");
-      if (!data)
-        throw new ApiFootballRequestError("API-Football daily quota reserve reached", 429, 3600);
+      if (!data) throw denied();
     }
     plan.remaining -= 1;
     const url = new URL(

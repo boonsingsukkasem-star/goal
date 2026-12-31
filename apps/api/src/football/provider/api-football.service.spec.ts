@@ -32,7 +32,117 @@ const envelope = (response: unknown[], extra = {}) =>
       ...extra,
     }),
   );
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+});
+const statusResponse = (current: number) =>
+  new Response(
+    JSON.stringify({
+      response: {
+        subscription: { plan: "Free", active: true },
+        requests: { current, limit_day: 100 },
+      },
+    }),
+  );
+describe("UTC provider budget", () => {
+  it.each([94, 95])("does not carry %i reservations into a new UTC day", async (current) => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-31T23:59:45Z"));
+    const api = service(true);
+    vi.mocked(api.subscription).mockRestore();
+    const rpc = vi.fn().mockResolvedValue({ data: true, error: null });
+    Object.assign(api, { supabase: { getClient: () => ({ rpc }) } });
+    const fetch = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(statusResponse(current))
+      .mockResolvedValueOnce(statusResponse(0))
+      .mockResolvedValueOnce(envelope([]));
+    await api.subscription();
+    vi.setSystemTime(new Date("2027-01-01T00:00:05Z"));
+    await expect(api.getInplayLivescores()).resolves.toEqual([]);
+    expect(rpc).toHaveBeenCalledExactlyOnceWith("reserve_api_football_request", {
+      p_day: "2027-01-01",
+      p_limit: 100,
+      p_observed: 0,
+    });
+    expect(fetch).toHaveBeenCalledTimes(3);
+  });
+  it("keeps the request reservation on the day sampled even when a cached promise resolves across midnight", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-31T23:59:59.999Z"));
+    const api = service(true);
+    vi.mocked(api.subscription).mockRestore();
+    const rpc = vi.fn().mockResolvedValue({ data: true, error: null });
+    Object.assign(api, { supabase: { getClient: () => ({ rpc }) } });
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(statusResponse(94))
+      .mockResolvedValueOnce(statusResponse(0))
+      .mockResolvedValueOnce(envelope([]));
+    await api.subscription();
+    const request = api.getInplayLivescores();
+    vi.setSystemTime(new Date("2027-01-01T00:00:00.000Z"));
+    await request;
+    expect(rpc).toHaveBeenCalledExactlyOnceWith("reserve_api_football_request", {
+      p_day: "2027-01-01",
+      p_limit: 100,
+      p_observed: 0,
+    });
+  });
+  it("distinguishes the smaller hourly interactive allowance from daily exhaustion", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-31T13:59:15Z"));
+    const api = service(true);
+    vi.mocked(api.subscription).mockRestore();
+    const fetch = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(statusResponse(63))
+      .mockResolvedValueOnce(envelope([]));
+    await expect(api.getStandings(39, 2026, true)).rejects.toMatchObject({
+      name: "ApiFootballRequestError",
+      status: 429,
+      retryAfterSeconds: 45,
+    });
+    await expect(api.getInplayLivescores()).resolves.toEqual([]);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+  it("rechecks a status request still in flight at UTC midnight", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-31T23:59:59Z"));
+    const api = service(true);
+    vi.mocked(api.subscription).mockRestore();
+    const fetch = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementationOnce(async () => {
+        vi.setSystemTime(new Date("2027-01-01T00:00:01Z"));
+        return statusResponse(95);
+      })
+      .mockResolvedValueOnce(statusResponse(1));
+    const plans = await Promise.all([api.subscription(), api.subscription()]);
+    expect(plans.map((p) => p.observed)).toEqual([1, 1]);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+  it.each([false, true])(
+    "backs off only until rollover when the daily reserve is reached in the ledger or status (ledger %s)",
+    async (ledger) => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date("2026-12-31T23:59:45Z"));
+      const api = service(true);
+      vi.mocked(api.subscription).mockRestore();
+      const rpc = vi.fn().mockResolvedValue({ data: false, error: null });
+      Object.assign(api, { supabase: { getClient: () => ({ rpc }) } });
+      const fetch = vi
+        .spyOn(globalThis, "fetch")
+        .mockResolvedValueOnce(statusResponse(ledger ? 94 : 95));
+      await expect(api.getInplayLivescores()).rejects.toMatchObject({
+        status: 429,
+        retryAfterSeconds: 15,
+        name: "ApiFootballDailyBudgetError",
+      });
+      expect(fetch).toHaveBeenCalledTimes(1);
+    },
+  );
+});
 describe("API-Football boundary", () => {
   it("preserves the event while discarding invalid clocks that would reject an entire match batch", () => {
     const times = [

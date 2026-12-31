@@ -6,6 +6,12 @@ import {
 } from "./home-fixtures";
 export * from "./home-fixtures";
 
+export function dailyScoreLimitNotice(en = false) {
+  return en
+    ? "Score updates have reached the daily limit. The allowance resets at 07:00 Bangkok time."
+    : "ถึงขีดจำกัดการอัปเดตผลรายวันแล้ว โควตาเริ่มรอบใหม่ 07:00 น. ตามเวลาไทย";
+}
+
 export const appConfig = {
   bundleIdentifier: "th.co.goal.app",
   codename: "Goal",

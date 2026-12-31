@@ -294,6 +294,9 @@ export function HomeFixtureBoard({
           {feedIssue ? (
             <span className="font-semibold text-foreground">
               {feedIssue} · แสดงเฉพาะข้อมูลที่บันทึกไว้
+              {liveOnly && page.feed.issueCode === "daily_quota" && page.feed.liveUpdatedAt && (
+                <> · {liveScanLabel(page.feed)}</>
+              )}
             </span>
           ) : (
             liveScanLabel(page.feed)

@@ -263,6 +263,29 @@ describe("match calendar interactions", () => {
     await click("Live");
     expect(list.mock.lastCall?.[0]).toMatchObject({ liveOnly: true, includeLastKnown: true });
   });
+  it("distinguishes the daily allowance from a connection failure, with Bangkok reset and last check times", async () => {
+    const feed = { ...hourly, issueCode: "daily_quota" };
+    await render(
+      <HomeScoreboard
+        initialFixtures={[]}
+        initialFeed={feed}
+        initialLiveFeed={feed}
+        news={[]}
+        todayKey="2026-12-31"
+      />,
+    );
+    const live = document.querySelector('section[aria-labelledby="live-now-title"]')!;
+    expect(live.textContent).toMatch(/07:00.*เวลาไทย/);
+    expect(live.textContent).toMatch(/ตรวจล่าสุด.*23:30/);
+    expect(live.textContent).not.toMatch(/เชื่อมต่อ Live Score ไม่สำเร็จ|ยังไม่มีการแข่งขันสด/);
+    expect(live.textContent).toContain("ดูผลการแข่งขันล่าสุดที่บันทึกไว้");
+    expect(
+      document.querySelector('section[aria-label="ผลบอลและโปรแกรมการแข่งขัน"]')?.textContent,
+    ).toContain("07:00");
+    list.mockResolvedValue({ ...empty, feed: outage });
+    await act(async () => vi.advanceTimersByTimeAsync(60_000));
+    expect(live.textContent).not.toContain("07:00");
+  });
   it("shows the time of the last hourly scan and a way to results until the next fresh poll", async () => {
     vi.setSystemTime(new Date("2026-12-31T16:45:00Z"));
     await render(

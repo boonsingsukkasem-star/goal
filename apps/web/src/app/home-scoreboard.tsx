@@ -60,6 +60,7 @@ export function HomeScoreboard({
   );
   const [error, setError] = useState(initialLiveError);
   const [liveFeed, setLiveFeed] = useState(initialLiveFeed ?? initialFeed);
+  const dailyLimit = liveFeed?.issueCode === "daily_quota";
   const feedIssue = feedIssueMessage(liveFeed?.issueCode);
   const recorded = liveFixtures.some((fixture) => fixture.scoreObservedAt);
   const stale = recorded || isLiveScanStale(liveFeed);
@@ -126,9 +127,11 @@ export function HomeScoreboard({
             เวลาไทยตามที่บันทึกแต่ละคู่ ผลอาจเปลี่ยนแล้ว
           </p>
         )}
-        {liveFeed && !feedIssue && (liveFeed.plan === "free" || stale) && (
-          <p className="text-sm text-muted-foreground">{liveScanLabel(liveFeed)}</p>
-        )}
+        {liveFeed &&
+          ((!feedIssue && (liveFeed.plan === "free" || stale)) ||
+            (dailyLimit && liveFeed.liveUpdatedAt)) && (
+            <p className="text-sm text-muted-foreground">{liveScanLabel(liveFeed)}</p>
+          )}
         {(error || feedIssue) && liveFixtures.length > 0 && (
           <div className="flex items-center justify-between gap-3 text-sm" role="alert">
             <span>{feedIssue ?? "อัปเดต Live ไม่สำเร็จ"} · ข้อมูลอาจไม่ใช่สถานะล่าสุด</span>
@@ -163,7 +166,7 @@ export function HomeScoreboard({
               className="w-full border-destructive/60 bg-destructive/10"
               description={feedIssue ?? "ไม่สามารถยืนยันสถานะแมตช์สดได้ในขณะนี้"}
               icon={Radio}
-              title="เชื่อมต่อ Live Score ไม่สำเร็จ"
+              title={dailyLimit ? "รออัปเดตผลสดรอบใหม่" : "เชื่อมต่อ Live Score ไม่สำเร็จ"}
             />
           ) : stale ? (
             <StatePanel

@@ -52,6 +52,15 @@ After ten minutes past the scheduled kickoff, a remaining NS or TBD appears as a
 result. This only changes the presentation. The six-hour live window still applies to observed
 live games. Scheduled, postponed and cancelled games do not display placeholder scores. A time
 marked TBD or an old kickoff for a postponed or cancelled match is hidden.
+The shared request budget uses UTC days. At 07:00 Bangkok time, the API discards
+yesterday's cached usage and rechecks any subscription probe that crossed midnight.
+The Free scheduler and worker leases stop at the UTC boundary. When the app reaches its
+daily ceiling, `feed.issueCode` is `daily_quota`. Clients show the reset time and the
+last successful check. A new allowance does not guarantee an immediate score update.
+A transient 429 still reports `quota` without a reset time. A scan denied by the daily
+ceiling is recorded as a terminal queue failure. The next eligible read or scheduled scan
+can fetch scores again. A successful live snapshot remains visible if only details were denied.
+
 On Free, interactive match details, league standings and catalog searches leave three calls
 per remaining UTC hour in addition to the five-call reserve. A standings quota denial preserves
 the stored table and check time. The response includes `refreshIssue: "quota"` so clients can
