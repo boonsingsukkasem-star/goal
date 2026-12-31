@@ -1,7 +1,8 @@
 import { comparisonHref, comparisonRoute } from "@/app/compare/comparison-link";
 
 // Keep redirects local even when a query, hidden form field or cookie is forged.
-const simple = /^\/(?:compare|community|news(?:\?language=en)?|account)$/;
+const simple =
+  /^\/(?:compare|community(?:#(?:followed-matches|notification-history))?|news(?:\?language=en)?|account)$/;
 const profile = /^\/(match|team|league|player)\/([1-9]\d{0,15})(\?.*)?$/;
 const analysis =
   /^\?tab=ai(?:&language=(?:en|th))?(?:&analysisId=[a-f\d]{8}-[a-f\d]{4}-[1-8][a-f\d]{3}-[89ab][a-f\d]{3}-[a-f\d]{12})?$/i;

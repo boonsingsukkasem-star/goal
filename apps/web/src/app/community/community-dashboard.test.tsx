@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { CommunityDashboard } from "./community-dashboard";
 
 const api = vi.hoisted(() => ({
+  user: vi.fn<() => string | null>(() => "fan"),
   read: vi.fn(),
   save: vi.fn(),
   feed: vi.fn(),
@@ -18,7 +19,7 @@ const api = vi.hoisted(() => ({
   listFollows: vi.fn(),
   follow: vi.fn(),
 }));
-vi.mock("@/components/community/use-community-user", () => ({ useCommunityUser: () => "fan" }));
+vi.mock("@/components/community/use-community-user", () => ({ useCommunityUser: api.user }));
 vi.mock("@goal-app/api-client", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   getNotificationPreferences: api.read,
@@ -52,6 +53,7 @@ const saved: NotificationPreferences = {
 };
 let root: Root;
 beforeEach(() => {
+  api.user.mockReset().mockReturnValue("fan");
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   api.feed.mockReset().mockResolvedValue({ data: [] });
   api.history.mockReset().mockResolvedValue({ data: [], nextCursor: null });
@@ -76,6 +78,25 @@ afterEach(() => {
 function button(name: string) {
   return [...document.querySelectorAll("button")].find((item) => item.textContent === name)!;
 }
+
+it.each(["notification-history", "followed-matches", "unexpected"])(
+  "keeps only supported Community sections through guest sign-in (%s)",
+  async (section) => {
+    const previous = window.location.href;
+    try {
+      api.user.mockReturnValue(null);
+      window.history.replaceState(null, "", "#" + section);
+      await act(async () => root.render(<CommunityDashboard />));
+      const link = document.querySelector<HTMLAnchorElement>('a[href^="/login?"]')!;
+      expect(new URL(link.href).searchParams.get("next")).toBe(
+        section === "unexpected" ? "/community" : "/community#" + section,
+      );
+      expect(api.history).not.toHaveBeenCalled();
+    } finally {
+      window.history.replaceState(null, "", previous);
+    }
+  },
+);
 
 it("focuses the followed list once the requested section has loaded", async () => {
   const previous = window.location.href;
@@ -130,6 +151,28 @@ it("updates scores without touching preferences and cancels reads before an unfo
   expect(request.aborted).toBe(true);
   await act(async () => finish({ data: [{ fixtureId: 42, fixture }] }));
   expect(document.body.textContent).not.toContain("Town vs United");
+});
+
+it("shows an unread item on a later page and clears the badge only after a confirmed read", async () => {
+  const readAt = "2026-12-31T09:00:00Z";
+  const row = { id: "a", title: "ข่าวใหม่", status: "sent", createdAt: readAt, readAt };
+  api.history
+    .mockResolvedValueOnce({ data: [row], nextCursor: "next", unreadCount: 1 })
+    .mockResolvedValueOnce({
+      data: [{ ...row, id: "b", title: "ข่าวก่อนหน้า", readAt: null }],
+      nextCursor: null,
+    });
+  api.markRead
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce({ id: "b", readAt });
+  await act(async () => root.render(<CommunityDashboard />));
+  const inbox = document.querySelector('a[href="#notification-history"]')!;
+  expect(inbox.textContent).toContain("ยังไม่ได้อ่าน 1");
+  await act(async () => button("โหลดการแจ้งเตือนเพิ่มเติม").click());
+  await act(async () => button("ทำเครื่องหมายว่าอ่านแล้ว").click());
+  expect(inbox.textContent).toContain("ยังไม่ได้อ่าน 1");
+  await act(async () => button("ทำเครื่องหมายว่าอ่านแล้ว").click());
+  expect(inbox.textContent).not.toContain("ยังไม่ได้อ่าน");
 });
 
 it("clears withdrawn items, unread state and stale pagination on a confirmed empty refresh", async () => {

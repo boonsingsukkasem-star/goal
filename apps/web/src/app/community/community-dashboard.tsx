@@ -2,6 +2,7 @@
 
 import {
   communityMatchName,
+  confirmNotificationRead,
   feedAfterRemoval,
   feedReasonLabels,
   followMatch,
@@ -29,7 +30,7 @@ import {
 } from "@goal-app/api-client";
 import { communityMatchInfo, leagueLabel, favoriteLabel } from "@goal-app/config";
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 
 import { matchAiHref, matchAlertHref } from "@/app/match/match-ai-link";
 import { newsHref, storyHref } from "@/components/news/news-links";
@@ -66,10 +67,24 @@ function Loading() {
   );
 }
 
+function watchSection(onChange: () => void) {
+  window.addEventListener("hashchange", onChange);
+  return () => window.removeEventListener("hashchange", onChange);
+}
+function communitySection() {
+  const section = window.location.hash.slice(1);
+  return section === "followed-matches" || section === "notification-history" ? section : "";
+}
+
 export function CommunityDashboard() {
   const userId = useCommunityUser();
   if (userId === undefined) return <Loading />;
   if (userId) return <PersonalDashboard key={userId} />;
+  return <GuestDashboard />;
+}
+
+function GuestDashboard() {
+  const section = useSyncExternalStore(watchSection, communitySection, () => "");
   return (
     <section className="mt-8 rounded-[2rem] border border-primary/30 bg-surface p-8 text-center">
       <h2 className="font-headline text-4xl font-bold">สร้างหน้าฟุตบอลที่เป็นของคุณ</h2>
@@ -77,7 +92,15 @@ export function CommunityDashboard() {
         เข้าสู่ระบบเพื่อติดตามทีม นักเตะ ลีก และแมตช์ พร้อมควบคุมการแจ้งเตือนทุกประเภท
       </p>
       <Button asChild className="mt-6">
-        <Link href="/login?next=/community">เข้าสู่ระบบ</Link>
+        <Link
+          href={
+            section
+              ? "/login?next=" + encodeURIComponent("/community#" + section)
+              : "/login?next=/community"
+          }
+        >
+          เข้าสู่ระบบ
+        </Link>
       </Button>
     </section>
   );
@@ -174,10 +197,8 @@ function PersonalDashboard() {
 
   useEffect(() => {
     if (!loaded) return;
-    const section = window.location.hash.slice(1);
-    if (section === "followed-matches" || section === "notification-history") {
-      document.getElementById(section)?.focus();
-    }
+    const section = communitySection();
+    if (section) document.getElementById(section)?.focus();
     const label = "ประวัติการแจ้งเตือน";
     const visible = () => document.visibilityState !== "hidden";
     const inbox = watchNotificationHistory(
@@ -258,12 +279,7 @@ function PersonalDashboard() {
     if (item.readAt) return;
     try {
       const saved = await markMyNotificationRead(item.id);
-      setHistory((current) => ({
-        ...current,
-        data: current.data.map((row) =>
-          row.id === saved.id ? { ...row, readAt: saved.readAt } : row,
-        ),
-      }));
+      setHistory((current) => confirmNotificationRead(current, saved.id, saved.readAt));
       setMessage((current) => (current?.text === "บันทึกสถานะการอ่านไม่สำเร็จ" ? null : current));
     } catch {
       setMessage({ text: "บันทึกสถานะการอ่านไม่สำเร็จ", error: true });
@@ -287,9 +303,11 @@ function PersonalDashboard() {
         href="#notification-history"
       >
         เปิดกล่องแจ้งเตือน
-        {history.data.some((item) => !item.readAt) && (
+        {(history.unreadCount !== undefined
+          ? history.unreadCount > 0
+          : history.data.some((item) => !item.readAt)) && (
           <span className="text-sm text-primary" aria-live="polite">
-            ยังไม่ได้อ่าน
+            ยังไม่ได้อ่าน{history.unreadCount !== undefined && ` ${history.unreadCount}`}
           </span>
         )}
       </a>

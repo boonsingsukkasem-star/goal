@@ -7,7 +7,7 @@ import { SupabaseAdminService } from "../auth/supabase-admin.service";
 import { SupabaseJwtService } from "../auth/supabase-jwt.service";
 import { SupabaseUserService } from "../auth/supabase-user.service";
 
-describe("Notification preferences HTTP", () => {
+describe("Member notifications HTTP", () => {
   let app: INestApplication;
   const path = "/v1/notifications/preferences";
   const owner = "cb0462e0-bd23-4e9d-a31b-c086f59c6216";
@@ -32,6 +32,25 @@ describe("Notification preferences HTTP", () => {
   const prefs = new Map<string, typeof defaults>();
   const writes = vi.fn();
   let failSchedule = false;
+  const inboxPath = "/v1/notifications";
+  const readAt = "2026-12-31T11:00:00.000Z";
+  const published = "2026-12-31T10:00:00.012345+00:00";
+  const first = {
+    id: "0198b135-d9d0-7000-8000-000000000005",
+    category: "goal",
+    fixture_id: 42,
+    title: "Goal",
+    body: "1-0",
+    status: "sent",
+    inbox_at: published,
+    read_at: readAt,
+  };
+  const last = { ...first, id: "0198b135-d9d0-7000-8000-000000000004", read_at: null };
+  const boundary =
+    "(inbox_at.lt." + published + ",and(inbox_at.eq." + published + ",id.lt." + first.id + "))";
+  let unread = true;
+  let countFailed = false;
+  const counts = vi.fn();
 
   // Exercise the HTTP DTO and the real Supabase client. Only identity verification
   // and the transport to the remote database are replaced.
@@ -40,6 +59,29 @@ describe("Notification preferences HTTP", () => {
     const id = new Headers(init?.headers).get("authorization")?.slice(7);
     if (url.pathname.endsWith("/revoked_auth_sessions")) return Response.json([]);
     if (!id || !prefs.has(id)) return Response.json({ code: "42501" }, { status: 403 });
+    if (url.pathname.endsWith("/notifications") && url.searchParams.get("user_id") === "eq." + id) {
+      const after = url.searchParams.get("or");
+      if (init?.method === "HEAD") {
+        counts(id, after, url.searchParams.get("read_at"), new Headers(init.headers).get("prefer"));
+        if (countFailed) return new Response(null, { status: 503 });
+        return new Response(null, {
+          headers: { "content-range": "*/" + (id === owner && unread ? 1 : 0) },
+        });
+      }
+      if (init?.method === "GET" && url.searchParams.get("order") === "inbox_at.desc,id.desc") {
+        if (id !== owner) return Response.json([]);
+        return Response.json([
+          ...(after === boundary ? [] : [first]),
+          { ...last, read_at: unread ? null : readAt },
+        ]);
+      }
+    }
+    if (url.pathname.endsWith("/rpc/mark_my_notification_read") && init?.method === "POST") {
+      if (id !== owner || JSON.parse(String(init.body)).p_notification_id !== last.id)
+        return Response.json(null);
+      unread = false;
+      return Response.json(readAt);
+    }
     if (
       init?.method === "GET" &&
       url.pathname.endsWith("/notification_preferences") &&
@@ -88,6 +130,9 @@ describe("Notification preferences HTTP", () => {
   });
   beforeEach(() => {
     writes.mockClear();
+    counts.mockClear();
+    countFailed = false;
+    unread = true;
     failSchedule = false;
     for (const id of [owner, second]) prefs.set(id, { ...defaults });
   });
@@ -95,6 +140,42 @@ describe("Notification preferences HTTP", () => {
     vi.restoreAllMocks();
     vi.unstubAllEnvs();
     await app.close();
+  });
+
+  it("includes older unread items once and respects the owner and precise cursor after marking read", async () => {
+    const http = request(app.getHttpServer());
+    const list = (id: string, cursor?: string) =>
+      http
+        .get(inboxPath)
+        .query({ limit: 1, cursor })
+        .set("Authorization", "Bearer " + id)
+        .expect(200);
+    await http.get(inboxPath).expect(401);
+    const page = await list(owner);
+    expect(page.body).toMatchObject({ data: [{ id: first.id, readAt }], unreadCount: 1 });
+    expect(counts).toHaveBeenCalledWith(owner, boundary, "is.null", "count=exact");
+    expect((await list(second)).body).toEqual({ data: [], nextCursor: null, unreadCount: 0 });
+    const more = await list(owner, page.body.nextCursor);
+    expect(more.body).toMatchObject({ data: [{ id: last.id, readAt: null }], nextCursor: null });
+    expect(counts).toHaveBeenCalledTimes(1);
+    const mark = (id: string) =>
+      http.put(inboxPath + "/" + last.id + "/read").set("Authorization", "Bearer " + id);
+    await mark(second).expect(404);
+    await mark(owner).expect(200);
+    expect((await list(owner)).body.unreadCount).toBe(0);
+    expect((await list(owner, page.body.nextCursor)).body.data[0].readAt).toBe(readAt);
+  });
+
+  it("keeps the inbox usable without an invented total when only the count fails", async () => {
+    countFailed = true;
+    const page = await request(app.getHttpServer())
+      .get(inboxPath)
+      .query({ limit: 1 })
+      .set("Authorization", "Bearer " + owner)
+      .expect(200);
+    expect(counts).toHaveBeenCalledOnce();
+    expect(page.body.data[0].id).toBe(first.id);
+    expect(page.body).not.toHaveProperty("unreadCount");
   });
 
   it("saves a partial change once under the caller and keeps the other member's preferences unchanged", async () => {

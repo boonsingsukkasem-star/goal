@@ -10,6 +10,16 @@ export const notificationStatusLabels = {
   suppressed: "เฉพาะในแอป",
 } satisfies Record<History["data"][number]["status"], string>;
 
+export function confirmNotificationRead(current: History, id: string, readAt: string): History {
+  const item = current.data.find((row) => row.id === id);
+  if (!item || item.readAt) return current;
+  return {
+    ...current,
+    data: current.data.map((row) => (row.id === id ? { ...row, readAt } : row)),
+    ...(current.unreadCount !== undefined && { unreadCount: Math.max(0, current.unreadCount - 1) }),
+  };
+}
+
 export function mergeNotificationHistory(
   current: History,
   page: History,
@@ -23,8 +33,15 @@ export function mergeNotificationHistory(
   }));
   const incoming = new Set(fresh.map((item) => item.id));
   if (cursor === undefined) {
+    // A read can finish while the refresh is in flight. Keep that confirmation
+    // in both the row and the server total, including when the page is complete.
+    const confirmed = page.data.filter((row) => !row.readAt && prior.get(row.id)?.readAt).length;
+    const total =
+      page.unreadCount === undefined
+        ? {}
+        : { unreadCount: Math.max(0, page.unreadCount - confirmed) };
     // A refreshed first page replaces the entire range it covers, including withdrawals.
-    if (!page.nextCursor) return { data: fresh, nextCursor: null };
+    if (!page.nextCursor) return { data: fresh, nextCursor: null, ...total };
     let tail = current.data.length;
     while (tail > 0 && !incoming.has(current.data[tail - 1]!.id)) tail--;
     // With no overlap the new cursor must fill a gap before the older loaded rows.
@@ -35,6 +52,7 @@ export function mergeNotificationHistory(
       .filter((item) => !boundary || Date.parse(item.createdAt) <= Date.parse(boundary.createdAt));
     return {
       data: [...fresh, ...older],
+      ...total,
       nextCursor: connected ? current.nextCursor : page.nextCursor,
     };
   }
@@ -43,6 +61,7 @@ export function mergeNotificationHistory(
   const index = overlap < 0 ? current.data.length : overlap;
   const retained = current.data.slice(index).filter((item) => !incoming.has(item.id));
   return {
+    ...current,
     data: [...current.data.slice(0, index), ...fresh, ...retained].sort(
       (a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt),
     ),

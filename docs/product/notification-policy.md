@@ -22,6 +22,10 @@ push remains readable. Pending jobs, canceled deliveries, expired items and link
 or expired articles cannot be listed or marked read. A refresh replaces the range returned
 by the server and preserves previously confirmed reads.
 
+The first page includes the unread count across the owner's visible inbox. Opening an item
+reduces the total only once, after the server confirms the read. When the count is unavailable,
+the inbox still opens and shows an unread indicator for loaded items without a numeric total.
+
 Opening an inbox item or choosing the mark-as-read action records the first read time for
 the signed-in owner. The inbox updates after server confirmation. Retrying preserves the
 original timestamp. A push delivery receipt alone does not mark an item as read.

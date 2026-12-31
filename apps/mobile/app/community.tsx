@@ -2,6 +2,7 @@ import { communityMatchInfo, favoriteLabel, leagueLabel } from "@goal-app/config
 import { semanticColors } from "@goal-app/design-tokens";
 import {
   communityMatchName,
+  confirmNotificationRead,
   feedAfterRemoval,
   feedReasonLabels,
   mergeNotificationHistory,
@@ -40,7 +41,7 @@ import { ScoreShell } from "@/components/score-shell";
 import { goalApi } from "@/lib/api";
 import { useAuth } from "@/lib/auth/auth-context";
 import { useNotificationReads } from "@/lib/notifications/notification-lifecycle";
-import { notificationDestination } from "@/lib/route-ids";
+import { communitySection, notificationDestination } from "@/lib/route-ids";
 import { DevicePushSettings } from "@/components/device-push-settings";
 
 const toggles: Array<[keyof NotificationPreferences, string, string]> = [
@@ -135,16 +136,18 @@ function NotificationLink({
 }
 
 export default function CommunityScreen() {
-  const en = useLocalSearchParams<{ language?: string }>().language === "en";
+  const params = useLocalSearchParams<{ language?: string; section?: string }>();
+  const en = params.language === "en";
+  const section = communitySection(params.section);
   const { loading, session } = useAuth();
   const focused = useIsFocused();
   useEffect(() => {
     if (focused && !loading && !session)
       router.replace({
         pathname: "/auth",
-        params: { next: "community", ...(en && { language: "en" }) },
+        params: { next: "community", ...(en && { language: "en" }), ...(section && { section }) },
       });
-  }, [focused, loading, session, en]);
+  }, [focused, loading, session, en, section]);
   if (!session) return null;
   return (
     <CommunityDashboard en={en} key={session.user.id} userId={session.user.id} focused={focused} />
@@ -163,14 +166,10 @@ function CommunityDashboard({
   const [favorites, setFavorites] = useState<FavoritesResponse["data"]>([]);
   const [follows, setFollows] = useState<MatchFollowsResponse["data"]>([]);
   const [feed, setFeed] = useState<PersonalizedFeedResponse["data"]>([]);
-  const [{ data: history, nextCursor: cursor }, setHistory] = useState<NotificationHistoryResponse>(
-    { data: [], nextCursor: null },
-  );
+  const [{ data: history, nextCursor: cursor, unreadCount }, setHistory] =
+    useState<NotificationHistoryResponse>({ data: [], nextCursor: null });
   const reads = useNotificationReads((id, readAt) => {
-    setHistory((current) => ({
-      ...current,
-      data: current.data.map((row) => (row.id === id ? { ...row, readAt } : row)),
-    }));
+    setHistory((current) => confirmNotificationRead(current, id, readAt));
   });
   const scroll = useRef<ScrollView>(null);
   const inboxY = useRef(0);
@@ -429,12 +428,15 @@ function CommunityDashboard({
             <Text className="font-headline-thai text-base text-foreground">
               {en ? "Open inbox" : "เปิดกล่องแจ้งเตือน"}
             </Text>
-            {history.some((item) => !item.readAt) && (
+            {(unreadCount !== undefined
+              ? unreadCount > 0
+              : history.some((item) => !item.readAt)) && (
               <Text
                 className="font-body-thai text-sm text-primary"
                 accessibilityLiveRegion="polite"
               >
                 {en ? "Unread" : "ยังไม่ได้อ่าน"}
+                {unreadCount !== undefined && ` ${unreadCount}`}
               </Text>
             )}
           </Pressable>

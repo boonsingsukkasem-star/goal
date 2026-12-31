@@ -36,7 +36,8 @@ export default function AuthScreen() {
   const navigation = useNavigation();
   const settings = useAuthSettings();
   const enabled = oauthProviders.filter(({ provider }) => settings.external?.[provider]);
-  const { next, leftId, rightId, language } = useLocalSearchParams<{
+  const { next, leftId, rightId, language, section } = useLocalSearchParams<{
+    section?: string;
     language?: string;
     next?: string;
     leftId?: string;
@@ -71,7 +72,7 @@ export default function AuthScreen() {
       if (completed !== false) {
         await clearAuthDestinations();
         if (next === "community" || next === "account" || !router.canGoBack())
-          router.replace(authDestination(next, undefined, language));
+          router.replace(authDestination(next, undefined, language, section));
         else router.back();
       }
     } catch (error) {
@@ -94,7 +95,7 @@ export default function AuthScreen() {
         setMessage(en ? "Enter a display name." : "กรุณากรอกชื่อที่แสดง");
         return false;
       }
-      const destination = authDestination(next, previousRoute(), language);
+      const destination = authDestination(next, previousRoute(), language, section);
       await clearAuthDestinations();
       const { data, error } = await supabase.auth.signUp({
         email: email.trim(),
@@ -137,7 +138,7 @@ export default function AuthScreen() {
       );
       return false;
     }
-    const destination = authDestination(next, previousRoute(), language);
+    const destination = authDestination(next, previousRoute(), language, section);
     await clearAuthDestinations();
     const { error } = await client.auth
       .resend({
@@ -254,7 +255,12 @@ export default function AuthScreen() {
                         }
                         const client = getSupabaseClient();
                         if (!client) return false;
-                        const destination = authDestination(next, previousRoute(), language);
+                        const destination = authDestination(
+                          next,
+                          previousRoute(),
+                          language,
+                          section,
+                        );
                         await clearAuthDestinations();
                         const { error } = await client.auth.resetPasswordForEmail(email.trim(), {
                           redirectTo,
@@ -305,7 +311,7 @@ export default function AuthScreen() {
                   key={provider}
                   onPress={() =>
                     void run(async () => {
-                      const destination = authDestination(next, previousRoute(), language);
+                      const destination = authDestination(next, previousRoute(), language, section);
                       await clearAuthDestinations();
                       if (await continueWithOAuth(provider, destination)) {
                         router.dismissTo(destination);

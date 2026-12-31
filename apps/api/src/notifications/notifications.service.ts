@@ -202,8 +202,10 @@ export class NotificationsService {
 
   async listHistory(input: { cursor?: string; limit?: number }, principal: AuthPrincipal) {
     const limit = input.limit ?? 20;
-    let query = this.userData
-      .getClient(principal)
+    const client = this.userData.getClient(principal);
+    const olderThan = (time: string, id: string) =>
+      `inbox_at.lt.${time},and(inbox_at.eq.${time},id.lt.${id})`;
+    let query = client
       .from("notifications")
       .select(
         "id,category,fixture_id,title,body,status,read_at,inbox_at,article_id:data->>articleId,analysis_id:data->>analysisId,language:data->>language",
@@ -214,9 +216,7 @@ export class NotificationsService {
       .limit(limit + 1);
     if (input.cursor) {
       const cursor = this.decodeCursor(input.cursor);
-      query = query.or(
-        `inbox_at.lt.${cursor.createdAt},and(inbox_at.eq.${cursor.createdAt},id.lt.${cursor.id})`,
-      );
+      query = query.or(olderThan(cursor.createdAt, cursor.id));
     }
     const { data, error } = await query;
     if (error) this.unavailable();
@@ -224,7 +224,27 @@ export class NotificationsService {
     const hasMore = rows.length > limit;
     const page = rows.slice(0, limit);
     const last = page.at(-1);
+    let unreadCount: number | undefined;
+    if (!input.cursor) {
+      unreadCount = page.filter((row) => !row.read_at).length;
+      if (hasMore && last) {
+        // Only count rows outside this page, under the same owner and RLS policies.
+        const tail = await client
+          .from("notifications")
+          .select("id", { head: true, count: "exact" })
+          .eq("user_id", principal.userId)
+          .is("read_at", null)
+          .or(olderThan(String(last.inbox_at), String(last.id)))
+          .abortSignal(AbortSignal.timeout(1500))
+          .retry(false);
+        if (tail.error || tail.count == null) {
+          this.logger.warn({ event: "notification_unread_count_unavailable" });
+          unreadCount = undefined;
+        } else unreadCount += tail.count;
+      }
+    }
     return notificationHistoryResponseSchema.parse({
+      ...(unreadCount !== undefined && { unreadCount }),
       data: page.map((row) => ({
         analysisId:
           row.category === "ai_context" ? z.uuid().safeParse(row.analysis_id).data : undefined,

@@ -23,6 +23,8 @@ it.each([
   "/compare?entityType=team&leftId=19&rightId=22&language=en",
   "/compare?entityType=team&rightId=22",
   "/community",
+  "/community#followed-matches",
+  "/community#notification-history",
   "/news",
   "/news?language=en",
 ])("returns members to %s", (path) => expect(authReturnPath(path)).toBe(path));
@@ -32,6 +34,9 @@ it.each([
   "//example.com",
   "/\\example.com",
   "/login",
+  "/community#anything",
+  "/community#notification-history?next=//example.com",
+  "/community#followed-matches#notification-history",
   "/match/../admin",
   "/match/12?tab=lineups&next=https://example.com",
   "/match/12?tab=lineups&language=en&next=/news",

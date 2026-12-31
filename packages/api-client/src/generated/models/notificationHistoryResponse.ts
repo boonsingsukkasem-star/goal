@@ -11,4 +11,10 @@ export interface NotificationHistoryResponse {
   data: NotificationHistoryResponseDataItem[];
   /** @nullable */
   nextCursor: string | null;
+  /**
+   * Total unread items across the visible inbox. Included on first-page requests when available.
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  unreadCount?: number;
 }

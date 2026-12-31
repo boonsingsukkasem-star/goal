@@ -686,6 +686,14 @@ export const notificationHistoryItemSchema = z.object({
 export const notificationHistoryResponseSchema = z.object({
   data: z.array(notificationHistoryItemSchema),
   nextCursor: z.string().nullable(),
+  unreadCount: z
+    .number()
+    .int()
+    .nonnegative()
+    .optional()
+    .describe(
+      "Total unread items across the visible inbox. Included on first-page requests when available.",
+    ),
 });
 export const notificationReadResponseSchema = z.object({ id: z.uuid(), readAt: z.iso.datetime() });
 

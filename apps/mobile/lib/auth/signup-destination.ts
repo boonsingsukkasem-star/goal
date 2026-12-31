@@ -3,7 +3,7 @@ import type { Href } from "expo-router";
 import { leagueHref, playerHref, teamHref } from "@/lib/football-links";
 import { feedFilters } from "@/lib/news-filters";
 import { secureSessionStorage } from "@/lib/auth/secure-storage";
-import { comparisonRouteIds, footballRouteId, isUuid } from "@/lib/route-ids";
+import { communitySection, comparisonRouteIds, footballRouteId, isUuid } from "@/lib/route-ids";
 
 const key = "signup-destination";
 const recoveryKey = "recovery-destination";
@@ -16,8 +16,12 @@ function allowedDestination(pathname: unknown, params: Record<string, unknown> =
   switch (pathname) {
     case "/account":
       return en ? { pathname, params: { language: "en" } } : "/account";
-    case "/community":
-      return en ? { pathname, params: { language: "en" } } : { pathname };
+    case "/community": {
+      const section = communitySection(params.section);
+      return en || section
+        ? { pathname, params: { ...(en && { language: "en" }), ...(section && { section }) } }
+        : { pathname };
+    }
     case "/compare":
       return {
         pathname,
@@ -90,10 +94,16 @@ function allowedDestination(pathname: unknown, params: Record<string, unknown> =
 }
 
 type Previous = { name: string; params?: object };
-export function authDestination(next: unknown, previous?: Previous, language?: unknown): Href {
+export function authDestination(
+  next: unknown,
+  previous?: Previous,
+  language?: unknown,
+  section?: unknown,
+): Href {
   if (next === "account" || (next == null && !previous))
     return allowedDestination("/account", { language }) ?? "/account";
-  if (next === "community") return allowedDestination("/community", { language }) ?? "/account";
+  if (next === "community")
+    return allowedDestination("/community", { language, section }) ?? "/account";
   if (next == null && previous) {
     return allowedDestination(`/${previous.name}`, { ...previous.params }) ?? "/account";
   }

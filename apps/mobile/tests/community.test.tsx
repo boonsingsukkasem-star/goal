@@ -23,8 +23,9 @@ jest.mock("expo-notifications", () => ({
     };
   },
 }));
+let mockGuest = false;
 jest.mock("@/lib/auth/auth-context", () => ({
-  useAuth: () => ({ session: { user: { id: "member" } }, loading: false }),
+  useAuth: () => ({ session: mockGuest ? null : { user: { id: "member" } }, loading: false }),
 }));
 const mockDisable = jest.fn(async (_userId: string) => undefined);
 const mockEnable = jest.fn(async (_userId: string) => "registered");
@@ -414,6 +415,48 @@ describe("CommunityScreen", () => {
     expect(goalApi.getNotificationPreferences).toHaveBeenCalledTimes(reads);
     await screen.unmount();
     expect(mockReceive).toBeUndefined();
+  });
+  it.each(["inbox", "follows", "unknown"])(
+    "keeps a guest's supported Community section on the way to sign in (%s)",
+    async (section) => {
+      mockGuest = true;
+      try {
+        const screen = await renderRouter(
+          {
+            ...routes,
+            auth: function SignIn() {
+              const p = useLocalSearchParams();
+              return <Text>{[p.next, p.language, p.section].join("/")}</Text>;
+            },
+          },
+          { initialUrl: "/?language=en&section=" + section },
+        );
+        expect(
+          await screen.findByText("community/en/" + (section === "unknown" ? "" : section)),
+        ).toBeTruthy();
+        await screen.unmount();
+      } finally {
+        mockGuest = false;
+      }
+    },
+  );
+  it("shows the unread total across pages and clears it after reading the last older item", async () => {
+    const readAt = "2026-12-31T14:00:00Z";
+    jest
+      .mocked(goalApi.listMyNotifications)
+      .mockResolvedValueOnce({
+        data: [{ ...historyItem, readAt }],
+        nextCursor: "more",
+        unreadCount: 1,
+      })
+      .mockResolvedValueOnce({ data: [older], nextCursor: null });
+    jest.mocked(goalApi.markMyNotificationRead).mockResolvedValueOnce({ id: older.id, readAt });
+    const screen = await renderRouter(routes, { initialUrl: "/?language=en" });
+    expect(screen.getByText("Unread 1")).toBeTruthy();
+    await fireEvent.press(screen.getByText("Load more notifications"));
+    expect(screen.getByText("Unread 1")).toBeTruthy();
+    await fireEvent.press(screen.getByText("Mark as read"));
+    expect(screen.queryByText(/Unread/)).toBeNull();
   });
   it("clears withdrawn items and unread status when the confirmed inbox becomes empty", async () => {
     const list = jest.mocked(goalApi.listMyNotifications);

@@ -6780,6 +6780,12 @@
           },
           "nextCursor": {
             "type": ["string", "null"]
+          },
+          "unreadCount": {
+            "description": "Total unread items across the visible inbox. Included on first-page requests when available.",
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
           }
         },
         "required": ["data", "nextCursor"],

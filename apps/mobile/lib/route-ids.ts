@@ -1,3 +1,7 @@
+export function communitySection(value: unknown) {
+  return value === "inbox" || value === "follows" ? value : undefined;
+}
+
 // Native deep links arrive as untrusted strings, push payloads can use numbers.
 export function footballRouteId(value: unknown): number | null {
   if (typeof value === "string" && /^[1-9]\d*$/.test(value)) value = Number(value);

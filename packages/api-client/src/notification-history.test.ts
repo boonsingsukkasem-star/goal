@@ -1,6 +1,10 @@
 import { afterEach, expect, it, vi } from "vitest";
 import type { NotificationHistoryResponse as History } from "./generated/models";
-import { mergeNotificationHistory, watchNotificationHistory } from "./notification-history";
+import {
+  confirmNotificationRead,
+  mergeNotificationHistory,
+  watchNotificationHistory,
+} from "./notification-history";
 
 const empty: History = { data: [], nextCursor: null };
 const item = (id: string): History["data"][number] => ({
@@ -16,6 +20,38 @@ const item = (id: string): History["data"][number] => ({
 
 afterEach(() => {
   vi.useRealTimers();
+});
+
+it("keeps the whole-inbox count through paging and subtracts a confirmed read only once", () => {
+  const readAt = "2026-12-31T02:00:00.000Z";
+  const head = { data: [{ ...item("a"), readAt }], nextCursor: "next", unreadCount: 2 };
+  const history = mergeNotificationHistory(empty, head);
+  expect(history.unreadCount).toBe(2);
+  const more = mergeNotificationHistory(history, { data: [item("b")], nextCursor: "last" }, "next");
+  expect(more.unreadCount).toBe(2);
+  const read = confirmNotificationRead(more, "b", readAt);
+  expect(read.unreadCount).toBe(1);
+  expect(confirmNotificationRead(read, "b", readAt)).toBe(read);
+  expect(confirmNotificationRead(read, "absent", readAt)).toBe(read);
+  const late = mergeNotificationHistory(read, {
+    data: [item("a"), item("b")],
+    nextCursor: "last",
+    unreadCount: 3,
+  });
+  expect(late.unreadCount).toBe(1);
+  expect(mergeNotificationHistory(late, { ...empty, unreadCount: 0 })).toEqual({
+    ...empty,
+    unreadCount: 0,
+  });
+});
+
+it("falls back to visible rows when an old server or a failed count omits the total", () => {
+  const current = { data: [item("a")], nextCursor: "older", unreadCount: 4 };
+  const next = mergeNotificationHistory(current, { data: [item("a")], nextCursor: "older" });
+  expect(next.unreadCount).toBeUndefined();
+  expect(
+    confirmNotificationRead(next, "a", "2026-12-31T02:00:00.000Z").unreadCount,
+  ).toBeUndefined();
 });
 
 it("removes expired or retracted rows when the refreshed inbox is complete", () => {

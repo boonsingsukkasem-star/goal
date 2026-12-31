@@ -105,8 +105,13 @@ const routes = {
   },
   auth: AuthScreen,
   community: function Community() {
-    const { language } = useLocalSearchParams();
-    return <Text>MY COMMUNITY{language === "en" ? " EN" : ""}</Text>;
+    const { language, section } = useLocalSearchParams();
+    return (
+      <Text>
+        MY COMMUNITY{language === "en" ? " EN" : ""}
+        {section ? " " + section : ""}
+      </Text>
+    );
   },
   "match/[fixtureId]": SignupMatch,
 };
@@ -507,6 +512,19 @@ describe("mobile auth callback", () => {
     });
     expect(await screen.findByText("MY PROFILE EN")).toBeTruthy();
   });
+  it.each(["inbox", "follows", "unknown"])(
+    "restores only a supported section from the original signup (%s)",
+    async (section) => {
+      await signup("/auth?next=community&language=en&section=" + section);
+      mockExchange.mockResolvedValue({ data: { session: {} }, error: null });
+      const screen = await renderRouter(routes, {
+        initialUrl: "/auth/callback?code=section-" + section + "&section=bad",
+      });
+      expect(
+        await screen.findByText("MY COMMUNITY EN" + (section === "unknown" ? "" : " " + section)),
+      ).toBeTruthy();
+    },
+  );
   it("restores English Community after email confirmation without trusting callback parameters", async () => {
     await signup("/auth?next=community&language=en");
     mockExchange.mockResolvedValue({ data: { session: {} }, error: null });

@@ -66,12 +66,12 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-async function begin(kind: string) {
+async function begin(kind: string, destination = next) {
   const form = new FormData();
   form.set("displayName", "Goal fan");
   form.set("email", user.email);
   form.set("password", "test-password");
-  form.set("next", next);
+  form.set("next", destination);
   const action =
     kind === "recover"
       ? requestPasswordReset
@@ -129,6 +129,16 @@ it.each(["signup", "resend", "recover"])(
     );
     expect(requests.at(-1)?.url.searchParams.get("scope")).toBe("global");
     expect(jar.has(resetOwnerCookie)).toBe(false);
+  },
+);
+it.each(["signup", "resend", "recover"])(
+  "keeps the inbox destination private during %s and restores it after verification",
+  async (kind) => {
+    const destination = "/community#notification-history";
+    await begin(kind, destination);
+    const url = await callback();
+    if (kind === "recover") expect(url.searchParams.get("next")).toBe(destination);
+    else expect(url.href).toBe("https://goal.test" + destination);
   },
 );
 it("offers another email if the callback opens in a browser without the original cookies", async () => {

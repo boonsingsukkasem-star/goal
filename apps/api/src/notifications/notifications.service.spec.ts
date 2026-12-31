@@ -210,14 +210,32 @@ describe("NotificationsService preferences", () => {
         .mockImplementationOnce((resolve) => resolve({ data: [first, second], error: null }))
         .mockImplementationOnce((resolve) => resolve({ data: [second], error: null })),
     };
-    const userData = { getClient: () => ({ from: () => query }) } as unknown as SupabaseUserService;
+    const tail = {
+      select: vi.fn(() => tail),
+      eq: vi.fn(() => tail),
+      is: vi.fn(() => tail),
+      or: vi.fn(() => tail),
+      abortSignal: vi.fn(() => tail),
+      retry: vi.fn(async () => ({ count: 3, error: null })),
+    };
+    const from = vi
+      .fn()
+      .mockReturnValueOnce(query)
+      .mockReturnValueOnce(tail)
+      .mockReturnValueOnce(query);
+    const userData = { getClient: () => ({ from }) } as unknown as SupabaseUserService;
     const service = new NotificationsService({} as never, {} as never, userData, {} as never);
     const page = await service.listHistory({ limit: 1 }, principal);
+    expect(page.unreadCount).toBe(4);
+    expect(tail.is).toHaveBeenCalledWith("read_at", null);
+    expect(tail.eq).toHaveBeenCalledWith("user_id", principal.userId);
     expect(page.data).toMatchObject([
       { articleId: first.article_id, fixtureId: null, language: "en" },
     ]);
     expect(page.nextCursor).toBeTruthy();
     const next = await service.listHistory({ limit: 1, cursor: page.nextCursor! }, principal);
+    expect(next).not.toHaveProperty("unreadCount");
+    expect(tail.or).toHaveBeenCalledWith(expect.stringContaining("inbox_at.lt." + first.inbox_at));
     expect(page.data[0]?.createdAt).toBe("2026-12-30T07:00:00.123Z");
     expect(query.order).toHaveBeenNthCalledWith(1, "inbox_at", { ascending: false });
     expect(query.or).toHaveBeenCalledWith(expect.stringContaining("inbox_at.lt." + first.inbox_at));
