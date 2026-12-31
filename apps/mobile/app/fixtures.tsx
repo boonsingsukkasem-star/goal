@@ -49,6 +49,7 @@ function Calendar({ historyDate, en }: { historyDate?: string; en: boolean }) {
   const [error, setError] = useState(false);
 
   const currentRequest = useRef<AbortController | null>(null);
+  const upcomingFrom = useRef("");
   const activeTab = mode === "history" ? "results" : mode;
   function shiftDay(offset: number) {
     setDateKey((key) =>
@@ -73,7 +74,11 @@ function Calendar({ historyDate, en }: { historyDate?: string; en: boolean }) {
           ? getBangkokDayWindow(day)
           : getFixtureRange(selectedMode, new Date(getBangkokDayWindow(day).from));
       if (selectedMode === "results") range.to = getBangkokDayWindow(day).to;
-      if (selectedMode === "upcoming") range.from = getBangkokDayWindow(day).from;
+      if (selectedMode === "upcoming") {
+        // Keep a stable window for every page of the same query.
+        if (!nextCursor) upcomingFrom.current = new Date(Date.now()).toISOString();
+        range.from = upcomingFrom.current;
+      }
       const result = await goalApi.listFootballFixtures(
         {
           ...range,
@@ -117,9 +122,9 @@ function Calendar({ historyDate, en }: { historyDate?: string; en: boolean }) {
         <View className="mt-5 flex-row gap-1">
           {(
             [
-              ["results", "RESULTS"],
-              ["today", "TODAY"],
-              ["upcoming", "UPCOMING"],
+              ["results", en ? "RESULTS" : "ย้อนหลัง 30 วัน"],
+              ["today", en ? "TODAY" : "วันนี้"],
+              ["upcoming", en ? "UPCOMING" : "ล่วงหน้า 30 วัน"],
             ] as const
           ).map(([value, label]) => (
             <Pressable
@@ -132,16 +137,17 @@ function Calendar({ historyDate, en }: { historyDate?: string; en: boolean }) {
               accessibilityState={{ selected: activeTab === value }}
               key={value}
               onPress={() => {
-                setMode(value);
-                setDateKey(getDateKey());
+                const today = getDateKey(new Date(Date.now()));
+                if (mode === value && dateKey === today) {
+                  void load(mode, today);
+                } else {
+                  setMode(value);
+                  setDateKey(today);
+                }
               }}
             >
               <Text
-                className={
-                  activeTab === value
-                    ? "font-label text-primary-foreground"
-                    : "font-label text-muted"
-                }
+                className={`${en ? "font-label" : "font-headline-thai"} text-center ${activeTab === value ? "text-primary-foreground" : "text-muted"}`}
               >
                 {label}
               </Text>
@@ -231,14 +237,18 @@ function Calendar({ historyDate, en }: { historyDate?: string; en: boolean }) {
             disabled={loading}
             onPress={() => void load(mode, dateKey, cursor)}
           >
-            <Text className="font-label text-primary">
+            <Text className={en ? "font-label text-primary" : "font-body-thai text-primary"}>
               {loading
-                ? "LOADING…"
+                ? en
+                  ? "LOADING…"
+                  : "กำลังโหลด…"
                 : error
                   ? en
                     ? "Load failed · Retry"
                     : "โหลดไม่สำเร็จ · ลองใหม่"
-                  : "LOAD MORE"}
+                  : en
+                    ? "LOAD MORE"
+                    : "โหลดเพิ่ม"}
             </Text>
           </Pressable>
         )}

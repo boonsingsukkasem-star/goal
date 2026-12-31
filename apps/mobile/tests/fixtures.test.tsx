@@ -53,17 +53,41 @@ describe("FixturesScreen", () => {
     expect(feedWarning(gap, false, true)).toContain("Some dates");
   });
 
+  it("keeps the same upcoming cutoff as web across pagination and can refresh it", async () => {
+    const list = jest.mocked(goalApi.listFootballFixtures);
+    const screen = await renderRouter(
+      { fixtures: FixturesScreen },
+      { initialUrl: "/fixtures?language=en" },
+    );
+    expect(await screen.findByText("TODAY")).toBeTruthy();
+    const now = jest.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-31T08:30:00Z"));
+    try {
+      list.mockResolvedValueOnce({ data: [], nextCursor: "more" });
+      await fireEvent.press(screen.getByText("UPCOMING"));
+      expect(list.mock.lastCall?.[0]?.from).toBe("2026-12-31T08:30:00.000Z");
+      now.mockReturnValue(Date.parse("2026-12-31T08:36:00Z"));
+      await fireEvent.press(await screen.findByText("LOAD MORE"));
+      expect(list.mock.lastCall?.[0]).toMatchObject({
+        cursor: "more",
+        from: "2026-12-31T08:30:00.000Z",
+      });
+      await fireEvent.press(screen.getByText("UPCOMING"));
+      expect(list.mock.lastCall?.[0]?.from).toBe("2026-12-31T08:36:00.000Z");
+    } finally {
+      now.mockRestore();
+    }
+  });
   it("distinguishes provider outages from empty days and filters by match state", async () => {
     const screen = await renderRouter({ index: FixturesScreen });
     await waitFor(() => expect(screen.getByText(/API-Football/)).toBeTruthy());
     expect(screen.queryByText("ไม่มีการแข่งขันในช่วงนี้")).toBeNull();
-    await fireEvent.press(screen.getByText("RESULTS"));
+    await fireEvent.press(screen.getByText("ย้อนหลัง 30 วัน"));
     await waitFor(() =>
       expect(jest.mocked(goalApi.listFootballFixtures).mock.lastCall?.[0]).toEqual(
         expect.objectContaining({ status: "finished", order: "desc" }),
       ),
     );
-    await fireEvent.press(screen.getByText("UPCOMING"));
+    await fireEvent.press(screen.getByText("ล่วงหน้า 30 วัน"));
     await waitFor(() =>
       expect(jest.mocked(goalApi.listFootballFixtures).mock.lastCall?.[0]).toEqual(
         expect.objectContaining({ status: "upcoming", order: "asc" }),

@@ -260,7 +260,7 @@ export default function HomeScreen() {
                           dateStyle: "medium",
                         })}
                       </Text>
-                      <Text className="mt-2 font-headline-thai text-2xl leading-8 text-foreground">
+                      <Text className="mt-2 font-headline-thai text-2xl text-foreground">
                         {article.headline}
                       </Text>
                       <Text

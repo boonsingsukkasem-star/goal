@@ -57,7 +57,7 @@ export function MobileNewsCard({
         </Text>
       </View>
       <Text
-        className="mt-4 font-headline-thai text-3xl leading-10 text-foreground"
+        className="mt-4 font-headline-thai text-3xl text-foreground"
         accessibilityRole={onOpen ? "link" : "header"}
         onPress={onOpen}
       >

@@ -1,4 +1,5 @@
 const tokens = require("@goal-app/design-tokens/tokens.json");
+const { fontSize } = require("tailwindcss/defaultTheme");
 
 /** @type {import('tailwindcss').Config} */
 module.exports = {
@@ -10,6 +11,10 @@ module.exports = {
   presets: [require("nativewind/preset")],
   theme: {
     extend: {
+      // Keep the type scale. Fixed web line boxes clip Noto Sans Thai on iOS.
+      fontSize: Object.fromEntries(
+        ["2xl", "3xl", "4xl", "5xl"].map((size) => [size, fontSize[size][0]]),
+      ),
       colors: {
         navigation: tokens.semantic.navigation,
         league: tokens.semantic.league,

@@ -5,7 +5,10 @@ import ts from "typescript";
 
 const require = createRequire(import.meta.url);
 const read = (path) => readFileSync(new URL("../" + path, import.meta.url), "utf8");
-const native = require("../apps/mobile/tailwind.config.js").theme.extend;
+const requireMobile = createRequire(new URL("../apps/mobile/package.json", import.meta.url));
+const mobileConfig = requireMobile("./tailwind.config.js");
+const native = mobileConfig.theme.extend;
+const resolved = requireMobile("tailwindcss/resolveConfig")(mobileConfig).theme;
 const { semantic, typography, radius } = require("../packages/design-tokens/src/tokens.json");
 const { expo } = require("../apps/mobile/app.json");
 const css = postcss.parse(read("apps/web/src/app/globals.css"));
@@ -189,6 +192,12 @@ for (const [role, name, weight] of [
   )
     problems.push("Font not loaded in Expo: " + id);
 }
+// Large headings need native metrics for Thai marks and English capitals on iOS.
+const defaultSizes = requireMobile("tailwindcss/defaultTheme").fontSize;
+for (const size of ["2xl", "3xl", "4xl", "5xl"]) {
+  if (resolved.fontSize[size] !== defaultSizes[size][0])
+    problems.push("Let native fonts determine line height for text-" + size);
+}
 const base = parseFloat(vars.get("radius")) * 16;
 for (const size of ["sm", "md", "lg", "xl"]) {
   const expr = vars.get("radius-" + size);
@@ -228,12 +237,15 @@ for (const dir of ["app", "components", "lib"]) {
   const root = "apps/mobile/" + dir + "/";
   for (const file of readdirSync(new URL("../" + root, import.meta.url), { recursive: true })) {
     if (!/\.[jt]sx?$/.test(file)) continue;
+    const source = read(root + file);
     if (
       /#[a-f0-9]{3,8}\b|\b(?:text|bg|border)-(?:black|white|[a-z]+-\d{2,3})\b|\brounded-\[\d+px\]/i.test(
-        read(root + file),
+        source,
       )
     )
       problems.push("Use theme tokens in " + root + file);
+    if (/\btext-[2-5]xl\b[^"'`\n]*\bleading-|\bleading-[^"'`\n]*\btext-[2-5]xl\b/.test(source))
+      problems.push("Avoid overriding native heading line height in " + root + file);
   }
 }
 if (problems.length) {

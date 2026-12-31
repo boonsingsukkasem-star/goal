@@ -219,7 +219,7 @@ describe("Historical scores", () => {
         ...getBangkokDayWindow("2026-09-16"),
         status: "finished",
       });
-      await fireEvent.press(screen.getByText("TODAY"));
+      await fireEvent.press(screen.getByText("วันนี้"));
       expect(list.mock.lastCall?.[0]).toMatchObject(getBangkokDayWindow(getDateKey()));
       expect(screen.queryByText("Historical League")).toBeNull();
     },
@@ -245,7 +245,7 @@ describe("Historical scores", () => {
     });
     list.mockReturnValueOnce(pending);
     await fireEvent.press(screen.getByText("ดูผลย้อนหลังล่าสุด"));
-    await fireEvent.press(screen.getByText("UPCOMING"));
+    await fireEvent.press(screen.getByText("ล่วงหน้า 30 วัน"));
     await act(async () => {
       resolve(history);
       await pending;
@@ -260,7 +260,7 @@ describe("Historical scores", () => {
     });
     list.mockReturnValueOnce(pending).mockResolvedValueOnce(empty);
     const screen = await renderRouter(routes, { initialUrl: "/fixtures" });
-    await fireEvent.press(screen.getByText("UPCOMING"));
+    await fireEvent.press(screen.getByText("ล่วงหน้า 30 วัน"));
     await act(async () => {
       resolve(history);
       await pending;
@@ -277,7 +277,7 @@ describe("Historical scores", () => {
         nextCursor: null,
       });
     const screen = await renderRouter(routes, { initialUrl: "/fixtures" });
-    await fireEvent.press(screen.getByText("LOAD MORE"));
+    await fireEvent.press(screen.getByText("โหลดเพิ่ม"));
     expect(screen.getByText("Historical League")).toBeTruthy();
     await fireEvent.press(screen.getByText(/โหลดไม่สำเร็จ · ลองใหม่/));
     expect(list.mock.calls.map(([query]) => query?.cursor)).toEqual([

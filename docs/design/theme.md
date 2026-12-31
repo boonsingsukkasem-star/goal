@@ -31,6 +31,8 @@ viewBox and transform, tab order, icons, routes and Thai and English labels.
 It compares active account, search and bottom tab icon colors with the web
 navigation, including active and inactive tab labels. It checks Expo appearance,
 status bar contrast, launch colors and selected text pairs at 4.5:1.
+For mobile headings from 2xl to 5xl, keep the Tailwind type scale and let the
+native font determine line height so Thai tone marks and capitals fit on iOS.
 It also flags literal colors and custom pixel radii in mobile UI code.
 The check runs inside `pnpm check` and in the Mobile theme workflow on relevant
 pushes to main. No application credentials are needed.
