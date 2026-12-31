@@ -181,6 +181,16 @@ describe("match presentation", () => {
       expect(matchRefreshInterval({ ...waiting, source: "archived" })).toBeNull();
     }
   });
+  it.each([
+    ["PST", "เลื่อนแข่ง"],
+    ["CANC", "ยกเลิก"],
+  ])("hides invalid kickoff and placeholder score for %s", (code, label) => {
+    const pending = { ...fixture, homeScore: 0, awayScore: 0, state: { id: 10, code, name: code } };
+    const html = renderToStaticMarkup(createElement(MatchHero, { fixture: pending }));
+    expect(html).toContain(label);
+    expect(html).not.toContain(formatKickoff(pending.startsAt));
+    expect(html).not.toContain("0 - 0");
+  });
   it("never renders a placeholder kickoff for a time still to be confirmed", () => {
     const pending = { ...fixture, state: { id: 1, code: "TBD", name: "TBD" } };
     const html =

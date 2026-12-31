@@ -1,5 +1,10 @@
 import type { FootballFixturePageDataItem } from "@goal-app/api-client";
-import { defaultTimeZone, leagueLabel } from "@goal-app/config";
+import {
+  canShowMatchScore,
+  defaultTimeZone,
+  hasConfirmedKickoff,
+  leagueLabel,
+} from "@goal-app/config";
 import { Link } from "expo-router";
 import { useState } from "react";
 import { Image, Pressable, Text, View } from "react-native";
@@ -127,7 +132,7 @@ function FixtureRow({
               >
                 {status ?? time}
               </Text>
-              {calendar && !fixture.isLive && status && fixture.state.code !== "TBD" && (
+              {calendar && !fixture.isLive && status && hasConfirmedKickoff(fixture.state.code) && (
                 <Text className="font-label text-[11px] text-muted">{time}</Text>
               )}
             </View>
@@ -142,7 +147,7 @@ function FixtureRow({
                     <Text className="flex-1 font-body-semibold text-base text-foreground">
                       {name}
                     </Text>
-                    {score != null && (
+                    {score != null && canShowMatchScore(fixture.state.code) && (
                       <Text className="min-w-6 text-right font-headline text-xl text-foreground">
                         {score}
                       </Text>

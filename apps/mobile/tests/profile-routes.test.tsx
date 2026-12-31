@@ -207,6 +207,23 @@ describe("profile navigation", () => {
     await fireEvent.press(screen.getByText("Home"));
     expect(screen.getByText("Match 101 EN")).toBeTruthy();
   });
+  it("omits the placeholder score and time of a cancelled league match", async () => {
+    const profile = seasonProfile(0);
+    league.mockResolvedValueOnce({
+      ...profile,
+      fixtures: [
+        {
+          ...profile.fixtures[0]!,
+          state: { code: "CANC", id: 12, name: "Cancelled" },
+          homeScore: 0,
+          awayScore: 0,
+        },
+      ],
+    });
+    const screen = await renderRouter(seasonRoutes, { initialUrl: "/league/39?language=en" });
+    expect(screen.getByText(/Cancelled/)).toBeTruthy();
+    expect(screen.queryByText(/22:00|0 : 0/)).toBeNull();
+  });
   it("opens a result from saved form in the selected season without presenting a league table", async () => {
     const p = seasonProfile(1);
     league.mockResolvedValueOnce({

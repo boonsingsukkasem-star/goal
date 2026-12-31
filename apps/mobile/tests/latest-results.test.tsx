@@ -64,6 +64,26 @@ function hourly(liveUpdatedAt: string | null): FootballFixturePage {
   };
 }
 describe("Historical scores", () => {
+  it("does not render zeroes and invalid kickoff times on postponed and scheduled matches", async () => {
+    const row = { ...match, homeScore: 0, awayScore: 0 };
+    list.mockResolvedValue({
+      data: [
+        { ...row, state: { id: 10, code: "PST", name: "Postponed" } },
+        {
+          ...row,
+          id: 11,
+          startsAt: "2026-09-16T21:15:00Z",
+          state: { id: 1, code: "NS", name: "Not started" },
+        },
+      ],
+      nextCursor: null,
+    });
+    const screen = await renderRouter(routes, { initialUrl: "/fixtures?language=en" });
+    expect(screen.getByText("Postponed")).toBeTruthy();
+    expect(screen.getByText("04:15")).toBeTruthy();
+    expect(screen.queryByText("03:15")).toBeNull();
+    expect(screen.queryByText("0")).toBeNull();
+  });
   it("groups adjacent fixtures without hiding the next kickoff or grouping different rounds", async () => {
     const next = {
       ...match,

@@ -260,6 +260,14 @@ export function matchTime(value: string, en: boolean) {
   });
 }
 
+export function hasConfirmedKickoff(code: string | null) {
+  return code !== "TBD" && code !== "PST" && code !== "CANC";
+}
+
+export function canShowMatchScore(code: string | null) {
+  return code !== "NS" && hasConfirmedKickoff(code);
+}
+
 export function communityMatchInfo(
   fixture: {
     state: { code: string | null };
@@ -279,12 +287,10 @@ export function communityMatchInfo(
       ? "Saved score"
       : "สกอร์ที่บันทึกไว้"
     : (fixture.isLive && code !== "LIVE" ? "LIVE · " : "") + matchStateName(code, en);
-  const showTime = saved || !["TBD", "PST", "CANC"].includes(code ?? "");
+  const showTime = saved || hasConfirmedKickoff(code);
   const time = saved || fixture.startsAt;
   const hasScore =
-    fixture.homeScore != null &&
-    fixture.awayScore != null &&
-    !["NS", "TBD", "PST", "CANC"].includes(code ?? "");
+    fixture.homeScore != null && fixture.awayScore != null && canShowMatchScore(code);
   if (fixture.isLive && offline)
     return {
       status: hasScore ? (en ? "Saved score" : "สกอร์ที่บันทึกไว้") : matchStateName(null, en),

@@ -178,6 +178,20 @@ describe("AI match companion", () => {
     await fireEvent.press(screen.getByText(/Could not update match details/));
     expect(screen.getByText("58′ LIVE")).toBeTruthy();
   });
+  it.each([
+    ["PST", "Postponed"],
+    ["CANC", "Cancelled"],
+  ])("hides invalid time and placeholder scores on %s", async (code, label) => {
+    fixture.mockResolvedValueOnce({
+      ...match(42),
+      homeScore: 0,
+      awayScore: 0,
+      state: { id: 10, code, name: code },
+    });
+    const screen = await renderRouter(matchRoutes, { initialUrl: "/match/42?language=en" });
+    expect(screen.getByText(label)).toBeTruthy();
+    expect(screen.queryByText(/Kickoff|0 : 0/)).toBeNull();
+  });
   it("does not show a score for a scheduled match and does not invent a time for TBD", async () => {
     fixture.mockResolvedValueOnce({
       ...match(42),

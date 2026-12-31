@@ -1,5 +1,10 @@
 import type { FootballFixturePageDataItem } from "@goal-app/api-client";
-import { defaultTimeZone, leagueLabel } from "@goal-app/config";
+import {
+  canShowMatchScore,
+  defaultTimeZone,
+  hasConfirmedKickoff,
+  leagueLabel,
+} from "@goal-app/config";
 import { Link } from "expo-router";
 import { Pressable, Text, View } from "react-native";
 
@@ -43,9 +48,13 @@ export function FootballFixtureList({
                 <Text className="font-body-thai text-xs text-muted">
                   {[
                     fixtureLabel(fixture, en),
-                    new Date(fixture.startsAt).toLocaleString(en ? "en-GB" : "th-TH", {
-                      timeZone: defaultTimeZone,
-                    }),
+                    hasConfirmedKickoff(fixture.state.code)
+                      ? new Date(fixture.startsAt).toLocaleString(en ? "en-GB" : "th-TH", {
+                          timeZone: defaultTimeZone,
+                        })
+                      : new Date(fixture.startsAt).toLocaleDateString(en ? "en-GB" : "th-TH", {
+                          timeZone: defaultTimeZone,
+                        }),
                   ]
                     .filter(Boolean)
                     .join(" · ")}
@@ -55,7 +64,9 @@ export function FootballFixtureList({
                     {home?.name ?? "Home"} — {away?.name ?? "Away"}
                   </Text>
                   <Text className="font-headline text-xl text-primary">
-                    {fixture.homeScore ?? "–"} : {fixture.awayScore ?? "–"}
+                    {canShowMatchScore(fixture.state.code)
+                      ? `${fixture.homeScore ?? "–"} : ${fixture.awayScore ?? "–"}`
+                      : "– : –"}
                   </Text>
                 </View>
               </Pressable>

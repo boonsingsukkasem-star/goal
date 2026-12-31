@@ -610,6 +610,52 @@ describe("FootballReadService", () => {
     for (const result of results.slice(1)) expect(result).not.toHaveProperty("scoreObservedAt");
   });
 
+  it("withholds placeholder scores and stops advertising missed kickoffs without shortening live coverage", async () => {
+    const now = Date.now();
+    const row = (id: number, code: string, minutes: number) => ({
+      id,
+      api_football_id: id,
+      league: { id: 8, name: "League", image_url: null },
+      name: "Home vs Away",
+      home_score: 0,
+      away_score: 0,
+      is_live: code === "ET",
+      season_id: 2026,
+      starts_at: new Date(now - minutes * 60_000).toISOString(),
+      provider_last_processed_at: new Date(now - (code === "ET" ? 1 : 360) * 60_000).toISOString(),
+      state_id: 1,
+      state_code: code,
+      state_name: code,
+    });
+    const rows = [
+      row(1, "NS", 305),
+      row(2, "TBD", 60),
+      row(3, "NS", -20),
+      row(4, "NS", 3),
+      row(5, "PST", 180),
+      row(6, "CANC", 10),
+      row(7, "ET", 150),
+      row(8, "FT", 130),
+    ];
+    const from = vi.fn((table: string) => queryResult(table === "football_fixtures" ? rows : []));
+    const { data } = await service({ from } as unknown as Partial<SupabaseClient>).listFixtures({});
+    expect(data.map((f) => f.state.code)).toEqual([
+      null,
+      null,
+      "NS",
+      "NS",
+      "PST",
+      "CANC",
+      "ET",
+      "FT",
+    ]);
+    for (const f of data.slice(0, 6))
+      expect(f).toMatchObject({ homeScore: null, awayScore: null, isLive: false });
+    expect(data[0]?.state.name).toBe("รออัปเดตผล");
+    expect(data[6]).toMatchObject({ isLive: true, homeScore: 0, awayScore: 0 });
+    expect(data[7]).toMatchObject({ isLive: false, homeScore: 0, awayScore: 0 });
+  });
+
   it("does not claim that a stale half-time score is still live or invent a final score", async () => {
     const fixture = {
       id: 1,

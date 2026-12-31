@@ -11,7 +11,8 @@ type FixtureState = Pick<FootballFixturePageDataItem, "state" | "isLive">;
 export function fixtureLabel({ state, isLive }: FixtureState, en = false) {
   if (isLive) return state.code || state.name || "LIVE";
   if (state.code === "NS") return null;
-  if (state.code === "TBD") return en ? "Time to be confirmed" : "รอยืนยันเวลา";
+  if (["TBD", "PST", "CANC", "SUSP", "INT", "ABD", "AWD", "WO"].includes(state.code ?? ""))
+    return matchStateName(state.code, en);
   if (en && !state.code) return "Awaiting result";
   return state.code || state.name || "รออัปเดตผล";
 }

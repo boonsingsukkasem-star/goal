@@ -1,8 +1,8 @@
-import { leagueLabel } from "@goal-app/config";
+import { canShowMatchScore, leagueLabel } from "@goal-app/config";
 import type { FootballFixturePageDataItem as CalendarFixture } from "@goal-app/api-client";
 import Link from "next/link";
 
-import { fixtureStatus, isFixtureUpcoming } from "@/lib/fixture-status";
+import { fixtureStatus } from "@/lib/fixture-status";
 import { cn } from "@/lib/utils";
 
 function fixtureTeams(fixture: CalendarFixture) {
@@ -14,7 +14,7 @@ function fixtureTeams(fixture: CalendarFixture) {
 
 export function FixtureCalendarRow({ fixture }: { fixture: CalendarFixture }) {
   const { away, home } = fixtureTeams(fixture);
-  const upcoming = isFixtureUpcoming(fixture);
+  const hideScore = !canShowMatchScore(fixture.state.code);
 
   return (
     <Link
@@ -53,9 +53,9 @@ export function FixtureCalendarRow({ fixture }: { fixture: CalendarFixture }) {
             fixture.isLive && "border-primary text-primary",
           )}
         >
-          <span>{upcoming ? "–" : (fixture.homeScore ?? "–")}</span>
+          <span>{hideScore ? "–" : (fixture.homeScore ?? "–")}</span>
           <span className="px-1.5 text-muted-foreground">:</span>
-          <span>{upcoming ? "–" : (fixture.awayScore ?? "–")}</span>
+          <span>{hideScore ? "–" : (fixture.awayScore ?? "–")}</span>
         </div>
         <p className="truncate font-headline text-lg uppercase sm:text-xl">{away}</p>
       </div>

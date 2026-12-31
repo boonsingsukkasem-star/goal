@@ -27,6 +27,13 @@ function hasFinalScore(row: ApiFootballFixture) {
   );
 }
 
+// Never let a schedule-only correction replace an observed match in progress or a result.
+function isScheduleChange(previous: string | null, row: ApiFootballFixture) {
+  return (
+    (previous === "NS" || previous === "TBD") && ["PST", "CANC"].includes(row.fixture.status.short)
+  );
+}
+
 export interface FootballSyncMetadata {
   deliveryCount: number;
   messageId: string;
@@ -244,11 +251,14 @@ export class FootballSyncService {
             for (const row of nearby.data ?? []) ids.push(Number(row.api_football_id));
         }
         const details = await this.provider.getFixtureDetails(ids, true);
-        const finals = details.filter(hasFinalScore);
-        const target = finals.find((row) => row.fixture.id === providerId);
+        const target = details.find(
+          (row) =>
+            row.fixture.id === providerId &&
+            (hasFinalScore(row) || isScheduleChange(data.state_code, row)),
+        );
         if (!target) return "unavailable";
         await this.ingestBatch(
-          [target, ...finals.filter((row) => row !== target)],
+          [target, ...details.filter((row) => row !== target && hasFinalScore(row))],
           "fixture",
           fetchedAt,
         );
@@ -565,10 +575,10 @@ export class FootballSyncService {
     for (const date of dates) {
       try {
         slots--;
-        const finals = await this.reconcileFreeFinals(date, liveIds);
-        if (finals === null)
+        const updates = await this.reconcileFreeFixtures(date, liveIds);
+        if (updates === null)
           slots++; // No unresolved fixtures, no provider call.
-        else persisted.push(...finals);
+        else persisted.push(...updates);
       } catch (error) {
         // A failed secondary snapshot cannot invalidate the live scores already stored.
         const status = error instanceof ApiFootballRequestError ? error.status : null;
@@ -580,37 +590,47 @@ export class FootballSyncService {
     return { allowDetail: slots > 0, issue: null };
   }
 
-  private async reconcileFreeFinals(
+  private async reconcileFreeFixtures(
     date: string,
     liveIds: Set<number>,
   ): Promise<ApiFootballFixture[] | null> {
     const fetchedAt = new Date().toISOString();
     const start = Date.parse(date);
-    const { data, error } = await this.supabase
-      .getClient()
-      .from("football_fixtures")
-      .select("api_football_id")
-      .not("api_football_id", "is", null)
-      .gte("starts_at", new Date(start).toISOString())
-      .lt("starts_at", new Date(start + 86_400_000).toISOString())
-      .lte("starts_at", fetchedAt)
-      .or("is_live.eq.true,state_code.in.(NS,TBD,INT,SUSP)")
-      .order("is_live", { ascending: false })
-      .order("starts_at", { ascending: true })
-      .limit(500);
-    if (error) throw new ServiceUnavailableException("Pending fixtures are unavailable");
-    const pending = new Set<number>((data ?? []).map((row) => Number(row.api_football_id)));
-    for (const id of liveIds) pending.delete(id);
+    // Busy days exceed one database page. Page by unique provider ID before
+    // spending the single provider call for this date.
+    const pending = new Map<number, string | null>();
+    const pageSize = 500;
+    let after = 0;
+    for (;;) {
+      const { data, error } = await this.supabase
+        .getClient()
+        .from("football_fixtures")
+        .select("api_football_id,state_code")
+        .gt("api_football_id", after)
+        .gte("starts_at", new Date(start).toISOString())
+        .lt("starts_at", new Date(start + 86_400_000).toISOString())
+        .lte("starts_at", fetchedAt)
+        .or("is_live.eq.true,state_code.in.(NS,TBD,INT,SUSP)")
+        .order("api_football_id")
+        .limit(pageSize);
+      if (error) throw new ServiceUnavailableException("Pending fixtures are unavailable");
+      for (const row of data ?? []) {
+        const id = Number(row.api_football_id);
+        if (!liveIds.has(id)) pending.set(id, row.state_code);
+      }
+      if (!data || data.length < pageSize) break;
+      after = Number(data[data.length - 1]!.api_football_id);
+    }
     if (!pending.size) return null;
 
     const page = await this.provider.getFixturesPage(date, date, 1);
-    const finals: ApiFootballFixture[] = [];
+    const updates: ApiFootballFixture[] = [];
     for (const entry of page.data) {
       const { fixture } = entry;
       const kickoff = Date.parse(fixture.date);
       if (
         !pending.has(fixture.id) ||
-        !hasFinalScore(entry) ||
+        !(hasFinalScore(entry) || isScheduleChange(pending.get(fixture.id) ?? null, entry)) ||
         !(kickoff >= start && kickoff < start + 86_400_000 && kickoff <= Date.parse(fetchedAt))
       )
         continue;
@@ -627,10 +647,10 @@ export class FootballSyncService {
         !Object.values(summary.score).some((score) => score.home != null && score.away != null)
       )
         delete summary.score;
-      finals.push(summary);
+      updates.push(summary);
     }
-    await this.ingestBatch(finals, "fixture", fetchedAt);
-    return finals;
+    await this.ingestBatch(updates, "fixture", fetchedAt);
+    return updates;
   }
 
   private async reconcileDetails(
@@ -654,7 +674,7 @@ export class FootballSyncService {
       .order("detail_checked_at", { ascending: true, nullsFirst: true })
       .limit(limit);
     if (error) throw new ServiceUnavailableException("Fixture reconciliation is unavailable");
-    // A Free date scan saves scores only. Give these finals first access to
+    // A Free date scan omits details. Give new finals first access to
     // the same detail request before the next hourly scan loses that context.
     const settled = persisted.filter(hasFinalScore).map((row) => row.fixture.id);
     const finalIds = new Set(settled);

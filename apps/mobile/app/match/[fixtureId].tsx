@@ -1,5 +1,10 @@
 import { semanticColors } from "@goal-app/design-tokens";
-import { shootoutLabel, leagueLabel } from "@goal-app/config";
+import {
+  canShowMatchScore,
+  hasConfirmedKickoff,
+  shootoutLabel,
+  leagueLabel,
+} from "@goal-app/config";
 import { ApiRequestError, type FootballFixtureDetail } from "@goal-app/api-client";
 import { Link, useLocalSearchParams, useIsFocused } from "expo-router";
 import { useEffect, useState } from "react";
@@ -105,7 +110,6 @@ function MatchDetail({
   const home = fixture?.participants.find((item) => item.location === "home")?.team;
   const away = fixture?.participants.find((item) => item.location === "away")?.team;
   const en = language === "en";
-  const scheduled = fixture?.state.code === "NS" || fixture?.state.code === "TBD";
   const penalties = fixture && shootoutLabel(fixture, en);
   const aiPanel = fixture && (
     <AiMatchPanel fixtureId={fixture.id} language={language} analysisId={analysisId} />
@@ -182,7 +186,9 @@ function MatchDetail({
                 )}
                 <View className="rounded-md bg-background px-4 py-3">
                   <Text className="font-headline text-4xl text-primary">
-                    {scheduled ? "VS" : `${fixture.homeScore ?? "–"} : ${fixture.awayScore ?? "–"}`}
+                    {canShowMatchScore(fixture.state.code)
+                      ? `${fixture.homeScore ?? "–"} : ${fixture.awayScore ?? "–"}`
+                      : "VS"}
                   </Text>
                 </View>
                 {away ? (
@@ -201,7 +207,7 @@ function MatchDetail({
               <Text className="mt-6 text-center font-body-thai text-sm text-foreground">
                 {penalties ?? matchStatus(fixture, en, error === "unavailable")}
               </Text>
-              {fixture.state.code !== "TBD" && (
+              {hasConfirmedKickoff(fixture.state.code) && (
                 <Text className="mt-2 text-center font-body-thai text-sm text-muted">
                   {en ? "Kickoff" : "เวลาแข่งขัน"} · {matchTime(fixture.startsAt, en)}{" "}
                   {en ? "(Bangkok)" : "น. (เวลาไทย)"}

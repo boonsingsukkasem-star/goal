@@ -1,7 +1,7 @@
 "use client";
 
 import { listFootballFixtures, type FootballFixturePage } from "@goal-app/api-client";
-import { getBangkokDayWindow, getDateKey } from "@goal-app/config";
+import { canShowMatchScore, getBangkokDayWindow, getDateKey } from "@goal-app/config";
 import { NavArrowLeft, NavArrowRight } from "iconoir-react";
 import Link from "next/link";
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
@@ -15,7 +15,6 @@ import {
   calendarWarning,
   feedIssueMessage,
   fixtureStatus,
-  isFixtureUpcoming,
   isLiveScanStale,
   liveScanLabel,
 } from "@/lib/fixture-status";
@@ -409,7 +408,7 @@ export function HomeFixtureBoard({
                   liveOnly && fixture.isLive && (failure || waitingForLive || feedIssue)
                     ? "สกอร์ที่บันทึกไว้"
                     : fixtureStatus(fixture);
-                const showScore = !isFixtureUpcoming(fixture);
+                const showScore = canShowMatchScore(fixture.state.code);
                 return (
                   <Link
                     aria-label={`${home.name} พบ ${away.name} · ${status}`}

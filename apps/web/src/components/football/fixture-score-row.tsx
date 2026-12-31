@@ -1,8 +1,8 @@
-import { leagueLabel } from "@goal-app/config";
+import { canShowMatchScore, leagueLabel } from "@goal-app/config";
 import type { FootballFixturePageDataItem as ScoreRowFixture } from "@goal-app/api-client";
 import Link from "next/link";
 
-import { fixtureStatus, isFixtureUpcoming } from "@/lib/fixture-status";
+import { fixtureStatus } from "@/lib/fixture-status";
 import { cn } from "@/lib/utils";
 
 function fixtureTeams(fixture: ScoreRowFixture) {
@@ -32,7 +32,7 @@ export function FixtureScoreRow({
   variant?: "compact" | "detailed";
 }) {
   const { away, home } = fixtureTeams(fixture);
-  const upcoming = isFixtureUpcoming(fixture);
+  const hideScore = !canShowMatchScore(fixture.state.code);
   const liveClassName = fixture.isLive ? "text-accent" : undefined;
 
   if (variant === "compact") {
@@ -53,8 +53,8 @@ export function FixtureScoreRow({
           </p>
         </div>
         <div className="self-center font-headline text-xl font-bold text-primary">
-          {upcoming ? "–" : (fixture.homeScore ?? "–")} :{" "}
-          {upcoming ? "–" : (fixture.awayScore ?? "–")}
+          {hideScore ? "–" : (fixture.homeScore ?? "–")} :{" "}
+          {hideScore ? "–" : (fixture.awayScore ?? "–")}
         </div>
       </Link>
     );
@@ -79,8 +79,8 @@ export function FixtureScoreRow({
         <p>{away}</p>
       </div>
       <div className="space-y-2 text-right font-headline text-2xl font-bold">
-        <p>{upcoming ? "–" : (fixture.homeScore ?? "–")}</p>
-        <p>{upcoming ? "–" : (fixture.awayScore ?? "–")}</p>
+        <p>{hideScore ? "–" : (fixture.homeScore ?? "–")}</p>
+        <p>{hideScore ? "–" : (fixture.awayScore ?? "–")}</p>
       </div>
     </Link>
   );

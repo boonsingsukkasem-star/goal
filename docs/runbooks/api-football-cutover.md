@@ -42,9 +42,16 @@ requests, in addition to the cached subscription check. It fetches live games fi
 checks today's unresolved fixtures against the UTC calendar. During the first six hours of a
 UTC day or after a missed rollover, unresolved fixtures from yesterday can take the third
 slot. Otherwise the worker can fetch up to 20 fixture details with one request. A key that
-rejects the batch form falls back to single-match requests on subsequent scans. Only FT, AET and PEN entries
-with both scores can settle a pending fixture during this check. Existing events and stats
+rejects the batch form falls back to single-match requests on subsequent scans. Pending rows
+are paged by provider ID in groups of 500 before requesting the date once. Only FT, AET and PEN
+entries with both scores can settle a pending fixture as played during this check. A confirmed
+postponement or cancellation can replace NS or TBD. Existing events and stats
 survive the calendar update. The worker never infers a result from elapsed time.
+
+After ten minutes past the scheduled kickoff, a remaining NS or TBD appears as awaiting a
+result. This only changes the presentation. The six-hour live window still applies to observed
+live games. Scheduled, postponed and cancelled games do not display placeholder scores. A time
+marked TBD or an old kickoff for a postponed or cancelled match is hidden.
 On Free, interactive match details, league standings and catalog searches leave three calls
 per remaining UTC hour in addition to the five-call reserve. A standings quota denial preserves
 the stored table and check time. The response includes `refreshIssue: "quota"` so clients can

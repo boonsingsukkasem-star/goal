@@ -16,6 +16,7 @@ function setup() {
     "gte",
     "lt",
     "lte",
+    "gt",
     "or",
     "order",
     "limit",
@@ -279,6 +280,50 @@ describe("hourly Free final scores", () => {
     expect(rpc.mock.calls.some(([name]) => name === "record_football_calendar_date")).toBe(false);
   });
 
+  it("finds late fixtures beyond 500 rows with one daily request and records confirmed schedule changes only for unstarted games", async () => {
+    const { service, provider, q, rpc, follows } = hourly("2026-12-31T19:00:00Z", []);
+    q.then!.mockImplementationOnce((resolve) =>
+      resolve({
+        data: Array.from({ length: 500 }, (_, i) => ({
+          api_football_id: i + 1,
+          state_code: i === 1 ? "2H" : "NS",
+        })),
+        error: null,
+      }),
+    ).mockImplementationOnce((resolve) =>
+      resolve({
+        data: [
+          { api_football_id: 501, state_code: "TBD" },
+          { api_football_id: 502, state_code: "NS" },
+        ],
+        error: null,
+      }),
+    );
+    const changed = (id: number, code: string) => ({
+      ...match(id, code, 145),
+      goals: { home: null, away: null },
+      events: [],
+      score: {},
+    });
+    provider.getFixturesPage.mockResolvedValue({
+      data: [
+        changed(1, "PST"),
+        changed(2, "CANC"),
+        changed(501, "CANC"),
+        match(502, "FT", 120),
+        changed(503, "CANC"),
+      ],
+    });
+    await service.syncLive(false);
+    expect(q.gt).toHaveBeenCalledWith("api_football_id", 500);
+    expect(provider.getFixturesPage).toHaveBeenCalledTimes(1);
+    const writes = rpc.mock.calls.filter(([name]) => name === "ingest_api_football_batch");
+    expect(writes).toHaveLength(1);
+    expect(writes[0]?.[1].payload.map((r: typeof fixture) => r.fixture.id)).toEqual([1, 501, 502]);
+    expect(writes[0]?.[1].payload[0]).not.toHaveProperty("events");
+    expect(follows.in).toHaveBeenCalledWith("api_football_id", [502]);
+  });
+
   it.each(["2027-01-01T01:30:00Z", "2027-01-01T15:10:00Z"])(
     "uses yesterday instead of a detail after UTC rollover or a gap at %s",
     async (now) => {
@@ -414,6 +459,24 @@ describe("API-Football synchronization", () => {
       expect(await service.refreshFixtureIfDue(77)).toBe("unavailable");
       expect(save).not.toHaveBeenCalled();
       expect(batch).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["PST", "CANC"])(
+    "recovers a previously unstarted historical match as %s without replaying alerts",
+    async (code) => {
+      const { service, provider, q, notifications } = setup();
+      const changed = { ...match(42, code, 7200), goals: { home: null, away: null } };
+      provider.subscription.mockResolvedValue({ free: true });
+      provider.getFixtureDetails.mockResolvedValue([changed]);
+      q.maybeSingle!.mockResolvedValue({
+        data: { api_football_id: 42, starts_at: changed.fixture.date, state_code: "NS" },
+        error: null,
+      });
+      const batch = vi.spyOn(service, "ingestBatch").mockResolvedValue();
+      await expect(service.refreshFixtureIfDue(77)).resolves.toBeUndefined();
+      expect(batch).toHaveBeenCalledWith([changed], "fixture", expect.any(String));
+      expect(notifications.stageFixtureNotifications).not.toHaveBeenCalled();
     },
   );
 

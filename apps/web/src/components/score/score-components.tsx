@@ -1,4 +1,4 @@
-import { leagueLabel } from "@goal-app/config";
+import { canShowMatchScore, leagueLabel } from "@goal-app/config";
 import type { FootballFixturePageDataItem, NewsArticlePageDataItem } from "@goal-app/api-client";
 import {
   Bell,
@@ -17,7 +17,7 @@ import { StatePanel } from "@/components/shared/state-panel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { isFixtureFinished, isFixtureUpcoming, fixtureStatus } from "@/lib/fixture-status";
+import { isFixtureFinished, fixtureStatus } from "@/lib/fixture-status";
 import type { MatchCardInsight } from "@/components/score/types";
 
 const FEATURED_IMAGE_URL = "/images/home-featured-football-4k.webp";
@@ -328,7 +328,7 @@ export function AiMatchSpotlight({
             <div className="mt-5 grid grid-cols-3 divide-x divide-border border border-border text-center">
               <div className="p-3">
                 <p className="font-headline text-xl font-bold">
-                  {isFixtureUpcoming(fixture) ? "–" : (fixture.homeScore ?? "–")}
+                  {canShowMatchScore(fixture.state.code) ? (fixture.homeScore ?? "–") : "–"}
                 </p>
                 <p className="font-label text-[0.6rem] text-muted-foreground uppercase">Home</p>
               </div>
@@ -340,7 +340,7 @@ export function AiMatchSpotlight({
               </div>
               <div className="p-3">
                 <p className="font-headline text-xl font-bold">
-                  {isFixtureUpcoming(fixture) ? "–" : (fixture.awayScore ?? "–")}
+                  {canShowMatchScore(fixture.state.code) ? (fixture.awayScore ?? "–") : "–"}
                 </p>
                 <p className="font-label text-[0.6rem] text-muted-foreground uppercase">Away</p>
               </div>

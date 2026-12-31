@@ -8,7 +8,9 @@ import {
   type FootballFixtureDetail,
 } from "@goal-app/api-client";
 import {
+  canShowMatchScore,
   eventCheckLabel,
+  hasConfirmedKickoff,
   matchEventText,
   matchMinute,
   shootoutLabel,
@@ -136,15 +138,15 @@ export function MatchHero({
         />
         <div className="flex flex-col items-center">
           <div className="whitespace-nowrap font-headline text-5xl leading-none tracking-[0.04em] tabular-nums sm:text-7xl">
-            {isPreMatch(fixture)
+            {!canShowMatchScore(fixture.state.code)
               ? "VS"
               : `${fixture.homeScore ?? "–"} - ${fixture.awayScore ?? "–"}`}
           </div>
-          <p className="mt-3 text-xs text-muted-foreground">
-            {fixture.state.code === "TBD"
-              ? "รอยืนยันเวลา"
-              : formatKickoff(fixture.startsAt) + " · เวลาไทย"}
-          </p>
+          {hasConfirmedKickoff(fixture.state.code) && (
+            <p className="mt-3 text-xs text-muted-foreground">
+              {formatKickoff(fixture.startsAt)} · เวลาไทย
+            </p>
+          )}
           {fixture.sourceUpdatedAt && (
             <p className="mt-2 text-[0.65rem] text-muted-foreground">
               {fixture.source === "archived" ? "ข้อมูลเก็บจากผู้ให้บริการเดิม" : "API-Football"} ·

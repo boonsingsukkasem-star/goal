@@ -29,6 +29,8 @@ const liveObservationTtlMs = 10 * 60_000;
 // Cover an hourly scan and a small allowance for queue latency.
 const lastKnownTtlMs = 75 * 60_000;
 const liveKickoffTtlMs = 6 * 3600_000;
+// Allow a short kickoff delay without advertising a stale schedule for hours.
+const kickoffGraceMs = 10 * 60_000;
 
 const listQuerySchema = z.object({
   cursor: z.string().optional(),
@@ -811,12 +813,15 @@ export class FootballReadService {
       liveStatusCodes.has(code) ||
       code.startsWith("INPLAY") ||
       code === "BREAK";
-    const missedKickoff =
-      ["NS", "TBD"].includes(code) && Date.parse(String(row.starts_at)) < now - liveKickoffTtlMs;
+    const scheduled = code === "NS" || code === "TBD";
+    const missedKickoff = scheduled && Date.parse(String(row.starts_at)) < now - kickoffGraceMs;
     const unknownResult = (inProgress && !live) || missedKickoff;
+    // The archive can contain real partial scores even when its state was lost.
+    const hideScore =
+      row.api_football_id != null && (scheduled || code === "PST" || code === "CANC");
     return {
-      awayScore: row.away_score as number | null,
-      homeScore: row.home_score as number | null,
+      awayScore: hideScore ? null : (row.away_score as number | null),
+      homeScore: hideScore ? null : (row.home_score as number | null),
       id,
       isLive: live,
       league: {
