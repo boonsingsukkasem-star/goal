@@ -124,20 +124,14 @@ export class NotificationsService {
       if (value !== undefined) patch[preferenceColumns[key]] = value;
     }
     if (!Object.keys(patch).length) return this.getPreferences(principal);
-    const client = this.userData.getClient(principal);
-    const { data, error } = await client
-      .from("notification_preferences")
-      .update(patch)
-      .eq("user_id", principal.userId)
-      .select("*")
-      .single();
-    if (error || !data) this.unavailable();
-    const { data: rescheduled, error: rescheduleError } = await client.rpc(
-      "reschedule_my_notifications",
-    );
-    if (rescheduleError) this.unavailable();
-    if (Number(rescheduled) > 0) await this.dispatchPendingSafely();
-    return notificationPreferencesSchema.parse(this.mapPreferences(data));
+    // The preference patch and its pending deliveries must commit together.
+    const { data, error } = await this.userData
+      .getClient(principal)
+      .rpc("update_my_notification_preferences", { p_patch: patch });
+    if (error?.code === "22023") throw new BadRequestException("Invalid notification preferences");
+    if (error || !data?.preferences) this.unavailable();
+    if (data.rescheduled > 0) await this.dispatchPendingSafely();
+    return notificationPreferencesSchema.parse(this.mapPreferences(data.preferences));
   }
 
   async registerDevice(

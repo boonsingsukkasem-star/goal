@@ -1,4 +1,8 @@
-import { BadRequestException, UnauthorizedException } from "@nestjs/common";
+import {
+  BadRequestException,
+  ServiceUnavailableException,
+  UnauthorizedException,
+} from "@nestjs/common";
 import { plainToInstance } from "class-transformer";
 import { describe, expect, it, vi } from "vitest";
 
@@ -252,12 +256,17 @@ describe("NotificationsService preferences", () => {
         return query;
       }),
     };
-    const rpc = vi.fn().mockResolvedValue({ error: null });
+    const rpc = vi
+      .fn()
+      .mockImplementation(async (_name: string, { p_patch }: { p_patch: Partial<typeof row> }) => ({
+        data: { preferences: { ...row, ...p_patch }, rescheduled: 0 },
+        error: null,
+      }));
     const userData = {
       getClient: () => ({ from: () => query, rpc }),
     } as unknown as SupabaseUserService;
     const service = new NotificationsService({} as never, {} as never, userData, {} as never);
-    return { query, rpc, service };
+    return { query, rpc, service, row };
   }
 
   it("only writes supplied fields from a transformed DTO and preserves false", async () => {
@@ -272,9 +281,42 @@ describe("NotificationsService preferences", () => {
       quietHoursStart: "23:30",
       aiContext: true,
     });
-    expect(query.update).toHaveBeenCalledWith({ goal: false, timezone: "Asia/Bangkok" });
-    expect(query.eq).toHaveBeenCalledWith("user_id", principal.userId);
-    expect(rpc).toHaveBeenCalledWith("reschedule_my_notifications");
+    expect(query.update).not.toHaveBeenCalled();
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(rpc).toHaveBeenCalledWith("update_my_notification_preferences", {
+      p_patch: { goal: false, timezone: "Asia/Bangkok" },
+    });
+  });
+
+  it("does not write first or dispatch when rescheduling fails", async () => {
+    const { query, rpc, service } = preferences();
+    const dispatch = vi.spyOn(service, "dispatchPending");
+    rpc.mockResolvedValueOnce({ data: null, error: { code: "57014" } });
+    await expect(
+      service.updatePreferences({ quietHoursEnabled: false }, principal),
+    ).rejects.toBeInstanceOf(ServiceUnavailableException);
+    expect(query.update).not.toHaveBeenCalled();
+    expect(dispatch).not.toHaveBeenCalled();
+    await expect(service.getPreferences(principal)).resolves.toMatchObject({
+      quietHoursEnabled: true,
+    });
+  });
+
+  it("wakes the outbox only after a confirmed save and tolerates a queue outage", async () => {
+    const { rpc, service, row } = preferences();
+    const dispatch = vi
+      .spyOn(service, "dispatchPending")
+      .mockRejectedValue(new Error("queue offline"));
+    await service.updatePreferences({ goal: false }, principal);
+    expect(dispatch).not.toHaveBeenCalled();
+    rpc.mockResolvedValueOnce({
+      data: { preferences: { ...row, quiet_hours_enabled: false }, rescheduled: 2 },
+      error: null,
+    });
+    await expect(
+      service.updatePreferences({ quietHoursEnabled: false }, principal),
+    ).resolves.toMatchObject({ quietHoursEnabled: false });
+    expect(dispatch).toHaveBeenCalledTimes(1);
   });
 
   it("rejects explicit nulls without updating or rescheduling", async () => {
@@ -285,6 +327,60 @@ describe("NotificationsService preferences", () => {
     );
     expect(query.update).not.toHaveBeenCalled();
     expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it("treats a timezone rejected by the scheduler as invalid input", async () => {
+    const { rpc, service } = preferences();
+    rpc.mockResolvedValueOnce({ data: null, error: { code: "22023" } });
+    await expect(service.updatePreferences({ timezone: "UTC" }, principal)).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+    expect(rpc).toHaveBeenCalledTimes(1);
+  });
+
+  it("forwards clock values and every changed switch without owner or metadata fields", async () => {
+    const { rpc, service } = preferences();
+    const input = plainToInstance(UpdateNotificationPreferencesDto, {
+      quietHoursStart: "00:00",
+      quietHoursEnd: "07:30",
+      allowLiveDuringQuietHours: false,
+      aiContext: false,
+      kickoffReminder: false,
+      lineup: true,
+      newsBreaking: false,
+      trendingNews: true,
+      goal: true,
+      redCard: false,
+      yellowCard: false,
+      substitution: true,
+      halftimeFulltime: false,
+      quietHoursEnabled: true,
+      user_id: "other",
+      timezone_is_manual: false,
+    });
+    await expect(service.updatePreferences(input, principal)).resolves.toMatchObject({
+      quietHoursStart: "00:00",
+      newsBreaking: false,
+      trendingNews: true,
+    });
+    expect(rpc).toHaveBeenCalledWith("update_my_notification_preferences", {
+      p_patch: {
+        quiet_hours_start: "00:00",
+        quiet_hours_end: "07:30",
+        allow_live_during_quiet_hours: false,
+        ai_context: false,
+        kickoff_reminder: false,
+        lineup: true,
+        news_breaking: false,
+        trending_news: true,
+        goal: true,
+        red_card: false,
+        yellow_card: false,
+        substitution: true,
+        halftime_fulltime: false,
+        quiet_hours_enabled: true,
+      },
+    });
   });
 
   it("returns unchanged preferences without scheduling work for an empty body", async () => {
