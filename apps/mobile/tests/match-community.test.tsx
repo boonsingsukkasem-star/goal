@@ -5,6 +5,7 @@ import { AppState } from "react-native";
 
 import { MatchCommunityPanel } from "@/components/match/match-community-panel";
 import { goalApi } from "@/lib/api";
+import { registerPushAfterFollow } from "@/lib/notifications/register";
 
 jest.mock("@/lib/auth/auth-context", () => ({
   useAuth: () => ({ session: { user: { id: "member" } } }),
@@ -13,6 +14,7 @@ jest.mock("@/lib/auth/supabase", () => ({ getSupabaseClient: () => null }));
 jest.mock("@/lib/notifications/register", () => ({ registerPushAfterFollow: jest.fn() }));
 jest.mock("@/lib/api", () => ({
   goalApi: {
+    followMatch: jest.fn(),
     listMyMatchFollows: jest.fn(async () => ({ data: [] })),
     getMatchFanHeatmap: jest.fn(),
     cheerForMatchTeam: jest.fn(),
@@ -60,6 +62,32 @@ describe("match fan presence", () => {
     jest.restoreAllMocks();
     jest.useRealTimers();
   });
+
+  it.each([false, true])(
+    "follows without resetting existing notification settings (%s)",
+    async (enabled) => {
+      jest.mocked(goalApi.followMatch).mockResolvedValueOnce({
+        active: true,
+        fixtureId: 42,
+        follow: {
+          fixtureId: 42,
+          notificationsEnabled: enabled,
+          liveAlertsDuringQuietHours: true,
+          createdAt: "2026-12-31T00:00:00Z",
+          updatedAt: "2026-12-31T01:00:00Z",
+        },
+      });
+      if (enabled) jest.mocked(registerPushAfterFollow).mockResolvedValueOnce("disabled");
+      const screen = await renderMatch(25);
+      await fireEvent.press(screen.getByText("FOLLOW"));
+      expect(goalApi.followMatch).toHaveBeenCalledWith(42, {});
+      expect(screen.getByText("FOLLOWING ✓")).toBeTruthy();
+      if (enabled) {
+        expect(registerPushAfterFollow).toHaveBeenCalledWith("member");
+        expect(screen.getByText(/คุณปิดการแจ้งเตือนบนอุปกรณ์นี้ไว้/)).toBeTruthy();
+      } else expect(registerPushAfterFollow).not.toHaveBeenCalled();
+    },
+  );
 
   it.each([-13, 25])(
     "still offers Follow but does not poll or post %s hours from kickoff",

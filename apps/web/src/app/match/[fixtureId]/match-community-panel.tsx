@@ -179,12 +179,7 @@ function FanPanel({
     setBusy(true);
     setMessage(null);
     try {
-      const result = following
-        ? await unfollowMatch(fixtureId)
-        : await followMatch(fixtureId, {
-            liveAlertsDuringQuietHours: false,
-            notificationsEnabled: true,
-          });
+      const result = following ? await unfollowMatch(fixtureId) : await followMatch(fixtureId, {});
       setFollowing(result.active);
     } catch {
       setMessage("อัปเดตการ Follow ไม่สำเร็จ");

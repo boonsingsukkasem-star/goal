@@ -94,6 +94,41 @@ function service(
 
 describe("CommunityService", () => {
   it.each([
+    [{}, {}],
+    [{ notificationsEnabled: false }, { p_notifications_enabled: false }],
+    [{ liveAlertsDuringQuietHours: true }, { p_live_alerts_during_quiet_hours: true }],
+  ] as const)(
+    "forwards only supplied follow settings for the authenticated caller (%j)",
+    async (input, patch) => {
+      const row = {
+        fixture_id: 42,
+        notifications_enabled: false,
+        live_alerts_during_quiet_hours: true,
+        created_at: "2026-08-21T10:00:00Z",
+        updated_at: "2026-08-21T10:00:00Z",
+      };
+      const rpc = vi.fn().mockResolvedValue({ data: [row], error: null });
+      const schedule = vi.fn();
+      const result = await service(rpc, [], undefined, schedule).setFollow(
+        42,
+        true,
+        input,
+        principal,
+      );
+      expect(rpc).toHaveBeenCalledExactlyOnceWith("set_my_match_follow", {
+        p_fixture_id: 42,
+        p_active: true,
+        ...patch,
+      });
+      expect(result.follow).toMatchObject({
+        notificationsEnabled: false,
+        liveAlertsDuringQuietHours: true,
+      });
+      expect(schedule).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
     [true, true, 1],
     [true, false, 0],
     [false, true, 0],

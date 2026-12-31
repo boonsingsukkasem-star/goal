@@ -32,9 +32,9 @@ export default queue.handleNodeCallback(
     try {
       await service.process(parsed.data, metadata);
     } catch (error) {
-      const failure = sanitizeAiJobError(error);
-      if (failure.retryable && metadata.deliveryCount < 8) throw failure;
-      await service.recordDeadLetter(payload, metadata, failure);
+      // The guarded finish RPC dead-letters terminal provider failures itself.
+      // An uncertain database result must be retried, even after delivery 8.
+      throw sanitizeAiJobError(error);
     }
   },
   {

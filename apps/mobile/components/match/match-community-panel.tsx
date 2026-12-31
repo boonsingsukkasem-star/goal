@@ -158,6 +158,7 @@ function FanPanel({ fixtureId, teams, startsAt, userId }: Props & { userId: stri
   }, [fixtureId, active, cheering, selectedTeam, userId, startsAt]);
 
   async function toggleFollow() {
+    if (!userId) return;
     if (failed) {
       setRetry((n) => n + 1);
       return;
@@ -165,16 +166,11 @@ function FanPanel({ fixtureId, teams, startsAt, userId }: Props & { userId: stri
     setBusy(true);
     setMessage(null);
     try {
-      if (following) {
-        await goalApi.unfollowMatch(fixtureId);
-        setFollowing(false);
-        return;
-      }
-      await goalApi.followMatch(fixtureId, {
-        liveAlertsDuringQuietHours: false,
-        notificationsEnabled: true,
-      });
-      setFollowing(true);
+      const result = following
+        ? await goalApi.unfollowMatch(fixtureId)
+        : await goalApi.followMatch(fixtureId, {});
+      setFollowing(result.active);
+      if (!result.active || !result.follow?.notificationsEnabled) return;
     } catch {
       setMessage("อัปเดตการ Follow ไม่สำเร็จ");
       return;
@@ -182,11 +178,12 @@ function FanPanel({ fixtureId, teams, startsAt, userId }: Props & { userId: stri
       setBusy(false);
     }
     try {
-      const push = await registerPushAfterFollow();
+      const push = await registerPushAfterFollow(userId);
       if (push === "delivery-unavailable")
         setMessage("ติดตามแมตช์แล้ว เซิร์ฟเวอร์ยังส่งการแจ้งเตือนมายังอุปกรณ์ไม่ได้");
       else if (push === "denied")
         setMessage("ติดตามแมตช์แล้ว กรุณาเปิดสิทธิ์การแจ้งเตือนบนอุปกรณ์");
+      else if (push === "disabled") setMessage("ติดตามแมตช์แล้ว คุณปิดการแจ้งเตือนบนอุปกรณ์นี้ไว้");
     } catch {
       setMessage("Follow สำเร็จ แต่ลงทะเบียน Push notification ไม่สำเร็จ");
     }

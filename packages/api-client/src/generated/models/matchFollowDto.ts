@@ -7,6 +7,8 @@
  */
 
 export interface MatchFollowDto {
+  /** Omit to keep the current setting. Defaults to false for new follows. */
   liveAlertsDuringQuietHours?: boolean;
+  /** Omit to keep the current setting. Defaults to true for new follows. */
   notificationsEnabled?: boolean;
 }

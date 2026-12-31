@@ -24,7 +24,8 @@ import { AppState, Platform } from "react-native";
 
 import { AuthProvider, useAuth } from "@/lib/auth/auth-context";
 import { refreshPushRegistrationIfGranted } from "@/lib/notifications/register";
-import { notificationDestination } from "@/lib/route-ids";
+import { goalApi } from "@/lib/api";
+import { openNotification } from "@/lib/route-ids";
 
 import "../global.css";
 
@@ -47,7 +48,7 @@ function PushRegistrationLifecycle() {
 
   useEffect(() => {
     if (!userId || Platform.OS === "web") return;
-    const refresh = () => void refreshPushRegistrationIfGranted().catch(() => undefined);
+    const refresh = () => void refreshPushRegistrationIfGranted(userId).catch(() => undefined);
     refresh();
     const subscription = AppState.addEventListener("change", (state) => {
       if (state === "active") refresh();
@@ -87,8 +88,7 @@ export default function RootLayout() {
       const request = response.notification.request;
       if (handledNotification.current === request.identifier) return;
       handledNotification.current = request.identifier;
-      const destination = notificationDestination(request.content.data);
-      if (destination) router.push(destination);
+      router.push(openNotification(request.content.data, goalApi.markMyNotificationRead));
       void Notifications.clearLastNotificationResponseAsync().catch(() => undefined);
     };
     void Notifications.getLastNotificationResponseAsync()

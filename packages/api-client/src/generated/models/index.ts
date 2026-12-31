@@ -186,6 +186,7 @@ export * from "./notificationHistoryResponseDataItem";
 export * from "./notificationHistoryResponseDataItemCategory";
 export * from "./notificationHistoryResponseDataItemStatus";
 export * from "./notificationPreferences";
+export * from "./notificationReadResponse";
 export * from "./personalizedFeedQueryDto";
 export * from "./personalizedFeedResponse";
 export * from "./personalizedFeedResponseDataItem";

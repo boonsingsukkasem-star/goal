@@ -29,6 +29,7 @@ export function sanitizeAiJobError(cause: unknown): AiJobError {
     codes.some(
       (code) =>
         code === "insufficient_quota" ||
+        code === "credit_balance_exhausted" ||
         code === "billing_hard_limit_reached" ||
         code === "insufficient_credits",
     ) ||

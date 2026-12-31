@@ -103,6 +103,20 @@ export class NotificationsController {
     return this.notifications.removeDevice(deviceId, principal);
   }
 
+  @Put(":notificationId/read")
+  @ApiOperation({
+    operationId: "markMyNotificationRead",
+    summary: "Mark one notification read and return the original read time",
+  })
+  @ApiOkResponse({ schema: openApiSchemaRef(openApiSchemaNames.notificationReadResponse) })
+  @ApiAuthenticatedErrors({ notFound: true })
+  markRead(
+    @Param("notificationId", ParseUUIDPipe) notificationId: string,
+    @CurrentUser() principal: AuthPrincipal,
+  ) {
+    return this.notifications.markRead(notificationId, principal);
+  }
+
   @Get()
   @ApiOperation({
     operationId: "listMyNotifications",

@@ -58,5 +58,59 @@ describe("provider checks", () => {
       "https://api.openai.com/v1/models/test-model",
       expect.objectContaining({ redirect: "error" }),
     );
+    expect(fetch).toHaveBeenCalledTimes(2);
   });
+
+  it("can explicitly test one small generation and never exposes the prompt or response", async () => {
+    const fetch = vi.fn(async (url: string, _init?: RequestInit) =>
+      Response.json(
+        url.includes("football")
+          ? football
+          : {
+              status: "completed",
+              output: [
+                { type: "message", content: [{ type: "output_text", text: "private-response" }] },
+              ],
+            },
+      ),
+    );
+    vi.stubGlobal("fetch", fetch);
+    const result = await checkProviders(env, { generate: true });
+    expect(result.openai).toEqual({ ok: true, check: "generation" });
+    expect(JSON.stringify(result)).not.toContain("private");
+    expect(fetch).toHaveBeenCalledTimes(2);
+    const [, init] = fetch.mock.calls.find(
+      ([url]) => url === "https://api.openai.com/v1/responses",
+    )!;
+    expect(init).toMatchObject({ method: "POST", redirect: "error" });
+    expect(JSON.parse(String(init?.body))).toMatchObject({
+      model: "test-model",
+      max_output_tokens: 100,
+      store: false,
+    });
+  });
+
+  it.each([
+    [
+      429,
+      { error: { code: "credit_balance_exhausted", message: "private-quota" } },
+      "OPENAI_QUOTA_EXHAUSTED",
+    ],
+    [429, { error: { code: "rate_limit_exceeded" } }, "OPENAI_RATE_LIMITED"],
+    [200, { status: "incomplete", output: [] }, "OPENAI_GENERATION_INCOMPLETE"],
+    [200, { status: "completed", output: [] }, "OPENAI_GENERATION_INCOMPLETE"],
+  ] as const)(
+    "reports unsuccessful generation for HTTP %i without leaking the response",
+    async (status, body, code) => {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (url: string) =>
+          url.includes("football") ? Response.json(football) : Response.json(body, { status }),
+        ),
+      );
+      const result = await checkProviders(env, { generate: true });
+      expect(result.openai).toMatchObject({ ok: false, code });
+      expect(JSON.stringify(result)).not.toContain("private");
+    },
+  );
 });

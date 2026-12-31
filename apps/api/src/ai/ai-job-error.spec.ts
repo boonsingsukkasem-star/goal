@@ -32,6 +32,8 @@ describe("AI job errors", () => {
 
   it.each([
     { status: 429, code: "insufficient_quota" },
+    { status: 429, code: "credit_balance_exhausted" },
+    { status: 429, error: { code: "credit_balance_exhausted" } },
     { status: 429, error: { type: "insufficient_quota" } },
     { status: 429, message: "429 You exceeded your current quota, please check billing" },
     new Error("429 You have no credits remaining. Add credits to continue using the API at …"),

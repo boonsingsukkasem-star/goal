@@ -12,6 +12,7 @@ import {
 import { ConfigService } from "@nestjs/config";
 import {
   notificationHistoryResponseSchema,
+  notificationReadResponseSchema,
   notificationPreferencesSchema,
   pushDeviceRegistrationResponseSchema,
   pushDeviceRemovalResponseSchema,
@@ -172,6 +173,18 @@ export class NotificationsService {
     if (error) this.unavailable();
     if (!data) throw new NotFoundException("Push device not found");
     return pushDeviceRemovalResponseSchema.parse({ disabled: true });
+  }
+
+  async markRead(id: string, principal: AuthPrincipal) {
+    const { data, error } = await this.userData
+      .getClient(principal)
+      .rpc("mark_my_notification_read", { p_notification_id: id });
+    if (error) this.unavailable();
+    if (data == null) throw new NotFoundException("Notification not found");
+    return notificationReadResponseSchema.parse({
+      id,
+      readAt: new Date(String(data)).toISOString(),
+    });
   }
 
   async listHistory(input: { cursor?: string; limit?: number }, principal: AuthPrincipal) {

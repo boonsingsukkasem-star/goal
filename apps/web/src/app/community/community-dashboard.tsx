@@ -7,6 +7,7 @@ import {
   listMyFavorites,
   listMyMatchFollows,
   listMyNotifications,
+  markMyNotificationRead,
   preferenceChanges,
   removeMyFavorite,
   unfollowMatch,
@@ -151,11 +152,7 @@ function PersonalDashboard() {
     options: { notificationsEnabled?: boolean; liveAlertsDuringQuietHours?: boolean },
   ) {
     return run(async () => {
-      const { follow: saved } = await followMatch(follow.fixtureId, {
-        notificationsEnabled: follow.notificationsEnabled,
-        liveAlertsDuringQuietHours: follow.liveAlertsDuringQuietHours,
-        ...options,
-      });
+      const { follow: saved } = await followMatch(follow.fixtureId, options);
       if (!saved) throw new Error("Missing follow");
       setFollows((rows) =>
         rows.map((row) => (row.fixtureId === saved.fixtureId ? { ...row, ...saved } : row)),
@@ -190,6 +187,22 @@ function PersonalDashboard() {
       setEdits({});
       setMessage({ text: "บันทึกการแจ้งเตือนแล้ว" });
     }, "บันทึกการแจ้งเตือนไม่สำเร็จ");
+  }
+
+  async function markRead(item: NotificationHistoryResponse["data"][number]) {
+    if (item.readAt) return;
+    try {
+      const saved = await markMyNotificationRead(item.id);
+      setHistory((current) => ({
+        ...current,
+        data: current.data.map((row) =>
+          row.id === saved.id ? { ...row, readAt: saved.readAt } : row,
+        ),
+      }));
+      setMessage((current) => (current?.text === "บันทึกสถานะการอ่านไม่สำเร็จ" ? null : current));
+    } catch {
+      setMessage({ text: "บันทึกสถานะการอ่านไม่สำเร็จ", error: true });
+    }
   }
 
   function loadMore() {
@@ -487,19 +500,40 @@ function PersonalDashboard() {
                   </time>{" "}
                   · {item.status}
                 </p>
-                {item.articleId ? (
-                  <Link className="text-sm text-primary" href={`/news?articleId=${item.articleId}`}>
-                    อ่านข่าว
-                  </Link>
-                ) : item.fixtureId ? (
-                  <Link className="text-sm text-primary" href={`/match/${item.fixtureId}`}>
-                    ดูแมตช์
-                  </Link>
-                ) : item.category === "breaking_news" || item.category === "trending_news" ? (
-                  <Link className="text-sm text-primary" href="/news">
-                    ดูข่าว
-                  </Link>
-                ) : null}
+                <div className="mt-2 flex flex-wrap items-center gap-4">
+                  {item.readAt ? (
+                    <span className="text-xs text-muted-foreground">อ่านแล้ว</span>
+                  ) : (
+                    <Button size="sm" variant="outline" onClick={() => void markRead(item)}>
+                      ทำเครื่องหมายว่าอ่านแล้ว
+                    </Button>
+                  )}
+                  {item.articleId ? (
+                    <Link
+                      onClick={() => void markRead(item)}
+                      className="text-sm text-primary"
+                      href={`/news?articleId=${item.articleId}`}
+                    >
+                      อ่านข่าว
+                    </Link>
+                  ) : item.fixtureId ? (
+                    <Link
+                      onClick={() => void markRead(item)}
+                      className="text-sm text-primary"
+                      href={`/match/${item.fixtureId}`}
+                    >
+                      ดูแมตช์
+                    </Link>
+                  ) : item.category === "breaking_news" || item.category === "trending_news" ? (
+                    <Link
+                      onClick={() => void markRead(item)}
+                      className="text-sm text-primary"
+                      href="/news"
+                    >
+                      ดูข่าว
+                    </Link>
+                  ) : null}
+                </div>
               </article>
             ))
           )}

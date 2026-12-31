@@ -586,6 +586,7 @@ export const notificationHistoryResponseSchema = z.object({
   data: z.array(notificationHistoryItemSchema),
   nextCursor: z.string().nullable(),
 });
+export const notificationReadResponseSchema = z.object({ id: z.uuid(), readAt: z.iso.datetime() });
 
 export type Favorite = z.infer<typeof favoriteSchema>;
 export type FavoriteEntityType = z.infer<typeof favoriteEntityTypeSchema>;

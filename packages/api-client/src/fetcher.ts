@@ -20,6 +20,7 @@ import {
   matchFollowMutationResponseSchema,
   matchFollowsResponseSchema,
   notificationHistoryResponseSchema,
+  notificationReadResponseSchema,
   notificationPreferencesSchema,
   newsArticlePageSchema,
   newsEngagementResponseSchema,
@@ -193,6 +194,12 @@ const successResponseSchemas: ReadonlyArray<{
     openApiPath: "/v1/notifications/devices/{deviceId}",
     path: /^\/v1\/notifications\/devices\/[0-9a-f-]+$/i,
     schema: pushDeviceRemovalResponseSchema,
+  },
+  {
+    method: "PUT",
+    openApiPath: "/v1/notifications/{notificationId}/read",
+    path: /^\/v1\/notifications\/[0-9a-f-]+\/read$/i,
+    schema: notificationReadResponseSchema,
   },
   {
     method: "GET",

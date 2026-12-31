@@ -10,6 +10,10 @@ const api = vi.hoisted(() => ({
   read: vi.fn(),
   save: vi.fn(),
   feed: vi.fn(),
+  history: vi.fn(),
+  markRead: vi.fn(),
+  listFollows: vi.fn(),
+  follow: vi.fn(),
 }));
 vi.mock("@/components/community/use-community-user", () => ({ useCommunityUser: () => "fan" }));
 vi.mock("@goal-app/api-client", async (importOriginal) => ({
@@ -18,8 +22,10 @@ vi.mock("@goal-app/api-client", async (importOriginal) => ({
   updateNotificationPreferences: api.save,
   getPersonalizedFootballFeed: api.feed,
   listMyFavorites: async () => ({ data: [] }),
-  listMyMatchFollows: async () => ({ data: [] }),
-  listMyNotifications: async () => ({ data: [], nextCursor: null }),
+  listMyMatchFollows: api.listFollows,
+  followMatch: api.follow,
+  listMyNotifications: api.history,
+  markMyNotificationRead: api.markRead,
 }));
 
 const saved: NotificationPreferences = {
@@ -43,6 +49,10 @@ let root: Root;
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   api.feed.mockReset().mockResolvedValue({ data: [] });
+  api.history.mockReset().mockResolvedValue({ data: [], nextCursor: null });
+  api.markRead.mockReset();
+  api.listFollows.mockReset().mockResolvedValue({ data: [] });
+  api.follow.mockReset();
   api.read.mockReset().mockResolvedValue(saved);
   api.save.mockReset().mockImplementation(async (patch) => ({ ...saved, ...patch }));
   document.body.innerHTML = '<div id="root"></div>';
@@ -56,6 +66,33 @@ afterEach(() => {
 function button(name: string) {
   return [...document.querySelectorAll("button")].find((item) => item.textContent === name)!;
 }
+it("marks an inbox item only after confirmation and lets a failed request be retried", async () => {
+  const id = "0198b135-d9d0-7000-8000-000000000003";
+  api.history.mockResolvedValueOnce({
+    data: [
+      {
+        id,
+        title: "จบเกม",
+        status: "sent",
+        createdAt: "2026-12-31T09:00:00Z",
+        readAt: null,
+        fixtureId: 42,
+      },
+    ],
+    nextCursor: null,
+  });
+  api.markRead
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce({ id, readAt: "2026-12-31T10:00:00Z" });
+  await act(async () => root.render(<CommunityDashboard />));
+  expect(api.markRead).not.toHaveBeenCalled();
+  await act(async () => button("ทำเครื่องหมายว่าอ่านแล้ว").click());
+  expect(document.body.textContent).toContain("บันทึกสถานะการอ่านไม่สำเร็จ");
+  await act(async () => button("ทำเครื่องหมายว่าอ่านแล้ว").click());
+  expect(api.markRead).toHaveBeenLastCalledWith(id);
+  expect(button("ทำเครื่องหมายว่าอ่านแล้ว")).toBeUndefined();
+  expect(document.body.textContent).toContain("อ่านแล้ว");
+});
 function field(id: string) {
   return document.getElementById(`community-${id}`)!;
 }
@@ -66,6 +103,32 @@ async function timezone(value: string) {
     input.dispatchEvent(new Event("input", { bubbles: true }));
   });
 }
+
+it("patches one match switch and adopts the other switch changed by a second device", async () => {
+  api.listFollows.mockResolvedValueOnce({
+    data: [
+      {
+        fixtureId: 42,
+        notificationsEnabled: true,
+        liveAlertsDuringQuietHours: false,
+        fixture: { id: 42, league: { name: "League" }, participants: [] },
+      },
+    ],
+  });
+  api.follow.mockResolvedValueOnce({
+    active: true,
+    follow: { fixtureId: 42, notificationsEnabled: false, liveAlertsDuringQuietHours: true },
+  });
+  await act(async () => root.render(<CommunityDashboard />));
+  const toggle = (label: string) =>
+    [...document.querySelectorAll("label")]
+      .find((el) => el.textContent?.includes(label))!
+      .querySelector("button")!;
+  await act(async () => toggle("แจ้งเตือนแมตช์นี้").click());
+  expect(api.follow).toHaveBeenCalledExactlyOnceWith(42, { notificationsEnabled: false });
+  expect(toggle("แจ้งช่วงถ่ายทอดสด").getAttribute("aria-checked")).toBe("true");
+  expect(toggle("แจ้งช่วงถ่ายทอดสด").disabled).toBe(true);
+});
 
 it("sends only edited values including false, trims timezone, and adopts the saved response", async () => {
   api.save.mockResolvedValueOnce({

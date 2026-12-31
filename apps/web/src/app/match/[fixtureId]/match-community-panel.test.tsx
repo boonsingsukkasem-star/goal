@@ -1,11 +1,48 @@
-import { createElement } from "react";
+// @vitest-environment jsdom
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { canCheer } from "@goal-app/config";
 import { MatchCommunityPanel } from "./match-community-panel";
 
+const api = vi.hoisted(() => ({
+  user: vi.fn<() => string | null>(() => null),
+  follow: vi.fn(),
+}));
+vi.mock("@/components/community/use-community-user", () => ({ useCommunityUser: api.user }));
+vi.mock("@goal-app/api-client", () => ({
+  listMyMatchFollows: async () => ({ data: [] }),
+  followMatch: api.follow,
+}));
+
 describe("MatchCommunityPanel", () => {
+  it("uses the server's settings when another device already followed the match", async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    api.user.mockReturnValue("fan");
+    api.follow.mockResolvedValueOnce({ active: true, follow: { notificationsEnabled: false } });
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    try {
+      await act(async () =>
+        root.render(
+          <MatchCommunityPanel fixtureId={42} startsAt="2020-01-01T02:00:00Z" teams={[]} />,
+        ),
+      );
+      await act(async () =>
+        [...host.querySelectorAll("button")]
+          .find((button) => button.textContent === "Follow match")!
+          .click(),
+      );
+      expect(api.follow).toHaveBeenCalledExactlyOnceWith(42, {});
+      expect(host.textContent).toContain("Following ✓");
+    } finally {
+      act(() => root.unmount());
+      api.user.mockReturnValue(null);
+      vi.unstubAllGlobals();
+    }
+  });
   it("renders the anonymous aggregate boundary and signed-in actions", () => {
     const html = renderToStaticMarkup(
       createElement(MatchCommunityPanel, {

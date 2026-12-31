@@ -15,12 +15,18 @@ export class FavoriteEntityParamsDto {
 }
 
 export class MatchFollowDto {
-  @ApiPropertyOptional({ default: false, type: Boolean })
+  @ApiPropertyOptional({
+    description: "Omit to keep the current setting. Defaults to false for new follows.",
+    type: Boolean,
+  })
   @IsOptional()
   @IsBoolean()
   liveAlertsDuringQuietHours?: boolean;
 
-  @ApiPropertyOptional({ default: true, type: Boolean })
+  @ApiPropertyOptional({
+    description: "Omit to keep the current setting. Defaults to true for new follows.",
+    type: Boolean,
+  })
   @IsOptional()
   @IsBoolean()
   notificationsEnabled?: boolean;

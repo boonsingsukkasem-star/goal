@@ -93,6 +93,33 @@ describe("NotificationsService preferences", () => {
     },
   );
 
+  it("marks a notification read as the signed-in user and preserves its first timestamp", async () => {
+    const rpc = vi.fn().mockResolvedValue({ data: "2026-12-31T08:12:00.465+00:00", error: null });
+    const getClient = vi.fn(() => ({ rpc }));
+    const service = new NotificationsService(
+      {} as never,
+      {} as never,
+      { getClient } as never,
+      {} as never,
+    );
+    await expect(service.markRead(payload.notificationId, principal)).resolves.toEqual({
+      id: payload.notificationId,
+      readAt: "2026-12-31T08:12:00.465Z",
+    });
+    expect(getClient).toHaveBeenCalledWith(principal);
+    expect(rpc).toHaveBeenCalledWith("mark_my_notification_read", {
+      p_notification_id: payload.notificationId,
+    });
+    rpc.mockResolvedValueOnce({ data: null, error: null });
+    await expect(service.markRead(payload.notificationId, principal)).rejects.toMatchObject({
+      status: 404,
+    });
+    rpc.mockResolvedValueOnce({ data: null, error: { code: "57014" } });
+    await expect(service.markRead(payload.notificationId, principal)).rejects.toMatchObject({
+      status: 503,
+    });
+  });
+
   it("keeps article links and precise Postgres timestamps when paging through history", async () => {
     const first = {
       id: payload.notificationId,

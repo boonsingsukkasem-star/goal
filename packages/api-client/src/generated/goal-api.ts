@@ -45,6 +45,7 @@ import type {
   NewsEngagementResponse,
   NotificationHistoryResponse,
   NotificationPreferences,
+  NotificationReadResponse,
   PersonalizedFeedResponse,
   PersonalizedNewsResponse,
   PushDeviceRegistrationResponse,
@@ -489,6 +490,23 @@ export const removePushDevice = async (
   return goalFetch<PushDeviceRemovalResponse>(getRemovePushDeviceUrl(deviceId), {
     ...options,
     method: "DELETE",
+  });
+};
+
+export const getMarkMyNotificationReadUrl = (notificationId: string) => {
+  return `/v1/notifications/${notificationId}/read`;
+};
+
+/**
+ * @summary Mark one notification read and return the original read time
+ */
+export const markMyNotificationRead = async (
+  notificationId: string,
+  options?: RequestInit,
+): Promise<NotificationReadResponse> => {
+  return goalFetch<NotificationReadResponse>(getMarkMyNotificationReadUrl(notificationId), {
+    ...options,
+    method: "PUT",
   });
 };
 

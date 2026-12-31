@@ -11,6 +11,7 @@ function setup() {
     "eq",
     "not",
     "gte",
+    "lt",
     "lte",
     "or",
     "order",
@@ -169,6 +170,160 @@ describe("followed fixture notifications", () => {
     await expect(service.ingestFixture(match(31, "2H", 79), false)).resolves.toBe(77);
     await expect(service.ingestFixture(match(32, "2H", 79), false)).resolves.toBe(77);
     expect(notifications.stageFixtureNotifications).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("hourly Free final scores", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+  });
+
+  function hourly(now: string, pending: number[]) {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(now));
+    vi.stubEnv("VERCEL_ENV", "production");
+    vi.stubEnv("VERCEL", "1");
+    const context = setup();
+    const { q, provider } = context;
+    provider.subscription.mockResolvedValue({ free: true });
+    provider.getFixturesPage.mockResolvedValue({ data: [], hasMore: false });
+    q.maybeSingle!.mockResolvedValue({
+      data: { live_updated_at: new Date(Date.now() - 3600_000).toISOString() },
+      error: null,
+    });
+    q.then!.mockImplementation((resolve) =>
+      resolve({
+        data: pending.map((api_football_id) => ({ api_football_id })),
+        error: null,
+      }),
+    );
+    return context;
+  }
+
+  it("settles only unresolved scored finals, keeps the current live events and stages one fanout per match", async () => {
+    const { service, provider, rpc, follows, q } = hourly(
+      "2026-12-31T14:15:00Z",
+      [1, 2, 3, 4, 5, 6, 7, 8, 9],
+    );
+    const live = match(1, "HT", 50);
+    const final = {
+      ...match(2, "FT", 120),
+      events: [],
+      score: {},
+      lineups: [],
+      players: [],
+      statistics: [],
+    };
+    const missing = { ...match(6, "FT", 100), goals: { home: null, away: 1 } };
+    provider.getInplayLivescores.mockResolvedValue([live]);
+    provider.getFixturesPage.mockResolvedValue({
+      data: [
+        match(1, "FT", 120),
+        final,
+        final,
+        match(3, "AET", 150),
+        match(4, "PEN", 155),
+        match(5, "2H", 91),
+        missing,
+        match(7, "NS", 145),
+        match(8, "FT", -12),
+        match(9, "FT", 1440),
+        match(10, "FT", 135),
+      ],
+    });
+    provider.getFixtureDetails.mockResolvedValue([match(2, "FT", 120)]);
+    await service.syncLive(false);
+    expect(provider.getInplayLivescores).toHaveBeenCalledTimes(1);
+    expect(provider.getFixturesPage).toHaveBeenCalledExactlyOnceWith("2026-12-31", "2026-12-31", 1);
+    expect(provider.getFixtureDetails).toHaveBeenCalledTimes(1);
+    expect(q.or).toHaveBeenCalledWith(expect.stringContaining("state_code.in.(NS,TBD"));
+    const writes = rpc.mock.calls.filter(([name]) => name === "ingest_api_football_batch");
+    expect(writes[0]?.[1].payload).toEqual([live]);
+    const settled = writes[1]?.[1].payload;
+    expect(settled.map((row: typeof final) => row.fixture.id)).toEqual([2, 3, 4]);
+    expect(settled[0].goals).toEqual(final.goals);
+    for (const section of ["events", "lineups", "statistics", "players", "score"])
+      expect(settled[0]).not.toHaveProperty(section);
+    expect(follows.in).toHaveBeenCalledExactlyOnceWith("api_football_id", [1, 2, 3, 4]);
+    expect(rpc.mock.calls.some(([name]) => name === "record_football_calendar_date")).toBe(false);
+  });
+
+  it.each(["2027-01-01T01:30:00Z", "2027-01-01T15:10:00Z"])(
+    "uses yesterday instead of a detail after UTC rollover or a gap at %s",
+    async (now) => {
+      const { service, provider, q, follows } = hourly(now, [1, 2]);
+      q.maybeSingle!.mockResolvedValue({
+        data: { live_updated_at: "2026-12-31T23:00:00Z" },
+        error: null,
+      });
+      const final = match(2, "FT", (Date.now() - Date.parse("2026-12-31T23:30:00Z")) / 60_000);
+      provider.getFixturesPage
+        .mockResolvedValueOnce({ data: [] })
+        .mockResolvedValueOnce({ data: [final] });
+      await service.syncLive(false);
+      expect(provider.getFixturesPage.mock.calls).toEqual([
+        ["2027-01-01", "2027-01-01", 1],
+        ["2026-12-31", "2026-12-31", 1],
+      ]);
+      expect(provider.getFixtureDetails).not.toHaveBeenCalled();
+      if (new Date(now).getUTCHours() < 6)
+        expect(follows.in).toHaveBeenCalledWith("api_football_id", [2]);
+      else expect(follows.in).not.toHaveBeenCalled();
+    },
+  );
+
+  it("keeps the live scan fresh and stages it when a date snapshot is unavailable", async () => {
+    const { service, provider, q, follows } = hourly("2026-12-31T15:00:00Z", [15, 16]);
+    provider.getInplayLivescores.mockResolvedValue([match(15, "2H", 80)]);
+    provider.getFixturesPage.mockRejectedValue(
+      new ApiFootballRequestError("Snapshot unavailable", 502),
+    );
+    await expect(service.syncLive(false)).resolves.toBeUndefined();
+    expect(provider.getFixturesPage).toHaveBeenCalledTimes(1);
+    expect(follows.in).toHaveBeenCalledWith("api_football_id", [15]);
+    expect(q.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({ live_updated_at: new Date().toISOString() }),
+    );
+  });
+
+  it("does not spend quota if the shared Free lease is held", async () => {
+    const { service, provider, rpc } = hourly("2026-12-31T15:00:00Z", [12]);
+    rpc.mockResolvedValueOnce({ data: false, error: null });
+    await service.syncLive(false);
+    expect(provider.getInplayLivescores).not.toHaveBeenCalled();
+    expect(provider.getFixtureDetails).not.toHaveBeenCalled();
+    expect(provider.getFixturesPage).not.toHaveBeenCalled();
+  });
+
+  it("uses a spare detail slot when yesterday has no pending fixtures", async () => {
+    const { service, provider, q } = hourly("2027-01-01T03:00:00Z", [7]);
+    q.then!.mockImplementationOnce((resolve) =>
+      resolve({ data: [{ api_football_id: 7 }], error: null }),
+    ).mockImplementationOnce((resolve) => resolve({ data: [], error: null }));
+    provider.getFixturesPage.mockResolvedValue({ data: [match(7, "FT", 120)] });
+    provider.getFixtureDetails.mockResolvedValue([match(7, "2H", 120)]);
+    const details = vi.spyOn(service, "ingestFixture");
+    await service.syncLive(false);
+    expect(provider.getFixturesPage).toHaveBeenCalledExactlyOnceWith("2027-01-01", "2027-01-01", 1);
+    expect(provider.getFixtureDetails).toHaveBeenCalledExactlyOnceWith([7]);
+    expect(details).not.toHaveBeenCalled();
+  });
+
+  it("stops after a quota denial without suppressing live fanout or clearing the warning", async () => {
+    const { service, provider, q, follows } = hourly("2027-01-01T03:00:00Z", [7]);
+    provider.getInplayLivescores.mockResolvedValue([match(15, "2H", 80)]);
+    provider.getFixturesPage.mockRejectedValue(new ApiFootballRequestError("Daily quota", 429));
+    await service.syncLive(false);
+    expect(provider.getFixturesPage).toHaveBeenCalledTimes(1);
+    expect(provider.getFixtureDetails).not.toHaveBeenCalled();
+    expect(follows.in).toHaveBeenCalledWith("api_football_id", [15]);
+    expect(q.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        live_updated_at: new Date().toISOString(),
+        issue_code: "quota",
+      }),
+    );
   });
 });
 
@@ -407,6 +562,7 @@ describe("API-Football synchronization", () => {
       expect.objectContaining({ p_kind: "fixture", payload: [raw] }),
     );
     expect(provider.getFixtureDetails).toHaveBeenCalledWith([1636285]);
+    expect(provider.getFixturesPage).not.toHaveBeenCalled();
   });
 
   it("reconciles persisted matches even when they disappear from live after a restart", async () => {

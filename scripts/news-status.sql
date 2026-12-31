@@ -8,7 +8,7 @@ with recent as (
         then 'OPENAI_KEY_EXPIRED'
       when error_code = 'OPENAI_KEY_INVALID' or error_code ~* 'invalid_api_key'
         then 'OPENAI_KEY_INVALID'
-      when error_code ~* 'no credits remaining|exceeded your current quota|insufficient.?(quota|credits)|billing_hard_limit_reached|OPENAI_QUOTA_EXHAUSTED'
+      when error_code ~* 'no credits remaining|exceeded your current quota|insufficient.?(quota|credits)|credit_balance_exhausted|billing_hard_limit_reached|OPENAI_QUOTA_EXHAUSTED'
         then 'OPENAI_QUOTA_EXHAUSTED'
       when error_code in ('OPENAI_ACCESS_DENIED', 'OPENAI_RATE_LIMITED', 'OPENAI_UNAVAILABLE', 'OPENAI_TIMEOUT')
         then error_code

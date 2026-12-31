@@ -30,118 +30,149 @@ export class NewsIngestionService {
 
   async process(job: NewsJob, metadata: NewsQueueMetadata): Promise<void> {
     const startedAt = performance.now();
-    const idempotencyKey = `news-ingestion:${job.correlationId}`;
-    const client = this.supabase.getClient();
-    const { data: processed, error: processedError } = await client.rpc(
-      "is_news_ingestion_processed",
-      { p_idempotency_key: idempotencyKey, p_message_id: metadata.messageId },
-    );
-    if (processedError) this.unavailable();
-    if (processed) {
-      writeStructuredLog("info", "NewsIngestion", {
-        event: "job_skipped",
-        messageId: metadata.messageId,
-        reason: "already_processed",
-      });
-      return;
-    }
-
-    const { data, error } = await client.rpc("reserve_news_ingestion", {
-      p_correlation_id: job.correlationId,
-      p_daily_limit: this.config.get("NEWS_SYSTEM_DAILY_LIMIT", { infer: true }),
-      p_language: job.language,
-      p_topic_key: job.topicKey,
-    });
-    if (error) this.unavailable();
-    const reservation = ((data ?? []) as DataRow[])[0];
-    if (!reservation) this.unavailable();
-    if (!reservation.should_process) {
-      if (reservation.outcome !== "in_progress") {
-        await this.recordProcessed(metadata.messageId, idempotencyKey, {
-          articleCount: 0,
-          outcome: reservation.outcome,
-        });
-      }
-      writeStructuredLog("info", "NewsIngestion", {
-        event: "job_skipped",
-        messageId: metadata.messageId,
-        outcome: reservation.outcome,
-        reason: "reservation_denied",
-      });
-      return;
-    }
-
-    writeStructuredLog("info", "NewsIngestion", {
+    const context = {
       correlationId: job.correlationId,
       deliveryCount: metadata.deliveryCount,
-      event: "job_started",
       language: job.language,
       messageId: metadata.messageId,
       topicKey: job.topicKey,
+    };
+    const { data, error } = await this.supabase.getClient().rpc("reserve_news_ingestion_v2", {
+      p_correlation_id: job.correlationId,
+      p_daily_limit: this.config.get("NEWS_SYSTEM_DAILY_LIMIT", { infer: true }),
+      p_language: job.language,
+      p_message_id: metadata.messageId,
+      p_topic_key: job.topicKey,
+    });
+    const reservation = (data as DataRow[] | null)?.[0];
+    if (error || !reservation) this.unavailable();
+    if (reservation.should_process === false) {
+      const outcome = reservation.outcome;
+      if (outcome === "in_progress") {
+        // An unconfirmed commit may leave a six-minute lease. Redeliver until
+        // it expires or the original worker commits, without generating again.
+        writeStructuredLog("warn", "NewsIngestion", { ...context, event: "job_in_progress" });
+        this.unavailable();
+      }
+      if (
+        !["already_processed", "completed", "budget_exhausted", "terminal_failure"].includes(
+          String(outcome),
+        )
+      ) {
+        this.unavailable();
+      }
+      writeStructuredLog("info", "NewsIngestion", { ...context, event: "job_skipped", outcome });
+      return;
+    }
+
+    const attempt = reservation.attempt_count;
+    if (
+      reservation.should_process !== true ||
+      typeof attempt !== "number" ||
+      !Number.isSafeInteger(attempt) ||
+      attempt < 1
+    )
+      this.unavailable();
+    writeStructuredLog("info", "NewsIngestion", { ...context, attempt, event: "job_started" });
+    const maximumAttempts = 8;
+    let articles: Awaited<ReturnType<OpenAiNewsService["research"]>> = [];
+    let failure: ReturnType<typeof sanitizeAiJobError> | null = null;
+    try {
+      // Storage outages can cause more queue deliveries than actual claims.
+      if (attempt > maximumAttempts) this.unavailable();
+      articles = await this.openai.research(job);
+    } catch (cause) {
+      failure = sanitizeAiJobError(cause);
+    }
+    const terminal = failure !== null && (!failure.retryable || attempt >= maximumAttempts);
+    const result = await this.finish({
+      p_articles: articles,
+      p_attempt_count: attempt,
+      p_correlation_id: job.correlationId,
+      p_delivery_count: metadata.deliveryCount,
+      p_error_code: failure?.message ?? null,
+      p_message_id: metadata.messageId,
+      p_payload: job,
+      p_terminal: terminal,
     });
 
-    try {
-      const articles = await this.openai.research(job);
-      const articleIds: string[] = [];
-      for (const article of articles) {
-        const { data: articleId, error: upsertError } = await client.rpc("upsert_news_article", {
-          p_payload: article,
-        });
-        if (upsertError || !articleId) this.unavailable();
-        articleIds.push(String(articleId));
-      }
-      const { error: completeError } = await client.rpc("complete_news_ingestion", {
-        p_article_count: articleIds.length,
-        p_correlation_id: job.correlationId,
+    const durationMs = Math.round((performance.now() - startedAt) * 100) / 100;
+    if (result.outcome === "already_processed" || result.outcome === "stale_attempt") {
+      writeStructuredLog("info", "NewsIngestion", {
+        ...context,
+        event: "job_skipped",
+        outcome: result.outcome,
+        attempt,
       });
-      if (completeError) this.unavailable();
-      await this.cache.expireTag("news").catch((cause: unknown) =>
+      return;
+    }
+    if (failure) {
+      if (result.outcome !== (terminal ? "failed" : "retryable_failure")) this.unavailable();
+      writeStructuredLog("error", "NewsIngestion", {
+        ...context,
+        attempt,
+        durationMs,
+        error: failure.message,
+        retryable: !terminal,
+        event: "job_failed",
+      });
+      // A terminal outcome already includes its dead letter and processed marker.
+      if (!terminal) throw failure;
+      return;
+    }
+
+    const articleIds = result.articleIds;
+    if (
+      result.outcome !== "completed" ||
+      !Array.isArray(articleIds) ||
+      !articleIds.every((id) => typeof id === "string" && id.length > 0)
+    )
+      this.unavailable();
+    await this.cache.expireTag("news").catch(() =>
+      writeStructuredLog("warn", "NewsIngestion", {
+        ...context,
+        status: "bounded_by_cache_ttl",
+      }),
+    );
+    for (const articleId of articleIds) {
+      await this.notifications.stageNewsNotifications(articleId).catch(() =>
         writeStructuredLog("warn", "NewsIngestion", {
-          error: cause instanceof Error ? cause.message : "Unknown cache invalidation error",
-          status: "bounded_by_cache_ttl",
+          ...context,
+          articleId,
+          status: "cron_reconciliation_pending",
         }),
       );
-      for (const articleId of articleIds) {
-        await this.notifications.stageNewsNotifications(articleId).catch((cause: unknown) =>
-          writeStructuredLog("warn", "NewsIngestion", {
-            articleId,
-            error: cause instanceof Error ? cause.message : "Unknown notification fanout error",
-            status: "cron_reconciliation_pending",
-          }),
-        );
-      }
-      await this.recordProcessed(metadata.messageId, idempotencyKey, {
-        articleCount: articleIds.length,
-        outcome: "completed",
-      });
-      writeStructuredLog("info", "NewsIngestion", {
-        articleCount: articleIds.length,
-        correlationId: job.correlationId,
-        deliveryCount: metadata.deliveryCount,
-        durationMs: Math.round((performance.now() - startedAt) * 100) / 100,
-        event: "job_completed",
-        language: job.language,
-        messageId: metadata.messageId,
-        topicKey: job.topicKey,
-      });
-    } catch (cause) {
-      const failure = sanitizeAiJobError(cause);
-      await client.rpc("fail_news_ingestion", {
-        p_correlation_id: job.correlationId,
-        p_error_code: failure.message,
-      });
-      writeStructuredLog("error", "NewsIngestion", {
-        correlationId: job.correlationId,
-        deliveryCount: metadata.deliveryCount,
-        durationMs: Math.round((performance.now() - startedAt) * 100) / 100,
-        error: failure.message,
-        retryable: failure.retryable,
-        event: "job_failed",
-        messageId: metadata.messageId,
-        topicKey: job.topicKey,
-      });
-      throw failure;
     }
+    writeStructuredLog("info", "NewsIngestion", {
+      ...context,
+      attempt,
+      articleCount: articleIds.length,
+      durationMs,
+      event: "job_completed",
+    });
+  }
+
+  private async finish(args: Record<string, unknown>): Promise<DataRow> {
+    // A lost response does not mean rollback. Replay the identical transaction
+    // once before requesting redelivery. Never convert an uncertain commit to
+    // an OpenAI failure or schedule duplicate fanout.
+    for (let request = 0; request < 2; request += 1) {
+      try {
+        const { data, error } = await this.supabase
+          .getClient()
+          .rpc("finish_news_ingestion_v2", args);
+        if (!error && data && typeof data.outcome === "string") return data;
+      } catch {
+        // Errors from the transport may include credentials or a raw article.
+      }
+      writeStructuredLog("warn", "NewsIngestion", {
+        correlationId: args.p_correlation_id,
+        event: "job_commit_unconfirmed",
+        attempt: args.p_attempt_count,
+        request: request + 1,
+      });
+    }
+    this.unavailable();
   }
 
   async recordDeadLetter(
@@ -159,19 +190,6 @@ export class NewsIngestionService {
       p_idempotency_key: idempotencyKey,
       p_message_id: metadata.messageId,
       p_payload: payload,
-    });
-    if (error) this.unavailable();
-  }
-
-  private async recordProcessed(
-    messageId: string,
-    idempotencyKey: string,
-    result: Record<string, unknown>,
-  ): Promise<void> {
-    const { error } = await this.supabase.getClient().rpc("record_news_ingestion_processed", {
-      p_idempotency_key: idempotencyKey,
-      p_message_id: messageId,
-      p_result: result,
     });
     if (error) this.unavailable();
   }

@@ -1,7 +1,22 @@
-import { describe, expect, it } from "@jest/globals";
-import { notificationDestination } from "@/lib/route-ids";
+import { describe, expect, it, jest } from "@jest/globals";
+import { notificationDestination, openNotification } from "@/lib/route-ids";
 
 describe("notification links", () => {
+  it("records a valid tap independently of navigation and falls back to the inbox", () => {
+    const markRead = jest
+      .fn<(id: string) => Promise<unknown>>()
+      .mockRejectedValue(new Error("offline"));
+    expect(openNotification(undefined, markRead)).toBe("/community");
+    const notificationId = "0198b135-d9d0-7000-8000-000000000003";
+    expect(openNotification({ notificationId, url: "https://example.com" }, markRead)).toBe(
+      "/community",
+    );
+    expect(markRead).toHaveBeenCalledWith(notificationId);
+    expect(openNotification({ notificationId: "bad", fixtureId: 42 }, markRead)).toMatchObject({
+      params: { fixtureId: "42" },
+    });
+    expect(markRead).toHaveBeenCalledTimes(1);
+  });
   it("uses only valid notification targets, falling back to the attached fixture", () => {
     expect(notificationDestination({ articleId: "not-a-uuid", fixtureId: "52" })).toEqual({
       pathname: "/match/[fixtureId]",

@@ -124,8 +124,12 @@ export class CommunityService {
     const { data, error } = await this.userData.getClient(principal).rpc("set_my_match_follow", {
       p_active: active,
       p_fixture_id: fixtureId,
-      p_live_alerts_during_quiet_hours: input.liveAlertsDuringQuietHours ?? false,
-      p_notifications_enabled: input.notificationsEnabled ?? true,
+      ...(input.liveAlertsDuringQuietHours !== undefined && {
+        p_live_alerts_during_quiet_hours: input.liveAlertsDuringQuietHours,
+      }),
+      ...(input.notificationsEnabled !== undefined && {
+        p_notifications_enabled: input.notificationsEnabled,
+      }),
     });
     if (error?.code === "P0002") throw new NotFoundException("Fixture not found");
     if (error?.code === "P0001") {

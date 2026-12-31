@@ -452,31 +452,152 @@ export class FootballSyncService {
     // Merge detail writes into the same fanout lookup. A detail outage must not
     // suppress goal, card or half-time updates that the live scan already saved.
     const persisted = [...live];
+    let issue: string | null = null;
     try {
-      // Durable reconciliation: recover final whistles after restarts, and collect post-match corrections.
-      // Prioritize active matches, then reconcile the least recently checked completed matches.
-      const { data: due, error } = await client
-        .from("football_fixtures")
-        .select("api_football_id")
-        .not("api_football_id", "is", null)
-        .gte("starts_at", new Date(Date.now() - 26 * 3600_000).toISOString())
-        .lte("starts_at", new Date(Date.now() + 60 * 60_000).toISOString())
-        .or(
-          `detail_checked_at.is.null,detail_checked_at.lt.${new Date(Date.now() - 60_000).toISOString()}`,
-        )
-        .order("is_live", { ascending: false })
-        .order("detail_checked_at", { ascending: true, nullsFirst: true })
-        .limit(plan.free ? 1 : this.config.get("FOOTBALL_DETAIL_BATCH_SIZE", { infer: true }));
-      if (error) throw new ServiceUnavailableException("Fixture reconciliation is unavailable");
-      const ids = (due ?? []).map((row) => Number(row.api_football_id));
-      const detailAt = new Date().toISOString();
-      for (const fixture of await this.provider.getFixtureDetails(ids))
-        await this.ingestFixture(fixture, scheduleAi, detailAt, persisted);
+      const reconciliation = plan.free
+        ? await this.reconcileFreeScores(new Date(fetchedAt), persisted)
+        : { allowDetail: true, issue: null };
+      issue = reconciliation.issue;
+      if (reconciliation.allowDetail) await this.reconcileDetails(plan.free, scheduleAi, persisted);
     } finally {
       await this.stageFollowedFixturesSafely(persisted);
     }
     await client.rpc("prune_football_snapshots");
-    await this.recordFeed({ live_updated_at: new Date().toISOString(), issue_code: null });
+    await this.recordFeed({ live_updated_at: new Date().toISOString(), issue_code: issue });
+  }
+
+  // One live scan plus at most two more provider calls per hourly lease. After
+  // midnight (or a missed rollover), yesterday's scores take the detail slot.
+  private async reconcileFreeScores(now: Date, persisted: ApiFootballFixture[]) {
+    const today = now.toISOString().slice(0, 10);
+    const midnight = Date.parse(today);
+    let rollover = now.getUTCHours() < 6;
+    if (!rollover) {
+      const { data, error } = await this.supabase
+        .getClient()
+        .from("football_feed_status")
+        .select("live_updated_at")
+        .eq("id", true)
+        .maybeSingle();
+      const last = Date.parse(data?.live_updated_at ?? "");
+      rollover =
+        !error &&
+        (!Number.isFinite(last) ||
+          (last < midnight + 6 * 3600_000 && now.getTime() - last > 2 * 3600_000));
+    }
+    const dates = [today];
+    if (rollover) dates.push(new Date(midnight - 86_400_000).toISOString().slice(0, 10));
+    const liveIds = new Set(persisted.map(({ fixture }) => fixture.id));
+    let slots = 2;
+    for (const date of dates) {
+      try {
+        slots--;
+        const finals = await this.reconcileFreeFinals(date, liveIds);
+        if (finals === null)
+          slots++; // No unresolved fixtures, no provider call.
+        else persisted.push(...finals);
+      } catch (error) {
+        // A failed secondary snapshot cannot invalidate the live scores already stored.
+        const status = error instanceof ApiFootballRequestError ? error.status : null;
+        this.logger.warn({ operation: "free_final_scores", date, status });
+        if (status === 401 || status === 403 || status === 429)
+          return { allowDetail: false, issue: status === 429 ? "quota" : "plan" };
+      }
+    }
+    return { allowDetail: slots > 0, issue: null };
+  }
+
+  private async reconcileFreeFinals(
+    date: string,
+    liveIds: Set<number>,
+  ): Promise<ApiFootballFixture[] | null> {
+    const fetchedAt = new Date().toISOString();
+    const start = Date.parse(date);
+    const { data, error } = await this.supabase
+      .getClient()
+      .from("football_fixtures")
+      .select("api_football_id")
+      .not("api_football_id", "is", null)
+      .gte("starts_at", new Date(start).toISOString())
+      .lt("starts_at", new Date(start + 86_400_000).toISOString())
+      .lte("starts_at", fetchedAt)
+      .or("is_live.eq.true,state_code.in.(NS,TBD,INT,SUSP)")
+      .order("is_live", { ascending: false })
+      .order("starts_at", { ascending: true })
+      .limit(500);
+    if (error) throw new ServiceUnavailableException("Pending fixtures are unavailable");
+    const pending = new Set<number>((data ?? []).map((row) => Number(row.api_football_id)));
+    for (const id of liveIds) pending.delete(id);
+    if (!pending.size) return null;
+
+    const page = await this.provider.getFixturesPage(date, date, 1);
+    const finals: ApiFootballFixture[] = [];
+    for (const entry of page.data) {
+      const { fixture, goals } = entry;
+      const kickoff = Date.parse(fixture.date);
+      if (
+        !pending.has(fixture.id) ||
+        !["FT", "AET", "PEN"].includes(fixture.status.short) ||
+        !(kickoff >= start && kickoff < start + 86_400_000 && kickoff <= Date.parse(fetchedAt)) ||
+        goals.home == null ||
+        goals.away == null
+      )
+        continue;
+      pending.delete(fixture.id);
+      // Date summaries are not authoritative detail reads. An empty array or
+      // score object would delete previously stored events or detailed stats.
+      const summary = { ...entry };
+      delete summary.events;
+      delete summary.lineups;
+      delete summary.statistics;
+      delete summary.players;
+      if (
+        summary.score &&
+        !Object.values(summary.score).some((score) => score.home != null && score.away != null)
+      )
+        delete summary.score;
+      finals.push(summary);
+    }
+    await this.ingestBatch(finals, "fixture", fetchedAt);
+    return finals;
+  }
+
+  private async reconcileDetails(
+    free: boolean,
+    scheduleAi: boolean,
+    persisted: ApiFootballFixture[],
+  ) {
+    const client = this.supabase.getClient();
+    // Durable reconciliation: recover final whistles after restarts, and collect post-match corrections.
+    // Prioritize active matches, then reconcile the least recently checked completed matches.
+    const { data: due, error } = await client
+      .from("football_fixtures")
+      .select("api_football_id")
+      .not("api_football_id", "is", null)
+      .gte("starts_at", new Date(Date.now() - 26 * 3600_000).toISOString())
+      .lte("starts_at", new Date(Date.now() + 60 * 60_000).toISOString())
+      .or(
+        `detail_checked_at.is.null,detail_checked_at.lt.${new Date(Date.now() - 60_000).toISOString()}`,
+      )
+      .order("is_live", { ascending: false })
+      .order("detail_checked_at", { ascending: true, nullsFirst: true })
+      .limit(free ? 1 : this.config.get("FOOTBALL_DETAIL_BATCH_SIZE", { infer: true }));
+    if (error) throw new ServiceUnavailableException("Fixture reconciliation is unavailable");
+    const ids = (due ?? []).map((row) => Number(row.api_football_id));
+    const detailAt = new Date().toISOString();
+    for (const fixture of await this.provider.getFixtureDetails(ids)) {
+      if (
+        free &&
+        persisted.some(
+          (saved) =>
+            saved.fixture.id === fixture.fixture.id &&
+            ["FT", "AET", "PEN"].includes(saved.fixture.status.short) &&
+            !["FT", "AET", "PEN"].includes(fixture.fixture.status.short),
+        )
+      )
+        continue;
+      await this.ingestFixture(fixture, scheduleAi, detailAt, persisted);
+    }
   }
 
   async ingestFixture(

@@ -24,7 +24,13 @@ standings and reports plan restrictions. Opening a match hydrates stale
 or missing details under a per-match lease. The read response remains available on provider failure.
 
 Run `pnpm providers:check` to check the local subscription. When `/status` reports Free, the app
-requests yesterday, today and tomorrow, and reconciles one fixture detail per hourly live scan.
+requests yesterday, today and tomorrow. Each hourly scan makes up to three football data
+requests, in addition to the cached subscription check. It fetches live games first, then
+checks today's unresolved fixtures against the UTC calendar. During the first six hours of a
+UTC day or after a missed rollover, unresolved fixtures from yesterday can take the third
+slot. Otherwise the worker can refresh one fixture's details. Only FT, AET and PEN entries
+with both scores can settle a pending fixture during this check. Existing events and stats
+survive the calendar update. The worker never infers a result from elapsed time.
 Live lists hide observations older than ten minutes. The web and mobile clients show when the
 last check ran and link to saved results while waiting. Check standings coverage separately
 for each season. The Free key tested on 2026-12-31 returned 20 rows each for the 2026

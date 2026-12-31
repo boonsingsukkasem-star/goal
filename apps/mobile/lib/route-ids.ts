@@ -4,12 +4,14 @@ export function footballRouteId(value: unknown): number | null {
   return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : null;
 }
 
-export function isArticleId(value: unknown): value is string {
+function isUuid(value: unknown): value is string {
   return (
     typeof value === "string" &&
     /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)
   );
 }
+
+export const isArticleId = isUuid;
 
 export function notificationDestination(data?: Record<string, unknown>) {
   if (isArticleId(data?.articleId)) {
@@ -19,4 +21,14 @@ export function notificationDestination(data?: Record<string, unknown>) {
   return fixtureId
     ? { pathname: "/match/[fixtureId]" as const, params: { fixtureId: String(fixtureId) } }
     : null;
+}
+
+export function openNotification(
+  data: Record<string, unknown> | undefined,
+  markRead: (id: string) => Promise<unknown>,
+) {
+  if (isUuid(data?.notificationId)) {
+    void markRead(data.notificationId).catch(() => undefined);
+  }
+  return notificationDestination(data) ?? "/community";
 }

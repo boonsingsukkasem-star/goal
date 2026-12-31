@@ -4,6 +4,7 @@ import { ActivityIndicator, Pressable, Text, TextInput } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { exchangeCallback } from "@/lib/auth/oauth";
+import { clearSignupDestination, consumeSignupDestination } from "@/lib/auth/signup-destination";
 import { getSupabaseClient } from "@/lib/auth/supabase";
 
 export default function AuthCallback() {
@@ -24,8 +25,16 @@ function CallbackForm({ code }: { code?: string }) {
         if (!code || typeof code !== "string") throw new Error("Invalid link");
         const recovering = await exchangeCallback(code);
         if (!active) return;
-        if (recovering) setState("recovery");
-        else router.replace("/account");
+        if (recovering) {
+          await clearSignupDestination();
+          if (active) setState("recovery");
+          return;
+        }
+        const session = await getSupabaseClient()
+          ?.auth.getSession()
+          .catch(() => undefined);
+        const destination = await consumeSignupDestination(session?.data.session?.user.id);
+        if (active) router.replace(destination);
       } catch {
         if (active) setState("invalid");
       }

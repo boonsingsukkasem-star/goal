@@ -12,7 +12,6 @@ import { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
-  Linking,
   Platform,
   Pressable,
   ScrollView,
@@ -25,7 +24,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import { goalApi } from "@/lib/api";
 import { useAuth } from "@/lib/auth/auth-context";
-import { registerPushAfterFollow } from "@/lib/notifications/register";
+import { DevicePushSettings } from "@/components/device-push-settings";
 
 const toggles: Array<[keyof NotificationPreferences, string]> = [
   ["goal", "ประตู"],
@@ -48,10 +47,10 @@ export default function CommunityScreen() {
     if (focused && !loading && !session) router.replace("/auth?next=community");
   }, [focused, loading, session]);
   if (!session) return null;
-  return <CommunityDashboard key={session.user.id} focused={focused} />;
+  return <CommunityDashboard key={session.user.id} userId={session.user.id} focused={focused} />;
 }
 
-function CommunityDashboard({ focused }: { focused: boolean }) {
+function CommunityDashboard({ focused, userId }: { focused: boolean; userId: string }) {
   const [favorites, setFavorites] = useState<FavoritesResponse["data"]>([]);
   const [follows, setFollows] = useState<MatchFollowsResponse["data"]>([]);
   const [feed, setFeed] = useState<PersonalizedFeedResponse["data"]>([]);
@@ -132,16 +131,24 @@ function CommunityDashboard({ focused }: { focused: boolean }) {
     changes: { notificationsEnabled?: boolean; liveAlertsDuringQuietHours?: boolean },
   ) {
     void perform(async () => {
-      const input = {
-        notificationsEnabled: follow.notificationsEnabled,
-        liveAlertsDuringQuietHours: follow.liveAlertsDuringQuietHours,
-        ...changes,
-      };
-      await goalApi.followMatch(follow.fixtureId, input);
+      const { follow: savedFollow } = await goalApi.followMatch(follow.fixtureId, changes);
+      if (!savedFollow) throw new Error("Missing follow");
       setFollows((current) =>
-        current.map((row) => (row.fixtureId === follow.fixtureId ? { ...row, ...input } : row)),
+        current.map((row) =>
+          row.fixtureId === savedFollow.fixtureId ? { ...row, ...savedFollow } : row,
+        ),
       );
     }, false);
+  }
+
+  async function markRead(item: NotificationHistoryResponse["data"][number], explicit = false) {
+    if (item.readAt) return;
+    try {
+      const { id, readAt } = await goalApi.markMyNotificationRead(item.id);
+      setHistory((current) => current.map((row) => (row.id === id ? { ...row, readAt } : row)));
+    } catch {
+      if (explicit) Alert.alert("บันทึกสถานะการอ่านไม่สำเร็จ", "กรุณาลองใหม่อีกครั้ง");
+    }
   }
 
   async function loadMoreHistory() {
@@ -149,35 +156,6 @@ function CommunityDashboard({ focused }: { focused: boolean }) {
     const next = await goalApi.listMyNotifications({ cursor, limit: 10 });
     setHistory((previous) => [...previous, ...next.data]);
     setCursor(next.nextCursor);
-  }
-
-  async function registerForPush() {
-    setBusy(true);
-    try {
-      const result = await registerPushAfterFollow();
-      if (result === "registered") Alert.alert("เปิดการแจ้งเตือนบนอุปกรณ์นี้แล้ว");
-      else if (result === "delivery-unavailable")
-        Alert.alert(
-          "ลงทะเบียนอุปกรณ์แล้ว",
-          "เซิร์ฟเวอร์ยังส่งการแจ้งเตือนมายังอุปกรณ์ไม่ได้ ดูรายการแจ้งเตือนได้ในประวัติด้านล่าง",
-        );
-      else if (result === "denied")
-        Alert.alert("ยังไม่ได้อนุญาตการแจ้งเตือน", "เปิดสิทธิ์ในการตั้งค่าของอุปกรณ์", [
-          { text: "ยกเลิก", style: "cancel" },
-          {
-            text: "เปิดการตั้งค่า",
-            onPress: () =>
-              void Linking.openSettings().catch(() => Alert.alert("เปิดการตั้งค่าไม่ได้")),
-          },
-        ]);
-    } catch {
-      Alert.alert(
-        "ลงทะเบียนอุปกรณ์ไม่ได้",
-        "กรุณาตรวจสอบว่าใช้แอปเวอร์ชันที่รองรับการแจ้งเตือน แล้วลองอีกครั้ง",
-      );
-    } finally {
-      setBusy(false);
-    }
   }
 
   async function savePreferences() {
@@ -378,20 +356,10 @@ function CommunityDashboard({ focused }: { focused: boolean }) {
               </View>
             </View>
 
+            {Platform.OS !== "web" && <DevicePushSettings userId={userId} />}
             {preferences && (
               <View className="mt-4 rounded-[28px] border border-border bg-surface p-6">
                 <Text className="font-headline-thai text-3xl text-foreground">การแจ้งเตือน</Text>
-                {Platform.OS !== "web" && (
-                  <Pressable
-                    disabled={busy}
-                    className="mt-3 py-2"
-                    onPress={() => void registerForPush()}
-                  >
-                    <Text className="font-body-thai text-primary">
-                      เปิดการแจ้งเตือนบนอุปกรณ์นี้
-                    </Text>
-                  </Pressable>
-                )}
                 <View className="mt-4 gap-3">
                   {toggles.map(([key, label]) => (
                     <View className="flex-row items-center justify-between gap-4" key={key}>
@@ -472,8 +440,22 @@ function CommunityDashboard({ focused }: { focused: boolean }) {
                         {new Date(item.createdAt).toLocaleString("th-TH")} ·{" "}
                         {item.status.toUpperCase()}
                       </Text>
+                      {item.readAt ? (
+                        <Text className="mt-2 font-body-thai text-xs text-muted">อ่านแล้ว</Text>
+                      ) : (
+                        <Pressable
+                          accessibilityRole="button"
+                          className="self-start py-3"
+                          onPress={() => void markRead(item, true)}
+                        >
+                          <Text className="font-body-thai text-sm text-primary">
+                            ทำเครื่องหมายว่าอ่านแล้ว
+                          </Text>
+                        </Pressable>
+                      )}
                       {item.articleId ? (
                         <Link
+                          onPress={() => void markRead(item)}
                           className="mt-2 font-body-thai text-primary"
                           href={{ pathname: "/news", params: { articleId: item.articleId } }}
                         >
@@ -481,6 +463,7 @@ function CommunityDashboard({ focused }: { focused: boolean }) {
                         </Link>
                       ) : item.fixtureId ? (
                         <Link
+                          onPress={() => void markRead(item)}
                           className="mt-2 font-body-thai text-primary"
                           href={{
                             pathname: "/match/[fixtureId]",

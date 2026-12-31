@@ -1,4 +1,4 @@
-import { router, useLocalSearchParams } from "expo-router";
+import { router, useLocalSearchParams, useNavigation } from "expo-router";
 import { Apple, ArrowLeft, Facebook, Google } from "iconoir-react-native";
 import { useState } from "react";
 import {
@@ -14,6 +14,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import { continueWithApple } from "@/lib/auth/apple";
 import { continueWithOAuth, redirectTo } from "@/lib/auth/oauth";
+import { clearSignupDestination, rememberSignupDestination } from "@/lib/auth/signup-destination";
 import { getSupabaseClient } from "@/lib/auth/supabase";
 
 import { useAuthSettings } from "@/lib/auth/providers";
@@ -24,6 +25,7 @@ const oauthProviders = [
 ] as const;
 
 export default function AuthScreen() {
+  const navigation = useNavigation();
   const settings = useAuthSettings();
   const enabled = oauthProviders.filter(({ provider }) => settings.external?.[provider]);
   const { next } = useLocalSearchParams<{ next?: string }>();
@@ -41,6 +43,7 @@ export default function AuthScreen() {
     try {
       const completed = await action();
       if (completed !== false) {
+        await clearSignupDestination();
         if (next === "community") router.replace("/community");
         else if (next === "account" || !router.canGoBack()) router.replace("/account");
         else router.back();
@@ -56,6 +59,9 @@ export default function AuthScreen() {
     const supabase = getSupabaseClient();
     if (!supabase) throw new Error("Authentication is not configured");
     if (signUp) {
+      const stack = navigation.getState();
+      const previous = stack?.routes[stack.index - 1];
+      await clearSignupDestination();
       const { data, error } = await supabase.auth.signUp({
         email: email.trim(),
         options: { data: { display_name: displayName.trim() }, emailRedirectTo: redirectTo },
@@ -63,6 +69,7 @@ export default function AuthScreen() {
       });
       if (error) throw error;
       if (!data.session) {
+        await rememberSignupDestination(data.user?.id, next, previous).catch(() => undefined);
         setMessage("กรุณาเปิดลิงก์ยืนยันที่ส่งไปทางอีเมลบนอุปกรณ์นี้");
         return false;
       }

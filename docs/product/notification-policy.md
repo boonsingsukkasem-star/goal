@@ -6,6 +6,14 @@ Do not ask for notification permission on first launch. Ask after the user follo
 or match and show the exact value they will receive. Core football content remains usable after a
 denial. After permission has been granted, refresh the Expo token at authenticated app startup and
 whenever the app returns to the foreground without showing another prompt.
+Turning push off for this device persists across restarts for that account. Permission
+revocation disables the registered device. Failed removals retry on a later refresh.
+
+## Inbox
+
+Opening an inbox item or choosing the mark-as-read action records the first read time for
+the signed-in owner. The inbox updates after server confirmation. Retrying preserves the
+original timestamp. A push delivery receipt alone does not mark an item as read.
 
 ## Default preferences
 
@@ -24,6 +32,7 @@ whenever the app returns to the foreground without showing another prompt.
 ## Quiet hours and frequency
 
 - Default quiet hours: 22:30–07:30 in the device timezone; fallback timezone is Asia/Bangkok.
+- An explicitly chosen timezone takes precedence over future device registrations.
 - Quiet hours apply to every category by default, including live matches.
 - Users may explicitly enable “allow followed-match live alerts during quiet hours.” It is off by
   default and is never enabled through a dark pattern.

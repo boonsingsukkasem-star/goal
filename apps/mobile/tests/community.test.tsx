@@ -11,7 +11,17 @@ import CommunityScreen from "../app/community";
 jest.mock("@/lib/auth/auth-context", () => ({
   useAuth: () => ({ session: { user: { id: "member" } }, loading: false }),
 }));
-jest.mock("@/lib/notifications/register", () => ({ registerPushAfterFollow: jest.fn() }));
+const mockDisable = jest.fn(async (_userId: string) => undefined);
+const mockEnable = jest.fn(async (_userId: string) => "registered");
+let mockStatus = "registered";
+jest.mock("@/lib/notifications/register", () => ({
+  pushDevice: {
+    subscribe: () => () => undefined,
+    status: () => mockStatus,
+    disable: (userId: string) => mockDisable(userId),
+    enable: (userId: string) => mockEnable(userId),
+  },
+}));
 jest.mock("@/lib/api", () => ({
   goalApi: {
     listMyFavorites: jest.fn(async () => {
@@ -34,6 +44,7 @@ jest.mock("@/lib/api", () => ({
     getNotificationPreferences: jest.fn(),
     updateNotificationPreferences: jest.fn(),
     listMyNotifications: jest.fn(async () => ({ data: [], nextCursor: null })),
+    markMyNotificationRead: jest.fn(),
     followMatch: jest.fn(async () => ({})),
   },
 }));
@@ -68,13 +79,61 @@ const routes = {
 };
 
 describe("CommunityScreen", () => {
+  it("persists an inbox read and replaces the action with a read label", async () => {
+    const id = "0198b135-d9d0-7000-8000-000000000003";
+    jest.mocked(goalApi.listMyNotifications).mockResolvedValueOnce({
+      data: [
+        {
+          id,
+          title: "ผลการแข่งขัน",
+          body: "2–1",
+          category: "fulltime",
+          fixtureId: 42,
+          createdAt: "2026-12-31T09:00:00Z",
+          status: "sent",
+          readAt: null,
+        },
+      ],
+      nextCursor: null,
+    });
+    jest
+      .mocked(goalApi.markMyNotificationRead)
+      .mockResolvedValueOnce({ id, readAt: "2026-12-31T10:00:00Z" });
+    const screen = await renderRouter(routes);
+    await fireEvent.press(await screen.findByText("ทำเครื่องหมายว่าอ่านแล้ว"));
+    expect(goalApi.markMyNotificationRead).toHaveBeenCalledWith(id);
+    expect(await screen.findByText("อ่านแล้ว")).toBeTruthy();
+    expect(screen.queryByText("ทำเครื่องหมายว่าอ่านแล้ว")).toBeNull();
+  });
   beforeEach(() => {
+    mockStatus = "registered";
     read.mockReset().mockResolvedValue(original);
     save.mockReset().mockResolvedValue({ ...original, goal: false });
     jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
   });
   afterEach(() => {
     jest.restoreAllMocks();
+  });
+  it("disables only this account on this device even when preferences did not load", async () => {
+    read.mockRejectedValueOnce(new Error("unavailable"));
+    const screen = await renderRouter(routes);
+    await fireEvent.press(screen.getByText("ปิดการแจ้งเตือนบนอุปกรณ์นี้"));
+    expect(mockDisable).toHaveBeenCalledWith("member");
+    expect(save).not.toHaveBeenCalled();
+  });
+  it("requires an intentional action to re-enable device notifications", async () => {
+    mockStatus = "disabled";
+    const screen = await renderRouter(routes);
+    await fireEvent.press(screen.getByText("เปิดการแจ้งเตือนบนอุปกรณ์นี้"));
+    expect(mockEnable).toHaveBeenCalledWith("member");
+    expect(save).not.toHaveBeenCalled();
+  });
+  it("offers a retry instead of claiming a failed removal succeeded", async () => {
+    mockStatus = "removal-failed";
+    const screen = await renderRouter(routes);
+    expect(screen.getByText(/ยังปิดการแจ้งเตือนไม่สำเร็จ/)).toBeTruthy();
+    await fireEvent.press(screen.getByText("ลองปิดอีกครั้ง"));
+    expect(mockDisable).toHaveBeenCalledWith("member");
   });
   it("skips unchanged or reverted edits, trims the timezone and sends only modified fields including false", async () => {
     const screen = await renderRouter(routes);
@@ -153,6 +212,17 @@ describe("CommunityScreen", () => {
   });
 
   it("preserves match settings and keeps follow controls available if favorites are unavailable", async () => {
+    jest.mocked(goalApi.followMatch).mockResolvedValueOnce({
+      active: true,
+      fixtureId: 23,
+      follow: {
+        fixtureId: 23,
+        notificationsEnabled: false,
+        liveAlertsDuringQuietHours: true,
+        createdAt: "2026-12-31T00:00:00Z",
+        updatedAt: "2026-12-31T01:00:00Z",
+      },
+    });
     const screen = await renderRouter({ index: CommunityScreen });
     await waitFor(() => expect(screen.getByText(/โหลดรายการโปรดไม่ได้/)).toBeTruthy());
     expect(screen.queryByText("ยังไม่มีรายการโปรด")).toBeNull();
@@ -160,9 +230,10 @@ describe("CommunityScreen", () => {
     await fireEvent(screen.getByLabelText("แจ้งผลสดช่วงงดรบกวน 23"), "valueChange", true);
     await waitFor(() =>
       expect(goalApi.followMatch).toHaveBeenCalledWith(23, {
-        notificationsEnabled: true,
         liveAlertsDuringQuietHours: true,
       }),
     );
+    expect(screen.getByLabelText("แจ้งเตือนแมตช์ 23").props.value).toBe(false);
+    expect(screen.queryByLabelText("แจ้งผลสดช่วงงดรบกวน 23")).toBeNull();
   });
 });

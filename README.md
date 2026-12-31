@@ -124,8 +124,11 @@ pnpm dev:api
 Run `pnpm providers:check` after editing `apps/api/.env`. It reads that file directly,
 checks the API-Football subscription and OpenAI model access at the official endpoints,
 and exits with a nonzero status if either check fails. It never prints keys, generates
-text, schedules jobs or changes the database. Model access alone does not verify credits
-or web search. For `OPENAI_PROJECT_ID_INSTEAD_OF_KEY`, replace the project ID with a new
+text, schedules jobs or changes the database. To verify generation as well, run
+`pnpm providers:check --generate`. This sends one potentially billable Responses request
+with a fixed prompt, a 100-token output cap and storage disabled. It skips web search and
+does not publish news. For `OPENAI_QUOTA_EXHAUSTED`, check the paying project's balance
+and usage limits before retrying. For `OPENAI_PROJECT_ID_INSTEAD_OF_KEY`, replace the project ID with a new
 secret key from the [OpenAI API keys page](https://platform.openai.com/api-keys).
 Restart the local API to load changed settings. Production uses Vercel secrets and needs
 a new deployment after rotation.
@@ -178,8 +181,9 @@ Set `API_FOOTBALL_API_KEY`, `SUPABASE_URL`, and a server-side Supabase key first
 and apply pending database migrations. Starting Web alone does not start the sync.
 
 - Paid plans fetch yesterday, today and tomorrow first, then expand to 31 days on either side of today.
-- Free plans: newly requested dates are limited to yesterday/today/tomorrow, with hourly
-  live/detail polling and calendar refresh every six hours to respect the 100/day allowance.
+- Free plans: newly requested dates are limited to yesterday/today/tomorrow. Each hourly
+  scan makes up to three football data requests, including a live check, pending final
+  scores and a detail request when capacity remains. The calendar refreshes every six hours.
   Opening a match can refresh its details, subject to the shared daily budget and cache.
 - Paid plans poll live scores every 60 seconds by default, recent fixtures every five minutes and
   the full calendar every six hours. Games leaving the live feed are fetched again
