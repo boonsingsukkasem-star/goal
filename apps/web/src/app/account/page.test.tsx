@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 
-const { getProfile, single } = vi.hoisted(() => ({ getProfile: vi.fn(), single: vi.fn() }));
+const { getProfile, single, abortSignal } = vi.hoisted(() => ({
+  getProfile: vi.fn(),
+  single: vi.fn(),
+  abortSignal: vi.fn(),
+}));
 vi.mock("@/lib/api", () => ({ goalApi: () => ({ getMyProfile: getProfile }) }));
 vi.mock("@/lib/supabase/env", () => ({ hasSupabasePublicEnvironment: () => true }));
 vi.mock("@/lib/supabase/providers", () => ({ getAuthProviders: async () => ({ providers: [] }) }));
@@ -20,7 +24,9 @@ vi.mock("@/lib/supabase/server", () => ({
         data: { session: { user: { id: "user" }, access_token: "session" } },
       }),
     },
-    from: () => ({ select: () => ({ eq: () => ({ single }) }) }),
+    from: () => ({
+      select: () => ({ eq: () => ({ abortSignal: abortSignal.mockReturnValue({ single }) }) }),
+    }),
   }),
 }));
 vi.mock("./account-dashboard", () => ({ AccountDashboard: () => null }));
@@ -28,6 +34,16 @@ vi.mock("./account-dashboard", () => ({ AccountDashboard: () => null }));
 import AccountPage from "./page";
 
 describe("Account avatar", () => {
+  it("bounds the API and database reads independently and still renders on timeout", async () => {
+    getProfile.mockRejectedValueOnce(new Error("timeout"));
+    single.mockRejectedValueOnce(new Error("offline"));
+    const page = await AccountPage({ searchParams: Promise.resolve({}) });
+    expect(page.props.profileAvailable).toBe(false);
+    const first = getProfile.mock.lastCall?.[0].signal;
+    expect(first).toBeInstanceOf(AbortSignal);
+    expect(abortSignal.mock.lastCall?.[0]).toBeInstanceOf(AbortSignal);
+    expect(abortSignal.mock.lastCall?.[0]).not.toBe(first);
+  });
   it("keeps the exact missing name and avoids a second profile read when the API is available", async () => {
     single.mockClear();
     getProfile.mockResolvedValueOnce({ id: "user", displayName: null, avatarUrl: null });

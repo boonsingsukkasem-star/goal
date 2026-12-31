@@ -14,7 +14,9 @@ const mockProfile = {
   timezone: "Asia/Bangkok",
   avatarUrl: null,
 };
-const mockLoad = jest.fn(async () => mockProfile);
+const mockLoad = jest.fn<(options?: RequestInit) => Promise<typeof mockProfile>>(
+  async () => mockProfile,
+);
 const mockUpdate = jest.fn(async () => ({
   ...mockProfile,
   displayName: "Saved name",
@@ -52,7 +54,7 @@ jest.mock("@/lib/auth/supabase", () => ({
 }));
 jest.mock("@/lib/api", () => ({
   goalApi: {
-    getMyProfile: () => mockLoad(),
+    getMyProfile: (options?: RequestInit) => mockLoad(options),
     updateMyProfile: (...args: []) => mockUpdate(...args),
     deleteMyAccount: (...args: unknown[]) => mockDeleteAccount(...args),
   },
@@ -69,6 +71,43 @@ describe("Account actions", () => {
     mockGetSession.mockResolvedValue({
       data: { session: { ...mockUser, access_token: "member-token" } },
     });
+  });
+  it("lets the owner retry a stalled profile without waiting for a late response", async () => {
+    mockLoad.mockImplementationOnce(() => new Promise(() => {}));
+    const screen = await renderRouter(
+      { account: AccountScreen },
+      { initialUrl: "/account?language=en" },
+    );
+    await act(async () => jest.advanceTimersByTimeAsync(20_001));
+    expect(mockLoad.mock.calls[0]?.[0]?.signal?.aborted).toBe(true);
+    await fireEvent.press(screen.getByText("Could not load your profile · Retry"));
+    expect(await screen.findByText("Edit profile")).toBeTruthy();
+    expect(mockLoad).toHaveBeenCalledTimes(2);
+  });
+  it("cancels a stalled profile on blur and reloads it on return", async () => {
+    mockLoad.mockImplementationOnce(() => new Promise(() => {}));
+    const screen = await renderRouter(
+      {
+        _layout: () => <Stack screenOptions={{ animation: "none", headerShown: false }} />,
+        account: AccountScreen,
+        explore: () => <Text>Explore</Text>,
+      },
+      { initialUrl: "/account" },
+    );
+    const signal = mockLoad.mock.calls[0]?.[0]?.signal;
+    expect(signal?.aborted).toBe(false);
+    await act(async () => router.push("/explore"));
+    expect(signal?.aborted).toBe(true);
+    await act(async () => router.back());
+    expect(await screen.findByText("แก้ไขโปรไฟล์")).toBeTruthy();
+    expect(screen.queryByText("โหลดโปรไฟล์ไม่ได้ · ลองใหม่")).toBeNull();
+  });
+  it("offers a retry without displaying a profile belonging to another account", async () => {
+    mockLoad.mockResolvedValueOnce({ ...mockProfile, id: "other", displayName: "Private name" });
+    const screen = await renderRouter({ account: AccountScreen }, { initialUrl: "/account" });
+    expect(screen.queryByText("Private name")).toBeNull();
+    await fireEvent.press(screen.getByText("โหลดโปรไฟล์ไม่ได้ · ลองใหม่"));
+    expect(await screen.findByText("แก้ไขโปรไฟล์")).toBeTruthy();
   });
   it("keeps a saved profile and the new language when a pre-save refresh arrives late", async () => {
     const screen = await renderRouter(

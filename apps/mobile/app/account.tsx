@@ -2,7 +2,7 @@ import { authNotice, authNoticeCode } from "@goal-app/config";
 import { semanticColors } from "@goal-app/design-tokens";
 import { profileAvatarSchema } from "@goal-app/contracts";
 import { Link, router, useIsFocused, useLocalSearchParams } from "expo-router";
-import type { UserProfileDto } from "@goal-app/api-client";
+import { memberRead, type UserProfileDto } from "@goal-app/api-client";
 import {
   Apple,
   Facebook,
@@ -78,15 +78,20 @@ export default function AccountScreen() {
     if (!session || !focused) return;
     setFailed(false);
     const revision = ++profileRevision.current;
-    void goalApi
-      .getMyProfile()
-      .then(
-        (value) =>
-          revision === profileRevision.current && value.id === session.user.id && setProfile(value),
-      )
-      .catch(() => revision === profileRevision.current && setFailed(true));
+    const controller = new AbortController();
+    void memberRead(controller.signal, (signal) => goalApi.getMyProfile({ signal })).then(
+      (value) => {
+        if (revision !== profileRevision.current) return;
+        if (value.id === session.user.id) setProfile(value);
+        else setFailed(true);
+      },
+      () => {
+        if (revision === profileRevision.current) setFailed(true);
+      },
+    );
     return () => {
       profileRevision.current++;
+      controller.abort();
     };
   }, [focused, session, reload]);
 
@@ -268,7 +273,11 @@ export default function AccountScreen() {
             <Text className="mt-1 font-body-thai text-sm text-muted">{currentProfile.email}</Text>
           ) : null}
           {failed && (
-            <Pressable className="mt-4" onPress={() => setReload((value) => value + 1)}>
+            <Pressable
+              accessibilityRole="button"
+              className="mt-4"
+              onPress={() => setReload((value) => value + 1)}
+            >
               <Text className="font-body-thai text-primary">
                 {en ? "Could not load your profile · Retry" : "โหลดโปรไฟล์ไม่ได้ · ลองใหม่"}
               </Text>

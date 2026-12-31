@@ -29,6 +29,7 @@ export default async function AccountPage({
     sessionData.session?.user.id === userData.user.id
       ? goalApi()
           .getMyProfile({
+            signal: AbortSignal.timeout(8_000),
             headers: { authorization: `Bearer ${sessionData.session.access_token}` },
           })
           .catch(() => null)
@@ -38,13 +39,16 @@ export default async function AccountPage({
   const apiProfile = response?.id === userData.user.id ? response : null;
   const profile = apiProfile
     ? null
-    : (
-        await supabase
-          .from("profiles")
-          .select("avatar_url,created_at,display_name,locale,timezone")
-          .eq("user_id", userData.user.id)
-          .single()
-      ).data;
+    : await supabase
+        .from("profiles")
+        .select("avatar_url,created_at,display_name,locale,timezone")
+        .eq("user_id", userData.user.id)
+        .abortSignal(AbortSignal.timeout(3_000))
+        .single()
+        .then(
+          ({ data }) => data,
+          () => null,
+        );
   const providers = (userData.user.app_metadata.providers as string[] | undefined) ?? [];
   const metadata = userData.user.user_metadata as Record<string, unknown>;
   const metadataName = [metadata.display_name, metadata.full_name, metadata.name].find(
