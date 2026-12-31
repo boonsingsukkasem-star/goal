@@ -618,6 +618,16 @@ export const newsCategorySchema = z.enum([
   "interview",
   "general",
 ]);
+// Existing stories can point at a rolling feed whose content changes after discovery.
+export function isRollingNewsUrl(value: string): boolean {
+  try {
+    const path = decodeURIComponent(new URL(value).pathname);
+    return /(?:^|\/)(?:news-wire|transfer-centre|live-?blog|live)(?:\/|$)/i.test(path);
+  } catch {
+    return false;
+  }
+}
+
 export const newsSourceSchema = z.object({
   domain: z.string().min(1).max(253),
   title: z.string().min(1).max(300),

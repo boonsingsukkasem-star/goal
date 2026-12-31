@@ -1,7 +1,7 @@
 "use client";
 
 import { recordNewsEngagement } from "@goal-app/api-client";
-import type { NewsArticle, NewsCategory } from "@goal-app/contracts";
+import { isRollingNewsUrl, type NewsArticle, type NewsCategory } from "@goal-app/contracts";
 import {
   Brain as BrainCircuit,
   NavArrowDown as ChevronDown,
@@ -112,6 +112,13 @@ export function NewsCard({
         <p className={`text-sm leading-6 text-muted-foreground ${expanded ? "" : "line-clamp-3"}`}>
           {article.summary}
         </p>
+        {expanded && isRollingNewsUrl(article.primaryUrl) && (
+          <p className="text-xs leading-5 text-muted-foreground">
+            {english
+              ? "This link opens rolling coverage. Earlier updates may have moved."
+              : "ลิงก์นี้เปิดหน้ารวมข่าวที่อัปเดตต่อเนื่อง ข่าวเดิมอาจเลื่อนลงไปแล้ว"}
+          </p>
+        )}
         {reasons.length > 0 ? (
           <p className="font-label text-[0.65rem] leading-5 text-primary">{reasons.join(" · ")}</p>
         ) : null}

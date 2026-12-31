@@ -5,7 +5,7 @@ import {
 } from "@goal-app/api-client";
 import { beforeEach, afterEach, describe, expect, it, jest } from "@jest/globals";
 import { act, fireEvent, renderRouter } from "expo-router/testing-library";
-import { router, Stack } from "expo-router";
+import { router, Stack, useLocalSearchParams } from "expo-router";
 import { Text } from "react-native";
 
 import { AiMatchPanel } from "@/components/match/ai-match-panel";
@@ -85,6 +85,18 @@ describe("AI match companion", () => {
   });
   afterEach(() => {
     jest.useRealTimers();
+  });
+  it("opens the league in the season of the selected match", async () => {
+    function League() {
+      const { leagueId, seasonId } = useLocalSearchParams();
+      return <Text>{`League ${leagueId} · season ${seasonId}`}</Text>;
+    }
+    const screen = await renderRouter(
+      { ...matchRoutes, "league/[leagueId]": League },
+      { initialUrl: "/match/42" },
+    );
+    await fireEvent.press(screen.getByText("LEAGUE"));
+    expect(screen.getByText("League 1 · season 1")).toBeTruthy();
   });
   it("keeps the normal layout and switches to the latest English analysis for an older AI link", async () => {
     const screen = await renderRouter(matchRoutes, { initialUrl: "/match/42" });

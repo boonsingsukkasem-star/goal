@@ -325,29 +325,31 @@ export default function HomeScreen() {
               ) : (
                 news.map((article) => (
                   <Link
-                    className="border border-border bg-surface p-5"
+                    asChild
                     href={{
                       pathname: "/news",
                       params: { articleId: article.id, tab: newsTab, language: article.language },
                     }}
                     key={article.id}
                   >
-                    <Text className="font-label text-xs text-accent">
-                      {article.category.toUpperCase()} ·{" "}
-                      {new Date(article.discoveredAt).toLocaleDateString(en ? "en-GB" : "th-TH", {
-                        timeZone: defaultTimeZone,
-                        dateStyle: "medium",
-                      })}
-                    </Text>
-                    <Text className="mt-2 font-headline-thai text-2xl leading-8 text-foreground">
-                      {article.headline}
-                    </Text>
-                    <Text
-                      className="mt-2 font-body-thai text-sm leading-6 text-muted"
-                      numberOfLines={2}
-                    >
-                      {article.summary}
-                    </Text>
+                    <Pressable className="border border-border bg-surface p-5">
+                      <Text className="font-label text-xs text-accent">
+                        {article.category.toUpperCase()} ·{" "}
+                        {new Date(article.discoveredAt).toLocaleDateString(en ? "en-GB" : "th-TH", {
+                          timeZone: defaultTimeZone,
+                          dateStyle: "medium",
+                        })}
+                      </Text>
+                      <Text className="mt-2 font-headline-thai text-2xl leading-8 text-foreground">
+                        {article.headline}
+                      </Text>
+                      <Text
+                        className="mt-2 font-body-thai text-sm leading-6 text-muted"
+                        numberOfLines={2}
+                      >
+                        {article.summary}
+                      </Text>
+                    </Pressable>
                   </Link>
                 ))
               )}

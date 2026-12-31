@@ -1,5 +1,9 @@
 import { defaultTimeZone } from "@goal-app/config";
-import type { NewsArticle, PersonalizedNewsResponse } from "@goal-app/contracts";
+import {
+  isRollingNewsUrl,
+  type NewsArticle,
+  type PersonalizedNewsResponse,
+} from "@goal-app/contracts";
 import { Alert, Linking, Pressable, Text, View } from "react-native";
 
 import { goalApi } from "@/lib/api";
@@ -24,6 +28,7 @@ export function MobileNewsCard({
   signedIn?: boolean;
 }) {
   const en = article.language === "en";
+  const rolling = isRollingNewsUrl(article.primaryUrl);
   const openSource = async (url: string) => {
     try {
       const parsed = new URL(url);
@@ -79,7 +84,13 @@ export function MobileNewsCard({
         onPress={() => void openSource(article.primaryUrl)}
       >
         <Text className="font-body-thai text-primary">
-          {en ? "Read original story ↗" : "อ่านต้นฉบับ ↗"}
+          {rolling
+            ? en
+              ? "Open rolling coverage ↗"
+              : "เปิดหน้ารวมข่าวที่อัปเดตต่อเนื่อง ↗"
+            : en
+              ? "Read original story ↗"
+              : "อ่านต้นฉบับ ↗"}
         </Text>
       </Pressable>
       <Text className="mt-5 font-label text-xs tracking-[1px] text-muted">

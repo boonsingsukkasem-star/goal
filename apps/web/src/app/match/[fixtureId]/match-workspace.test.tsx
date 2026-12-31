@@ -39,6 +39,12 @@ function renderMatch(value: FootballFixtureDetail) {
 }
 
 describe("match presentation", () => {
+  it("opens the league in the season of the selected match", () => {
+    expect(renderToStaticMarkup(createElement(MatchHero, { fixture }))).toContain(
+      'href="/league/82?seasonId=1"',
+    );
+  });
+
   it("uses the provider clock even when no goal has been scored and respects half time", () => {
     const live = {
       ...fixture,

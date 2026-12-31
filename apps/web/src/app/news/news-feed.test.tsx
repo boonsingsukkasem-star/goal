@@ -32,6 +32,22 @@ const article: NewsArticle = {
 };
 
 describe("NewsCard", () => {
+  it("warns readers when an existing story links to a changing feed", () => {
+    const primaryUrl = "https://www.skysports.com/news-wire?ref=2";
+    const html = renderToStaticMarkup(
+      createElement(NewsCard, {
+        article: {
+          ...article,
+          primaryUrl,
+          sources: [{ domain: "skysports.com", title: "News wire", url: primaryUrl }],
+        },
+        expanded: true,
+      }),
+    );
+    expect(html).toContain("หน้ารวมข่าวที่อัปเดตต่อเนื่อง");
+    expect(html).toContain('href="https://www.skysports.com/news-wire?ref=2"');
+  });
+
   it("renders AI disclosure and a visible clickable citation", () => {
     const html = renderToStaticMarkup(createElement(NewsCard, { article }));
     expect(html).toContain("สรุปโดย AI");

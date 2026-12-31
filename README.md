@@ -162,6 +162,16 @@ failure in that window, and the latest published Thai and English story timestam
 time. One worker can publish both languages. Counts cover all runs in that window, including
 manual retries. Zero runs means no recent worker activity was recorded.
 
+The news worker requests reporting from the past 24 hours. It accepts direct HTTPS citations
+on configured publisher domains and skips rolling feeds and uncited search results. The second
+language uses the same selected stories and source links. A completed search can publish zero
+stories when it finds no qualifying citations. The date shown in the feed is discovery time.
+Older articles can retain links to rolling coverage, which the article view labels explicitly.
+
+An AI notification opens the saved result for its match, language and analysis ID.
+Opening a link or checking the latest result only reads an existing analysis. Only an explicit
+request to generate or refresh analysis can reserve a unit of the user's daily allowance.
+
 After restoring OpenAI access or billing, verify a small generation with
 `pnpm providers:check --generate`. For a same-day recovery, run `pnpm news:retry`
 against the API that has the working key (`NEWS_CRON_URL` defaults to localhost).

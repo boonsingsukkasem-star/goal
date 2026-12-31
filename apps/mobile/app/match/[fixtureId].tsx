@@ -140,7 +140,10 @@ function MatchDetail({
             <View className="mt-6 rounded-[28px] border border-border bg-surface p-6">
               <Link
                 className="text-center font-label text-xs tracking-[2px] text-muted"
-                href={{ pathname: "/league/[leagueId]", params: { leagueId: fixture.league.id } }}
+                href={{
+                  pathname: "/league/[leagueId]",
+                  params: { leagueId: fixture.league.id, seasonId: fixture.seasonId },
+                }}
               >
                 {fixture.league.name.toUpperCase()}
               </Link>

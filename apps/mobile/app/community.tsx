@@ -337,16 +337,20 @@ function CommunityDashboard({ focused, userId }: { focused: boolean; userId: str
                   follows.map((follow) => (
                     <View className="gap-2 rounded-xl bg-background p-4" key={follow.fixtureId}>
                       <View className="flex-row items-center justify-between">
-                        <Link className="min-w-0 flex-1 pr-3" href={`/match/${follow.fixtureId}`}>
-                          <Text className="font-label text-xs text-accent">
-                            {follow.fixture.league.name.toUpperCase()}
-                          </Text>
-                          <Text className="mt-1 font-body-thai text-foreground">
-                            {follow.fixture.participants.map(({ team }) => team.name).join(" vs ")}
-                          </Text>
-                          <Text className="mt-1 font-headline text-lg text-primary">
-                            {follow.fixture.homeScore ?? "–"} : {follow.fixture.awayScore ?? "–"}
-                          </Text>
+                        <Link asChild href={`/match/${follow.fixtureId}`}>
+                          <Pressable className="min-w-0 flex-1 pr-3">
+                            <Text className="font-label text-xs text-accent">
+                              {follow.fixture.league.name.toUpperCase()}
+                            </Text>
+                            <Text className="mt-1 font-body-thai text-foreground">
+                              {follow.fixture.participants
+                                .map(({ team }) => team.name)
+                                .join(" vs ")}
+                            </Text>
+                            <Text className="mt-1 font-headline text-lg text-primary">
+                              {follow.fixture.homeScore ?? "–"} : {follow.fixture.awayScore ?? "–"}
+                            </Text>
+                          </Pressable>
                         </Link>
                         <Pressable
                           disabled={busy}

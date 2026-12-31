@@ -17,8 +17,9 @@ import {
 import { semanticColors } from "@goal-app/design-tokens";
 import { useFonts } from "expo-font";
 import * as Notifications from "expo-notifications";
-import { Stack } from "expo-router";
+import { Link, Stack } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
+import { cssInterop } from "nativewind";
 import { useEffect } from "react";
 import { AppState, Platform } from "react-native";
 
@@ -31,6 +32,8 @@ import "../global.css";
 void SplashScreen.preventAutoHideAsync();
 
 if (Platform.OS !== "web") {
+  // Expo Router handles className on web. Native text links need resolved styles.
+  cssInterop(Link, { className: "style" });
   Notifications.setNotificationHandler({
     handleNotification: async () => ({
       shouldPlaySound: true,

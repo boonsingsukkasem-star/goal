@@ -80,6 +80,25 @@ describe("NewsScreen", () => {
     mockMember = null;
     jest.clearAllMocks();
   });
+  it("labels a changing source page without promising a permanent story link", async () => {
+    const primaryUrl = "https://www.skysports.com/football/live-blog/123/ticker";
+    jest.mocked(goalApi.listFootballNews).mockResolvedValueOnce({
+      data: [
+        {
+          ...enArticle,
+          primaryUrl,
+          sources: [{ domain: "skysports.com", url: primaryUrl, title: "Updates" }],
+        },
+      ],
+      nextCursor: null,
+    });
+    const screen = await renderRouter(
+      { news: NewsRoute },
+      { initialUrl: "/news?articleId=" + enArticle.id },
+    );
+    expect(screen.getByText(/Open rolling coverage/)).toBeTruthy();
+    expect(screen.queryByText(/Read original story/)).toBeNull();
+  });
   it("accepts web category links, opens an article, and returns to the original language and category", async () => {
     jest
       .mocked(goalApi.listFootballNews)

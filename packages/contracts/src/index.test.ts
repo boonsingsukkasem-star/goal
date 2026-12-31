@@ -11,11 +11,26 @@ import {
   footballPlayerProfileSchema,
   footballCatalogResponseSchema,
   fanHeatmapResponseSchema,
+  isRollingNewsUrl,
   notificationPreferencesSchema,
   userProfileSchema,
 } from "./index";
 
 describe("API contracts", () => {
+  it("distinguishes changing news feeds from individual articles", () => {
+    for (const path of [
+      "/football/live-blog/123/old-slug",
+      "/news-wire?ref=42",
+      "/transfer-centre",
+      "/sport/Live/football",
+      "/football/%6civeblog/123",
+    ])
+      expect(isRollingNewsUrl("https://example.com" + path)).toBe(true);
+    expect(isRollingNewsUrl("https://example.com/news/123/live-match-report")).toBe(false);
+    expect(isRollingNewsUrl("https://example.com/news/123?section=live")).toBe(false);
+    expect(isRollingNewsUrl("not a URL")).toBe(false);
+  });
+
   it("accepts the standard error envelope", () => {
     expect(
       apiErrorResponseSchema.parse({

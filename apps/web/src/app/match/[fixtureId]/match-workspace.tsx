@@ -143,8 +143,8 @@ export function MatchHero({ fixture }: { fixture: FootballFixtureDetail }) {
             </p>
           ) : null}
           <Link
-            className="mt-4 hidden font-label text-[0.6rem] tracking-[0.1em] text-muted-foreground uppercase hover:text-primary sm:block"
-            href={`/league/${fixture.league.id}`}
+            className="mt-4 max-w-32 font-label text-xs tracking-[0.1em] text-muted-foreground uppercase hover:text-primary sm:max-w-none"
+            href={`/league/${fixture.league.id}?seasonId=${fixture.seasonId}`}
           >
             {fixture.league.name}
           </Link>
