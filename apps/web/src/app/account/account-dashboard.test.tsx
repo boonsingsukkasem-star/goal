@@ -3,6 +3,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { ApiRequestError } from "@goal-app/api-client";
 import { AccountDashboard } from "./account-dashboard";
 
 const api = vi.hoisted(() => ({
@@ -11,6 +12,7 @@ const api = vi.hoisted(() => ({
   getProfile: vi.fn(),
   save: vi.fn(),
   favorites: vi.fn(),
+  add: vi.fn(),
   follows: vi.fn(),
   explore: vi.fn(),
   getSession: vi.fn(),
@@ -32,6 +34,7 @@ vi.mock("@/lib/api-browser", () => ({
 vi.mock("@goal-app/api-client", async (original) => ({
   ...(await original<Record<string, unknown>>()),
   listMyFavorites: api.favorites,
+  addMyFavorite: api.add,
   exploreFootballCatalog: api.explore,
   listMyMatchFollows: api.follows,
   getNotificationPreferences: api.read,
@@ -317,6 +320,35 @@ describe("Following search", () => {
     },
   );
 
+  it("explains a full favorites list without adding the new club", async () => {
+    api.explore.mockResolvedValueOnce({ data: [{ id: 42, entityType: "team", name: "River FC" }] });
+    api.add.mockRejectedValueOnce(new ApiRequestError("limit", 429, "FAVORITES_FULL"));
+    await renderAccount();
+    await search("River");
+    await click(document.querySelector<HTMLElement>('[role="option"]')!);
+    expect(api.add).toHaveBeenCalledWith("team", 42, expect.anything());
+    expect(container.textContent).toContain("100 รายการ");
+    expect(container.querySelector('a[href="/team/42"]')).toBeNull();
+  });
+  it("shows countries when selecting, opening and removing same-name leagues", async () => {
+    const items = ["England", "Wales"].map((country, i) => ({
+      name: "Premier League",
+      country,
+      id: i + 1,
+      entityType: "league",
+    }));
+    api.explore.mockResolvedValueOnce({ data: items });
+    api.favorites.mockResolvedValueOnce({ data: [{ ...items[0], entityId: 1 }] });
+    await renderAccount();
+    expect(container.querySelector('a[href="/league/1"]')?.textContent).toContain("England");
+    expect(container.querySelector('button[aria-label*="Premier League · England"]')).toBeTruthy();
+    await search("Premier League");
+    const options = Array.from(document.querySelectorAll('[role="option"]'));
+    expect(options.map((item) => item.textContent)).toEqual([
+      expect.stringContaining("England"),
+      expect.stringContaining("Wales"),
+    ]);
+  });
   it("replaces a failed search with fresh results and no stale warning", async () => {
     api.explore.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce({
       data: [{ id: 43, entityType: "team", name: "United" }],

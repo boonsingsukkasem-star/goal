@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  ApiRequestError,
   cheerForMatchTeam,
   followMatch,
   getMatchFanHeatmap,
@@ -70,6 +71,7 @@ function FanPanel({
   const [heatmap, setHeatmap] = useState<FanHeatmapResponse | null>(null);
   const [heatmapError, setHeatmapError] = useState(false);
   const [following, setFollowing] = useState<boolean | null>(null);
+  const [full, setFull] = useState(false);
   const [followError, setFollowError] = useState(false);
   const [followAttempt, setFollowAttempt] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -184,6 +186,7 @@ function FanPanel({
   }, [fixtureId, open, selectedTeam, signedIn, startsAt]);
 
   const toggleFollow = async () => {
+    setFull(false);
     if (followError) {
       setFollowError(false);
       setFollowAttempt((value) => value + 1);
@@ -195,8 +198,9 @@ function FanPanel({
     try {
       const result = following ? await unfollowMatch(fixtureId) : await followMatch(fixtureId, {});
       setFollowing(result.active);
-    } catch {
-      setMessage("อัปเดตการ Follow ไม่สำเร็จ");
+    } catch (error) {
+      if (error instanceof ApiRequestError && error.code === "MATCH_FOLLOWS_FULL") setFull(true);
+      else setMessage("อัปเดตการ Follow ไม่สำเร็จ");
     } finally {
       setBusy(false);
     }
@@ -294,6 +298,14 @@ function FanPanel({
           );
         })}
       </div>
+      {full && (
+        <p role="status" className="mt-4 text-sm text-muted-foreground">
+          ติดตามครบ 200 แมตช์แล้ว เลิกติดตามแมตช์เดิมก่อนเพิ่มใหม่{" "}
+          <Link className="text-primary underline" href="/community#followed-matches">
+            จัดการแมตช์ที่ติดตาม
+          </Link>
+        </p>
+      )}
       {message && (
         <Alert className="mt-4" variant="destructive">
           <AlertDescription className="text-current">{message}</AlertDescription>

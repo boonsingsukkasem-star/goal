@@ -1,6 +1,8 @@
 "use client";
 
+import { favoriteLabel } from "@goal-app/config";
 import {
+  ApiRequestError,
   addMyFavorite,
   exploreFootballCatalog,
   getNotificationPreferences,
@@ -56,7 +58,7 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { configureGoalBrowserApi } from "@/lib/api-browser";
-import { footballCatalogName as catalogName } from "@/lib/football-catalog";
+import { footballCatalogName as catalogName, footballCatalogDetail } from "@/lib/football-catalog";
 import {
   deleteAccount,
   linkProvider,
@@ -406,9 +408,20 @@ export function AccountDashboard({
       setQuery("");
       setCatalog(null);
       setSearchOpen(false);
-      setMessage({ text: `ติดตาม ${catalogName(item)} แล้ว`, error: false });
-    } catch {
-      setMessage({ text: "เพิ่มรายการติดตามไม่สำเร็จ", error: true });
+      setMessage({
+        text: `ติดตาม ${catalogName(item)} · ${footballCatalogDetail(item, english)} แล้ว`,
+        error: false,
+      });
+    } catch (error) {
+      if (error instanceof ApiRequestError && error.code === "FAVORITES_FULL") {
+        setSearchOpen(false);
+        setMessage({
+          text: english
+            ? "You have 100 favorites. Remove one before adding another."
+            : "รายการโปรดครบ 100 รายการแล้ว ลบรายการเดิมก่อนเพิ่มใหม่",
+          error: true,
+        });
+      } else setMessage({ text: "เพิ่มรายการติดตามไม่สำเร็จ", error: true });
     } finally {
       setBusyKey(null);
     }
@@ -426,7 +439,7 @@ export function AccountDashboard({
           (item) => item.entityId !== favorite.entityId || item.entityType !== favorite.entityType,
         ),
       );
-      setMessage({ text: `เลิกติดตาม ${favorite.name} แล้ว`, error: false });
+      setMessage({ text: `เลิกติดตาม ${favoriteLabel(favorite, english)} แล้ว`, error: false });
     } catch {
       setMessage({ text: "ลบรายการติดตามไม่สำเร็จ", error: true });
     } finally {
@@ -784,7 +797,9 @@ export function AccountDashboard({
                     )
                   }
                   getItemKey={(item) => `${item.entityType}-${item.id}`}
-                  getItemValue={(item) => `${catalogName(item)} ${item.entityType}`}
+                  getItemValue={(item) =>
+                    `${catalogName(item)} ${item.entityType} ${footballCatalogDetail(item, english)}`
+                  }
                   inputClassName="font-label text-xs"
                   isItemDisabled={(item) =>
                     favorites.some(
@@ -819,7 +834,7 @@ export function AccountDashboard({
                         <span className="min-w-0">
                           <span className="block truncate font-medium">{catalogName(item)}</span>
                           <span className="font-label text-[0.65rem] tracking-[0.1em] text-muted-foreground uppercase">
-                            {item.entityType}
+                            {item.entityType} · {footballCatalogDetail(item, english)}
                           </span>
                         </span>
                         <span className="flex items-center gap-1 font-label text-[0.65rem] text-primary uppercase">
@@ -868,9 +883,13 @@ export function AccountDashboard({
                       {groupedFavorites[type].map((favorite) => (
                         <FavoriteChip
                           busy={favoritesDisabled}
-                          href={`/${favorite.entityType}/${favorite.entityId}`}
+                          href={
+                            favorite.unavailable
+                              ? undefined
+                              : `/${favorite.entityType}/${favorite.entityId}`
+                          }
                           key={`${favorite.entityType}-${favorite.entityId}`}
-                          label={favorite.name}
+                          label={favoriteLabel(favorite, english)}
                           onRemove={() => void removeFavorite(favorite)}
                         />
                       ))}

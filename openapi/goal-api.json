@@ -1770,6 +1770,7 @@
             "in": "path",
             "schema": {
               "minimum": 1,
+              "maximum": 9007199254740991,
               "type": "number"
             }
           }
@@ -1862,6 +1863,7 @@
             "in": "path",
             "schema": {
               "minimum": 1,
+              "maximum": 9007199254740991,
               "type": "number"
             }
           }
@@ -3057,7 +3059,8 @@
           },
           "entityId": {
             "type": "number",
-            "minimum": 1
+            "minimum": 1,
+            "maximum": 9007199254740991
           }
         },
         "required": ["entityType", "entityId"]
@@ -3576,6 +3579,8 @@
                   "NOT_FOUND",
                   "CONFLICT",
                   "RATE_LIMITED",
+                  "FAVORITES_FULL",
+                  "MATCH_FOLLOWS_FULL",
                   "INTERNAL_ERROR",
                   "SERVICE_UNAVAILABLE"
                 ]
@@ -3699,6 +3704,34 @@
             "items": {
               "type": "object",
               "properties": {
+                "birthYear": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "country": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "recentLeague": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 160
+                    },
+                    "country": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": ["name"],
+                  "additionalProperties": false
+                },
+                "unavailable": {
+                  "type": "boolean"
+                },
                 "createdAt": {
                   "type": "string",
                   "format": "date-time",

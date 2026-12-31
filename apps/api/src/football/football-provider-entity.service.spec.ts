@@ -91,6 +91,32 @@ describe("API-Football search pagination", () => {
     });
     expect(request).not.toHaveBeenCalled();
   });
+  it("enriches both batches of a full favorites list without losing previously loaded teams", async () => {
+    const teams = Array.from({ length: 100 }, (_, n) => ({ id: n + 1, name: "United" }));
+    const rpc = vi
+      .fn()
+      .mockResolvedValueOnce({ error: { code: "57014" }, data: null })
+      .mockResolvedValueOnce({
+        error: null,
+        data: [{ team_id: 100, league_name: "Premier League", country_name: "Ghana" }],
+      });
+    const q = { select: () => q, in: async () => ({ data: teams, error: null }) };
+    const service = new FootballProviderEntityService(
+      { getClient: () => ({ from: () => q, rpc }) } as never,
+      {} as never,
+    );
+    const refs = teams.map(({ id }) => ({ entityType: "team" as const, entityId: id }));
+    await service.getMany(refs);
+    expect(rpc).not.toHaveBeenCalled();
+    const result = await service.getMany(refs, { recentLeagues: true });
+    expect(rpc).toHaveBeenCalledTimes(2);
+    expect(rpc.mock.calls.flatMap(([, args]) => args.p_team_ids)).toEqual(teams.map((t) => t.id));
+    expect(result.size).toBe(100);
+    expect(result.get("team:1")).not.toHaveProperty("recentLeague");
+    expect(result.get("team:100")).toMatchObject({
+      recentLeague: { name: "Premier League", country: "Ghana" },
+    });
+  });
   it("resends the identical saved query once through PostgREST after a transient JWT failure", async () => {
     const fetch = vi
       .fn<typeof globalThis.fetch>()

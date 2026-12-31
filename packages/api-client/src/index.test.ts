@@ -158,6 +158,17 @@ describe("Orval Goal API client", () => {
     );
   });
 
+  it.each(["FAVORITES_FULL", "MATCH_FOLLOWS_FULL", "RATE_LIMITED"])(
+    "preserves %s from the API",
+    async (code) => {
+      const error = { message: "Limit", code, requestId: "0198b135-d9d0-7000-8000-000000000001" };
+      configureGoalApi({
+        baseUrl: "https://api.goal.co.th",
+        fetcher: vi.fn().mockResolvedValue(Response.json({ error }, { status: 429 })),
+      });
+      await expect(listMyFavorites()).rejects.toMatchObject({ code, status: 429 });
+    },
+  );
   it("rejects a non-standard API error body", async () => {
     configureGoalApi({
       baseUrl: "https://api.goal.co.th",

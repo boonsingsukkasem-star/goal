@@ -1,6 +1,11 @@
 "use client";
 
-import { addMyFavorite, listMyFavorites, removeMyFavorite } from "@goal-app/api-client";
+import {
+  ApiRequestError,
+  addMyFavorite,
+  listMyFavorites,
+  removeMyFavorite,
+} from "@goal-app/api-client";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
@@ -53,6 +58,7 @@ function FavoriteToggle({
   const [active, setActive] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [full, setFull] = useState(false);
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
@@ -91,13 +97,15 @@ function FavoriteToggle({
   const toggle = async () => {
     setBusy(true);
     setFailed(false);
+    setFull(false);
     try {
       const result = active
         ? await removeMyFavorite(entityType, entityId)
         : await addMyFavorite(entityType, entityId);
       setActive(result.active);
-    } catch {
-      setFailed(true);
+    } catch (error) {
+      if (error instanceof ApiRequestError && error.code === "FAVORITES_FULL") setFull(true);
+      else setFailed(true);
     } finally {
       setBusy(false);
     }
@@ -114,6 +122,14 @@ function FavoriteToggle({
       >
         {busy ? "กำลังบันทึก…" : active ? "★ อยู่ในรายการโปรด" : "☆ เพิ่มในรายการโปรด"}
       </Button>
+      {full && (
+        <span role="status" className="text-sm text-muted-foreground">
+          รายการโปรดครบ 100 รายการแล้ว ลบรายการเดิมก่อนเพิ่มใหม่{" "}
+          <Link className="text-primary underline" href="/community">
+            จัดการรายการโปรด
+          </Link>
+        </span>
+      )}
       {failed && <span className="text-sm text-destructive">บันทึกไม่สำเร็จ กรุณาลองใหม่</span>}
     </div>
   );

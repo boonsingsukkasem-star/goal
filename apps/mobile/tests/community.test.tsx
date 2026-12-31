@@ -317,6 +317,28 @@ describe("CommunityScreen", () => {
     await fireEvent.press(screen.getByText("SAVE PREFERENCES"));
     expect(save).toHaveBeenCalledWith({ quietHoursEnabled: false });
   });
+  it("distinguishes same-name leagues and removes only the unavailable profile", async () => {
+    const entries = ["England", "Wales"].map((country, i) => ({
+      ...team,
+      entityType: "league" as const,
+      entityId: i + 1,
+      name: "Premier League",
+      country,
+    }));
+    favorites
+      .mockResolvedValueOnce({ data: [...entries, { ...team, unavailable: true }] })
+      .mockResolvedValueOnce({ data: entries });
+    jest
+      .mocked(goalApi.removeMyFavorite)
+      .mockResolvedValueOnce({ active: false, entityId: 24, entityType: "team" });
+    const screen = await renderRouter(routes, { initialUrl: "/?language=en" });
+    expect(screen.getByText("Premier League · England")).toBeTruthy();
+    expect(screen.getByText("Premier League · Wales")).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText(/Remove .*#24.*unavailable/i));
+    expect(goalApi.removeMyFavorite).toHaveBeenCalledWith("team", 24);
+    expect(screen.queryByText(/#24/)).toBeNull();
+    expect(screen.getByText("Premier League · Wales")).toBeTruthy();
+  });
   it("preserves English when opening a favorite team", async () => {
     jest.mocked(goalApi.listMyFavorites).mockResolvedValueOnce({
       data: [
@@ -457,6 +479,18 @@ describe("CommunityScreen", () => {
     const screen = await renderRouter(routes);
     await fireEvent.press(screen.getByText(/อ่านข่าว/));
     expect(screen.getByText("NEWS FEED")).toBeTruthy();
+  });
+  it.each([
+    ["inbox", "Notification history"],
+    ["follows", "Followed matches"],
+  ])("jumps to %s only on initial layout", async (section, title) => {
+    const screen = await renderRouter(routes, { initialUrl: "/?language=en&section=" + section });
+    const scroll = jest.spyOn(ScrollView.prototype, "scrollTo").mockImplementation(() => {});
+    await fireEvent(screen.getByText(title), "layout", { nativeEvent: { layout: { y: 640 } } });
+    expect(scroll).toHaveBeenCalledWith({ y: 640, animated: false });
+    scroll.mockClear();
+    await fireEvent(screen.getByText(title), "layout", { nativeEvent: { layout: { y: 720 } } });
+    expect(scroll).not.toHaveBeenCalled();
   });
   it("keeps the inbox and alerts usable without any push configuration", async () => {
     mockStatus = "inbox-only";

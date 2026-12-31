@@ -12,32 +12,34 @@ export function FavoriteChip({
   variant = "square",
 }: {
   busy?: boolean;
-  href: string;
+  href?: string;
   label: string;
   onRemove: () => void;
   variant?: "pill" | "square";
 }) {
+  const textStyle = cn(
+    "min-w-0 [overflow-wrap:anywhere]",
+    variant === "pill"
+      ? "px-3 py-1.5 text-sm"
+      : "px-3 py-2 font-label text-xs font-bold tracking-[0.08em] uppercase",
+  );
   return (
     <div
       className={cn(
-        "group flex items-center overflow-hidden border border-border transition-colors hover:border-primary",
+        "group flex max-w-full items-center overflow-hidden border border-border transition-colors hover:border-primary",
         variant === "pill" ? "rounded-full" : "bg-surface-elevated",
       )}
     >
-      <Link
-        className={cn(
-          "group-hover:text-primary",
-          variant === "pill"
-            ? "px-3 py-1.5 text-sm"
-            : "px-3 py-2 font-label text-xs font-bold tracking-[0.08em] uppercase",
-        )}
-        href={href}
-      >
-        {label}
-      </Link>
+      {href ? (
+        <Link className={cn(textStyle, "hover:text-primary")} href={href}>
+          {label}
+        </Link>
+      ) : (
+        <span className={cn(textStyle, "text-muted-foreground")}>{label}</span>
+      )}
       <Button
         aria-label={`เลิกติดตาม ${label}`}
-        className="h-auto self-stretch rounded-none border-l border-border px-2.5 text-muted-foreground hover:bg-transparent hover:text-destructive"
+        className="h-auto shrink-0 self-stretch rounded-none border-l border-border px-2.5 text-muted-foreground hover:bg-transparent hover:text-destructive"
         disabled={busy}
         onClick={onRemove}
         size="icon-sm"

@@ -1,4 +1,4 @@
-import { Type } from "class-transformer";
+import { Transform, Type } from "class-transformer";
 import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
 import { IsBoolean, IsIn, IsInt, IsOptional, Max, Min } from "class-validator";
 
@@ -7,10 +7,13 @@ export class FavoriteEntityParamsDto {
   @IsIn(["team", "player", "league"])
   entityType!: "team" | "player" | "league";
 
-  @ApiProperty({ minimum: 1, type: Number })
-  @Type(() => Number)
+  @ApiProperty({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER, type: Number })
+  @Transform(({ value }) =>
+    typeof value === "string" && /^\d+$/.test(value) ? Number(value) : value,
+  )
   @IsInt()
   @Min(1)
+  @Max(Number.MAX_SAFE_INTEGER)
   entityId!: number;
 }
 

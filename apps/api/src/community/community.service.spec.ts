@@ -94,18 +94,16 @@ function service(
 
 describe("CommunityService", () => {
   it("returns only the authenticated feed's matching favorite player IDs", async () => {
-    const rpc = vi
-      .fn()
-      .mockResolvedValue({
-        data: [
-          {
-            fixture_id: 42,
-            reasons: ["favorite_player", "followed_match"],
-            favorite_player_ids: [22, 45],
-          },
-        ],
-        error: null,
-      });
+    const rpc = vi.fn().mockResolvedValue({
+      data: [
+        {
+          fixture_id: 42,
+          reasons: ["favorite_player", "followed_match"],
+          favorite_player_ids: [22, 45],
+        },
+      ],
+      error: null,
+    });
     const result = await service(rpc).getPersonalizedFeed(20, principal);
     expect(rpc).toHaveBeenCalledWith("get_my_fixture_feed", { p_limit: 20 });
     expect(result.data).toMatchObject([
@@ -201,6 +199,46 @@ describe("CommunityService", () => {
     ]);
   });
 
+  it("keeps catalog context and allows removing a missing favorite without a profile", async () => {
+    const rows = ["league", "team", "player", "team"].map((entity_type, index) => ({
+      created_at: "2026-09-07T10:00:00.000Z",
+      entity_type,
+      entity_id: index + 1,
+    }));
+    const recentLeague = { name: "Premier League", country: "Belarus" };
+    const resolve = vi
+      .fn()
+      .mockResolvedValueOnce({
+        entityType: "league",
+        id: 1,
+        name: "Premier League",
+        country: "England",
+        imageUrl: null,
+      })
+      .mockResolvedValueOnce({
+        entityType: "team",
+        id: 2,
+        name: "Arsenal",
+        recentLeague,
+        imageUrl: null,
+      })
+      .mockResolvedValueOnce({
+        entityType: "player",
+        id: 3,
+        displayName: "Alex",
+        dateOfBirth: "1998-10-02",
+        imageUrl: null,
+      })
+      .mockResolvedValueOnce(undefined);
+    const { data } = await service(vi.fn(), rows, resolve).listFavorites(principal);
+    expect(data).toMatchObject([
+      { entityId: 1, country: "England" },
+      { entityId: 2, recentLeague },
+      { entityId: 3, birthYear: 1998 },
+      { entityId: 4, entityType: "team", unavailable: true, imageUrl: null },
+    ]);
+    expect(data[2]).not.toHaveProperty("dateOfBirth");
+  });
   it("maps only anonymous aggregate supporter totals", async () => {
     const rpc = vi.fn().mockResolvedValue({
       error: null,

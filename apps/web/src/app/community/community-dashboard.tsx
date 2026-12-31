@@ -27,7 +27,7 @@ import {
   type PersonalizedFeedResponse,
   type UpdateNotificationPreferencesDto,
 } from "@goal-app/api-client";
-import { communityMatchInfo, leagueLabel } from "@goal-app/config";
+import { communityMatchInfo, leagueLabel, favoriteLabel } from "@goal-app/config";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
@@ -174,6 +174,10 @@ function PersonalDashboard() {
 
   useEffect(() => {
     if (!loaded) return;
+    const section = window.location.hash.slice(1);
+    if (section === "followed-matches" || section === "notification-history") {
+      document.getElementById(section)?.focus();
+    }
     const label = "ประวัติการแจ้งเตือน";
     const visible = () => document.visibilityState !== "hidden";
     const inbox = watchNotificationHistory(
@@ -341,9 +345,13 @@ function PersonalDashboard() {
               favorites.map((favorite) => (
                 <FavoriteChip
                   busy={busy}
-                  href={`/${favorite.entityType}/${favorite.entityId}`}
+                  href={
+                    favorite.unavailable
+                      ? undefined
+                      : `/${favorite.entityType}/${favorite.entityId}`
+                  }
                   key={`${favorite.entityType}-${favorite.entityId}`}
-                  label={favorite.name}
+                  label={favoriteLabel(favorite, false)}
                   onRemove={() =>
                     void run(async () => {
                       await removeMyFavorite(favorite.entityType, favorite.entityId);
@@ -366,7 +374,7 @@ function PersonalDashboard() {
         </CardContent>
       </Card>
 
-      <Card>
+      <Card id="followed-matches" tabIndex={-1} className="scroll-mt-24">
         <CardHeader>
           <CardTitle>แมตช์ที่ Follow</CardTitle>
         </CardHeader>

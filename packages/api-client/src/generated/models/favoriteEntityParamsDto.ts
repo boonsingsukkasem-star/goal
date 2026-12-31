@@ -9,6 +9,9 @@ import type { FavoriteEntityParamsDtoEntityType } from "./favoriteEntityParamsDt
 
 export interface FavoriteEntityParamsDto {
   entityType: FavoriteEntityParamsDtoEntityType;
-  /** @minimum 1 */
+  /**
+   * @minimum 1
+   * @maximum 9007199254740991
+   */
   entityId: number;
 }

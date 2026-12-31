@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
+import { ApiRequestError } from "@goal-app/api-client";
 import { canCheer } from "@goal-app/config";
 import { MatchCommunityPanel } from "./match-community-panel";
 
@@ -12,7 +13,8 @@ const api = vi.hoisted(() => ({
   follow: vi.fn(),
 }));
 vi.mock("@/components/community/use-community-user", () => ({ useCommunityUser: api.user }));
-vi.mock("@goal-app/api-client", () => ({
+vi.mock("@goal-app/api-client", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   listMyMatchFollows: async () => ({ data: [] }),
   followMatch: api.follow,
 }));
@@ -40,6 +42,29 @@ describe("MatchCommunityPanel", () => {
     } finally {
       act(() => root.unmount());
       api.user.mockReturnValue(null);
+      vi.unstubAllGlobals();
+    }
+  });
+  it("shows how to free a match slot without confirming the follow", async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    api.user.mockReturnValue("fan");
+    api.follow.mockRejectedValueOnce(new ApiRequestError("limit", 429, "MATCH_FOLLOWS_FULL"));
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    try {
+      await act(async () =>
+        root.render(
+          <MatchCommunityPanel fixtureId={42} startsAt="2020-01-01T02:00:00Z" teams={[]} />,
+        ),
+      );
+      await act(async () => host.querySelector("button")!.click());
+      expect(host.textContent).toContain("200 แมตช์");
+      expect(host.querySelector('a[href="/community#followed-matches"]')).toBeTruthy();
+      expect(host.textContent).not.toContain("Following ✓");
+    } finally {
+      act(() => root.unmount());
+      api.user.mockReturnValue(null);
+      api.follow.mockReset();
       vi.unstubAllGlobals();
     }
   });

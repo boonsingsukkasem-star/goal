@@ -21,6 +21,29 @@ export function teamContext(team: { country?: string; recentLeague?: LeagueLabel
   return [en ? "Recent league" : "ลีกล่าสุด", leagueLabel(team.recentLeague)].join(" · ");
 }
 
+type FavoriteLabel = {
+  name: string;
+  entityType: "team" | "league" | "player";
+  entityId: number;
+  country?: string;
+  recentLeague?: LeagueLabel;
+  birthYear?: number;
+  unavailable?: boolean;
+};
+
+export function favoriteLabel(item: FavoriteLabel, en: boolean) {
+  if (item.unavailable) {
+    const kind = { team: "ทีม", league: "ลีก", player: "นักเตะ" }[item.entityType];
+    return en
+      ? `${item.entityType} #${item.entityId} · Profile unavailable`
+      : `${kind} #${item.entityId} · ไม่มีโปรไฟล์`;
+  }
+  if (item.entityType === "league") return leagueLabel(item);
+  if (item.entityType === "team")
+    return [item.name, teamContext(item, en)].filter(Boolean).join(" · ");
+  return item.birthYear ? `${item.name} · ${en ? "Born" : "เกิดปี"} ${item.birthYear}` : item.name;
+}
+
 interface TeamFormFixture {
   id: number;
   startsAt: string;

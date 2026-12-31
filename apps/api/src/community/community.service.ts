@@ -1,11 +1,4 @@
-import {
-  Inject,
-  Injectable,
-  HttpException,
-  HttpStatus,
-  NotFoundException,
-  ServiceUnavailableException,
-} from "@nestjs/common";
+import { Inject, Injectable, NotFoundException, ServiceUnavailableException } from "@nestjs/common";
 import {
   fanHeatmapResponseSchema,
   favoriteMutationResponseSchema,
@@ -17,6 +10,7 @@ import {
 } from "@goal-app/contracts";
 
 import type { AuthPrincipal } from "../auth/auth-principal";
+import { ResourceLimitException } from "../common/http/resource-limit.exception";
 import { SupabaseAdminService } from "../auth/supabase-admin.service";
 import { SupabaseUserService } from "../auth/supabase-user.service";
 import { FootballProviderEntityService } from "../football/football-provider-entity.service";
@@ -50,23 +44,43 @@ export class CommunityService {
         entityId: Number(row.entity_id),
         entityType: row.entity_type as FavoriteEntityType,
       })),
+      { recentLeagues: true },
     );
     return favoritesResponseSchema.parse({
-      data: rows.flatMap((row) => {
+      data: rows.map((row) => {
         const entityType = row.entity_type as FavoriteEntityType;
         const entityId = Number(row.entity_id);
         const entity = entities.get(`${entityType}:${entityId}`);
-        return entity
-          ? [
-              {
-                createdAt: new Date(String(row.created_at)).toISOString(),
-                entityId,
-                entityType,
-                imageUrl: entity.imageUrl,
-                name: entity.entityType === "player" ? entity.displayName : entity.name,
-              },
-            ]
-          : [];
+        const reference = {
+          createdAt: new Date(String(row.created_at)).toISOString(),
+          entityId,
+          entityType,
+        };
+        // A deleted catalog entry still counts toward the member's limit.
+        // Preserve its reference so it can be removed without a profile lookup.
+        if (!entity)
+          return {
+            ...reference,
+            unavailable: true,
+            imageUrl: null,
+            name: `${entityType} #${entityId}`,
+          };
+        if (entity.entityType === "player") {
+          return {
+            ...reference,
+            imageUrl: entity.imageUrl,
+            name: entity.displayName,
+            ...(entity.dateOfBirth && { birthYear: Number(entity.dateOfBirth.slice(0, 4)) }),
+          };
+        }
+        return {
+          ...reference,
+          name: entity.name,
+          imageUrl: entity.imageUrl,
+          ...(entity.country && { country: entity.country }),
+          ...(entity.entityType === "team" &&
+            entity.recentLeague && { recentLeague: entity.recentLeague }),
+        };
       }),
     });
   }
@@ -85,7 +99,7 @@ export class CommunityService {
       p_user_id: principal.userId,
     });
     if (error?.code === "P0001") {
-      throw new HttpException("Favorite limit reached", HttpStatus.TOO_MANY_REQUESTS);
+      throw new ResourceLimitException("FAVORITES_FULL");
     }
     if (error) this.unavailable();
     return favoriteMutationResponseSchema.parse({ active, entityId, entityType });
@@ -133,7 +147,7 @@ export class CommunityService {
     });
     if (error?.code === "P0002") throw new NotFoundException("Fixture not found");
     if (error?.code === "P0001") {
-      throw new HttpException("Match follow limit reached", HttpStatus.TOO_MANY_REQUESTS);
+      throw new ResourceLimitException("MATCH_FOLLOWS_FULL");
     }
     if (error) this.unavailable();
     const row = ((data ?? []) as DataRow[])[0];

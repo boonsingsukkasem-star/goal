@@ -4,6 +4,7 @@ import type { ApiErrorCode, ApiErrorResponse } from "@goal-app/contracts";
 import type { Response } from "express";
 
 import type { RequestWithContext } from "./request-context";
+import { ResourceLimitException } from "./resource-limit.exception";
 
 const statusToCode: Partial<Record<number, ApiErrorCode>> = {
   [HttpStatus.BAD_REQUEST]: "BAD_REQUEST",
@@ -42,7 +43,10 @@ export class ApiExceptionFilter implements ExceptionFilter {
     const response = context.getResponse<Response>();
     const isHttpException = exception instanceof HttpException;
     const status = isHttpException ? exception.getStatus() : HttpStatus.INTERNAL_SERVER_ERROR;
-    const code = statusToCode[status] ?? "INTERNAL_ERROR";
+    const code =
+      exception instanceof ResourceLimitException
+        ? exception.code
+        : (statusToCode[status] ?? "INTERNAL_ERROR");
     const publicMessage = isHttpException
       ? extractExceptionMessage(exception)
       : { message: "An unexpected error occurred" };

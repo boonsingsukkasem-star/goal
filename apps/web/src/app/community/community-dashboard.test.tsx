@@ -77,6 +77,17 @@ function button(name: string) {
   return [...document.querySelectorAll("button")].find((item) => item.textContent === name)!;
 }
 
+it("focuses the followed list once the requested section has loaded", async () => {
+  const previous = window.location.href;
+  try {
+    window.history.replaceState(null, "", "#followed-matches");
+    await act(async () => root.render(<CommunityDashboard />));
+    expect(document.activeElement?.id).toBe("followed-matches");
+  } finally {
+    window.history.replaceState(null, "", previous);
+  }
+});
+
 it("updates scores without touching preferences and cancels reads before an unfollow", async () => {
   vi.useFakeTimers();
   const fixture = {
@@ -477,4 +488,27 @@ it("retains confirmed removals and unrelated feed reasons on partial reload fail
   expect(document.querySelector('a[href="/team/24"]')).toBeNull();
   expect(document.querySelector('a[href="/match/23"]')).toBeNull();
   expect(button("ลองใหม่")).toBeDefined();
+});
+
+it("keeps the two Arsenal destinations distinct and lets users remove a missing profile", async () => {
+  const clubs = ["Belarus", "England"].map((country, i) => ({
+    entityType: "team",
+    entityId: i + 1,
+    name: "Arsenal",
+    recentLeague: { name: "Premier League", country },
+  }));
+  api.favorites
+    .mockResolvedValueOnce({
+      data: [...clubs, { entityType: "team", entityId: 3, name: "Team #3", unavailable: true }],
+    })
+    .mockResolvedValue({ data: clubs });
+  await act(async () => root.render(<CommunityDashboard />));
+  expect(document.querySelector('a[href="/team/1"]')?.textContent).toContain("Belarus");
+  expect(document.querySelector('a[href="/team/2"]')?.textContent).toContain("England");
+  expect(document.querySelector('a[href="/team/3"]')).toBeNull();
+  const remove = document.querySelector<HTMLButtonElement>('button[aria-label*="#3"]')!;
+  expect(remove.getAttribute("aria-label")).toContain("ไม่มีโปรไฟล์");
+  await act(async () => remove.click());
+  expect(api.remove).toHaveBeenCalledExactlyOnceWith("team", 3);
+  expect(document.querySelector('a[href="/team/2"]')).not.toBeNull();
 });

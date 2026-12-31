@@ -1,5 +1,5 @@
 import { authHref } from "@/lib/football-links";
-import type { FanHeatmapResponse } from "@goal-app/api-client";
+import { ApiRequestError, type FanHeatmapResponse } from "@goal-app/api-client";
 import { canCheer, nextCheerBoundary } from "@goal-app/config";
 import { Link, useIsFocused } from "expo-router";
 import { useEffect, useRef, useState } from "react";
@@ -46,8 +46,11 @@ function FanPanel({
   const [busy, setBusy] = useState(false);
   const [heatmapFailed, setHeatmapFailed] = useState(false);
   const [heatmap, setHeatmap] = useState<FanHeatmapResponse | null>(null);
+  const [full, setFull] = useState(false);
   const [following, setFollowing] = useState(false);
   const [selectedTeam, setSelectedTeam] = useState<number | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const followVersion = useRef(0);
   const [message, setMessage] = useState<string | null>(null);
 
   useEffect(() => {
@@ -73,6 +76,8 @@ function FanPanel({
   useEffect(() => {
     if (!focused || !userId) return;
     setChecking(true);
+    setNotice(null);
+    setFull(false);
     setFailed(false);
     let active = true;
     void goalApi
@@ -84,6 +89,7 @@ function FanPanel({
       .finally(() => active && setChecking(false));
     return () => {
       active = false;
+      followVersion.current++;
     };
   }, [fixtureId, focused, retry, userId]);
 
@@ -170,64 +176,72 @@ function FanPanel({
 
   async function toggleFollow() {
     if (!userId) return;
+    setFull(false);
     if (failed) {
       setRetry((n) => n + 1);
       return;
     }
+    const version = ++followVersion.current;
+    setNotice(null);
     setBusy(true);
     setMessage(null);
     try {
       const result = following
         ? await goalApi.unfollowMatch(fixtureId)
         : await goalApi.followMatch(fixtureId, {});
+      if (version !== followVersion.current) return;
       setFollowing(result.active);
       if (!result.active || !result.follow?.notificationsEnabled) return;
-    } catch {
-      setMessage(en ? "Could not update match following." : "อัปเดตการ Follow ไม่สำเร็จ");
+    } catch (error) {
+      if (version !== followVersion.current) return;
+      if (error instanceof ApiRequestError && error.code === "MATCH_FOLLOWS_FULL") setFull(true);
+      else setMessage(en ? "Could not update match following." : "อัปเดตการ Follow ไม่สำเร็จ");
       return;
     } finally {
       setBusy(false);
     }
     try {
       const push = await registerPushAfterFollow(userId);
+      if (version !== followVersion.current) return;
       if (push === "inbox-only")
-        setMessage(
+        setNotice(
           en
             ? "Following match. Open Community to see alerts in your inbox."
             : "ติดตามแมตช์แล้ว ดูการแจ้งเตือนได้ในชุมชน",
         );
       else if (push === "delivery-unavailable")
-        setMessage(
+        setNotice(
           en
             ? "Following match. The server cannot send notifications yet."
             : "ติดตามแมตช์แล้ว เซิร์ฟเวอร์ยังส่งการแจ้งเตือนมายังอุปกรณ์ไม่ได้",
         );
       else if (push === "channel-blocked")
-        setMessage(
+        setNotice(
           en
             ? "Following match. Turn on Match updates in Android notification settings."
             : "ติดตามแมตช์แล้ว เปิดช่อง Match updates ในการตั้งค่าการแจ้งเตือนของ Android เพื่อรับข้อความ",
         );
       else if (push === "denied" || push === "not-requested")
-        setMessage(
+        setNotice(
           en
             ? "Following match. Allow notifications on your device."
             : "ติดตามแมตช์แล้ว กรุณาเปิดสิทธิ์การแจ้งเตือนบนอุปกรณ์",
         );
       else if (push === "disabled")
-        setMessage(
+        setNotice(
           en
             ? "Following match. Notifications are disabled on this device."
             : "ติดตามแมตช์แล้ว คุณปิดการแจ้งเตือนบนอุปกรณ์นี้ไว้",
         );
       else if (push === "unsupported")
-        setMessage(
+        setNotice(
           en
             ? "Following match. This build does not support push notifications."
             : "ติดตามแมตช์แล้ว แอปเวอร์ชันนี้ไม่รองรับการแจ้งเตือนแบบ Push",
         );
     } catch {
-      setMessage(
+      if (version !== followVersion.current) return;
+      setNotice(
         en
           ? "Following match. Push registration failed."
           : "Follow สำเร็จ แต่ลงทะเบียน Push notification ไม่สำเร็จ",
@@ -341,6 +355,37 @@ function FanPanel({
           );
         })}
       </View>
+      {full && (
+        <>
+          <Text accessibilityLiveRegion="polite" className="mt-4 font-body-thai text-sm text-muted">
+            {en
+              ? "You follow 200 matches. Unfollow one before adding another."
+              : "ติดตามครบ 200 แมตช์แล้ว เลิกติดตามแมตช์เดิมก่อนเพิ่มใหม่"}
+          </Text>
+          <Link
+            className="py-3 font-body-thai text-sm text-primary"
+            href={en ? "/community?language=en&section=follows" : "/community?section=follows"}
+          >
+            {en ? "Manage followed matches" : "จัดการแมตช์ที่ติดตาม"}
+          </Link>
+        </>
+      )}
+      {following && notice && (
+        <>
+          <Text
+            accessibilityLiveRegion="polite"
+            className="mt-4 font-body-thai text-sm text-foreground"
+          >
+            {notice}
+          </Text>
+          <Link
+            className="py-3 font-body-thai text-sm text-primary"
+            href={en ? "/community?language=en&section=inbox" : "/community?section=inbox"}
+          >
+            {en ? "Open inbox" : "เปิดกล่องแจ้งเตือน"}
+          </Link>
+        </>
+      )}
       {message && <Text className="mt-4 font-body-thai text-sm text-destructive">{message}</Text>}
     </View>
   );

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   communityMatchInfo,
+  favoriteLabel,
   teamContext,
   leagueLabel,
   canCheer,
@@ -12,6 +13,13 @@ import {
   nextCheerBoundary,
   shootoutLabel,
 } from "./index";
+
+it("keeps older favorites readable and identifies missing entries without a live profile", () => {
+  const player = { entityType: "player" as const, entityId: 44, name: "Alex" };
+  expect(favoriteLabel(player, true)).toBe("Alex");
+  expect(favoriteLabel({ ...player, birthYear: 1999 }, false)).toBe("Alex · เกิดปี 1999");
+  expect(favoriteLabel({ ...player, unavailable: true }, false)).toBe("นักเตะ #44 · ไม่มีโปรไฟล์");
+});
 
 it("distinguishes a club country from its latest recorded league", () => {
   const recentLeague = { name: "Premier League", country: "England" };

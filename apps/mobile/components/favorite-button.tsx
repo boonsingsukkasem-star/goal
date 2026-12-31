@@ -1,5 +1,6 @@
 import { authHref } from "@/lib/football-links";
-import { router, useIsFocused } from "expo-router";
+import { ApiRequestError } from "@goal-app/api-client";
+import { Link, router, useIsFocused } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 
@@ -37,6 +38,7 @@ function FavoriteControl({
   const [active, setActive] = useState(false);
   const saving = useRef(false);
   const [busy, setBusy] = useState(false);
+  const [full, setFull] = useState(false);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
@@ -44,6 +46,7 @@ function FavoriteControl({
     if (!focused || saving.current) return;
     setActive(false);
     setFailed(false);
+    setFull(false);
     if (!signedIn) return;
     setFetching(true);
     let mounted = true;
@@ -77,13 +80,15 @@ function FavoriteControl({
     saving.current = true;
     setBusy(true);
     setFailed(false);
+    setFull(false);
     try {
       const result = active
         ? await goalApi.removeMyFavorite(entityType, entityId)
         : await goalApi.addMyFavorite(entityType, entityId);
       setActive(result.active);
-    } catch {
-      setFailed(true);
+    } catch (error) {
+      if (error instanceof ApiRequestError && error.code === "FAVORITES_FULL") setFull(true);
+      else setFailed(true);
     } finally {
       saving.current = false;
       setBusy(false);
@@ -124,6 +129,21 @@ function FavoriteControl({
                     : "☆ เพิ่มในรายการโปรด"}
         </Text>
       </Pressable>
+      {full && (
+        <>
+          <Text accessibilityLiveRegion="polite" className="mt-2 font-body-thai text-sm text-muted">
+            {en
+              ? "You have 100 favorites. Remove one before adding another."
+              : "รายการโปรดครบ 100 รายการแล้ว ลบรายการเดิมก่อนเพิ่มใหม่"}
+          </Text>
+          <Link
+            className="py-3 font-body-thai text-sm text-primary"
+            href={en ? "/community?language=en" : "/community"}
+          >
+            {en ? "Manage favorites" : "จัดการรายการโปรด"}
+          </Link>
+        </>
+      )}
       {failed && (
         <Text className="mt-2 font-body-thai text-sm text-destructive">
           {en

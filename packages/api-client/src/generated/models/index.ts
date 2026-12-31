@@ -56,6 +56,7 @@ export * from "./favoriteMutationResponseEntityType";
 export * from "./favoritesResponse";
 export * from "./favoritesResponseDataItem";
 export * from "./favoritesResponseDataItemEntityType";
+export * from "./favoritesResponseDataItemRecentLeague";
 export * from "./fixtureListQueryDto";
 export * from "./fixtureListQueryDtoOrder";
 export * from "./fixtureListQueryDtoStatus";

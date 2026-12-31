@@ -1,3 +1,4 @@
+import { ApiRequestError } from "@goal-app/api-client";
 import { Stack, router } from "expo-router";
 import { it, expect, jest } from "@jest/globals";
 import { act, fireEvent, renderRouter } from "expo-router/testing-library";
@@ -80,4 +81,18 @@ it("ignores a stale refocus read while saving and uses the confirmed server stat
   await fireEvent.press(screen.getByText("★ In favorites"));
   expect(goalApi.removeMyFavorite).toHaveBeenCalledWith("team", 19);
   expect(screen.getByText("☆ Add to favorites")).toBeTruthy();
+});
+
+it("offers a way to manage a full list without treating a transient rate limit as a full list", async () => {
+  const add = jest.mocked(goalApi.addMyFavorite);
+  add
+    .mockRejectedValueOnce(new ApiRequestError("limit", 429, "FAVORITES_FULL"))
+    .mockRejectedValueOnce(new ApiRequestError("slow down", 429, "RATE_LIMITED"));
+  const screen = await renderRouter({ index: Profile });
+  await fireEvent.press(await screen.findByText("☆ Add to favorites"));
+  expect(screen.getByText(/100 favorites/)).toBeTruthy();
+  expect(screen.getByText("Manage favorites")).toBeTruthy();
+  await fireEvent.press(screen.getByText("☆ Add to favorites"));
+  expect(screen.queryByText("Manage favorites")).toBeNull();
+  expect(screen.getByText("Retry")).toBeTruthy();
 });

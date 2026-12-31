@@ -1,4 +1,4 @@
-import { communityMatchInfo, leagueLabel } from "@goal-app/config";
+import { communityMatchInfo, favoriteLabel, leagueLabel } from "@goal-app/config";
 import { semanticColors } from "@goal-app/design-tokens";
 import {
   communityMatchName,
@@ -174,6 +174,13 @@ function CommunityDashboard({
   });
   const scroll = useRef<ScrollView>(null);
   const inboxY = useRef(0);
+  const { section } = useLocalSearchParams<{ section?: string }>();
+  const openedSection = useRef<string | null>(null);
+  function openSection(name: "inbox" | "follows", y: number) {
+    if (name !== section || openedSection.current === section || !scroll.current) return;
+    openedSection.current = section;
+    scroll.current.scrollTo({ y, animated: false });
+  }
   const pageRequest = useRef<AbortController | null>(null);
   const [saved, setSaved] = useState<NotificationPreferences | null>(null);
   const [draft, setDraft] = useState<UpdateNotificationPreferencesDto>({});
@@ -479,55 +486,68 @@ function CommunityDashboard({
                     {en ? "No favorites yet" : "ยังไม่มีรายการโปรด"}
                   </Text>
                 ) : (
-                  favorites.map((favorite) => (
-                    <View
-                      className="flex-row items-center overflow-hidden rounded-full border border-border"
-                      key={`${favorite.entityType}-${favorite.entityId}`}
-                    >
-                      <Link
-                        className="px-3 py-2 font-label text-sm text-foreground"
-                        href={
-                          favorite.entityType === "team"
-                            ? teamHref(favorite.entityId, en)
-                            : favorite.entityType === "player"
-                              ? playerHref(favorite.entityId, en)
-                              : leagueHref(favorite.entityId, en)
-                        }
+                  favorites.map((favorite) => {
+                    const label = favoriteLabel(favorite, en);
+                    return (
+                      <View
+                        className="max-w-full flex-row items-center overflow-hidden rounded-lg border border-border"
+                        key={`${favorite.entityType}-${favorite.entityId}`}
                       >
-                        {favorite.name}
-                      </Link>
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={
-                          en
-                            ? `Remove ${favorite.name} from favorites`
-                            : `ลบ ${favorite.name} จากรายการโปรด`
-                        }
-                        className="border-l border-border px-3 py-2"
-                        disabled={busy}
-                        onPress={() =>
-                          void perform(async () => {
-                            await goalApi.removeMyFavorite(favorite.entityType, favorite.entityId);
-                            setFavorites((rows) =>
-                              rows.filter(
-                                (row) =>
-                                  row.entityType !== favorite.entityType ||
-                                  row.entityId !== favorite.entityId,
-                              ),
-                            );
-                            setFeed((rows) => feedAfterRemoval(rows, favorite, favorites));
-                          })
-                        }
-                      >
-                        <Text className="font-label text-muted">×</Text>
-                      </Pressable>
-                    </View>
-                  ))
+                        {favorite.unavailable ? (
+                          <Text className="shrink px-3 py-2 font-body-thai text-sm text-muted">
+                            {label}
+                          </Text>
+                        ) : (
+                          <Link
+                            className="shrink px-3 py-2 font-body-thai text-sm text-foreground"
+                            href={
+                              favorite.entityType === "team"
+                                ? teamHref(favorite.entityId, en)
+                                : favorite.entityType === "player"
+                                  ? playerHref(favorite.entityId, en)
+                                  : leagueHref(favorite.entityId, en)
+                            }
+                          >
+                            {label}
+                          </Link>
+                        )}
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={
+                            en ? `Remove ${label} from favorites` : `ลบ ${label} จากรายการโปรด`
+                          }
+                          className="min-h-11 min-w-11 shrink-0 items-center justify-center self-stretch border-l border-border px-3 py-2"
+                          disabled={busy}
+                          onPress={() =>
+                            void perform(async () => {
+                              await goalApi.removeMyFavorite(
+                                favorite.entityType,
+                                favorite.entityId,
+                              );
+                              setFavorites((rows) =>
+                                rows.filter(
+                                  (row) =>
+                                    row.entityType !== favorite.entityType ||
+                                    row.entityId !== favorite.entityId,
+                                ),
+                              );
+                              setFeed((rows) => feedAfterRemoval(rows, favorite, favorites));
+                            })
+                          }
+                        >
+                          <Text className="font-label text-muted">×</Text>
+                        </Pressable>
+                      </View>
+                    );
+                  })
                 )}
               </View>
             </View>
 
-            <View className="mt-4 rounded-lg border border-border bg-surface p-6">
+            <View
+              className="mt-4 rounded-lg border border-border bg-surface p-6"
+              onLayout={(event) => openSection("follows", event.nativeEvent.layout.y)}
+            >
               <Text className="font-headline-thai text-3xl text-foreground">
                 {en ? "Followed matches" : "แมตช์ที่ Follow"}
               </Text>
@@ -740,6 +760,7 @@ function CommunityDashboard({
               className="mt-4 rounded-lg border border-border bg-surface p-6"
               onLayout={(event) => {
                 inboxY.current = event.nativeEvent.layout.y;
+                openSection("inbox", inboxY.current);
               }}
             >
               <Text className="font-headline-thai text-3xl text-foreground">

@@ -1,7 +1,8 @@
-import type { FanHeatmapResponse } from "@goal-app/api-client";
+import { ApiRequestError, type FanHeatmapResponse } from "@goal-app/api-client";
 import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { act, fireEvent, renderRouter } from "expo-router/testing-library";
-import { AppState } from "react-native";
+import { useLocalSearchParams } from "expo-router";
+import { AppState, Text } from "react-native";
 
 import { MatchCommunityPanel } from "@/components/match/match-community-panel";
 import { goalApi } from "@/lib/api";
@@ -35,6 +36,9 @@ function totals(count: number): FanHeatmapResponse {
 function renderMatch(hours: number) {
   const startsAt = new Date(Date.now() + hours * 3_600_000).toISOString();
   return renderRouter({
+    community: function Community() {
+      return <Text>{useLocalSearchParams().section}</Text>;
+    },
     index: () => (
       <MatchCommunityPanel
         fixtureId={42}
@@ -63,6 +67,19 @@ describe("match fan presence", () => {
     jest.useRealTimers();
   });
 
+  it("links a full match list to Community without changing status or requesting push", async () => {
+    jest
+      .mocked(goalApi.followMatch)
+      .mockRejectedValueOnce(new ApiRequestError("limit", 429, "MATCH_FOLLOWS_FULL"));
+    const screen = await renderMatch(25);
+    await fireEvent.press(screen.getByText("FOLLOW"));
+    expect(screen.getByText(/200 แมตช์/)).toBeTruthy();
+    expect(screen.getByText("จัดการแมตช์ที่ติดตาม")).toBeTruthy();
+    expect(screen.getByText("FOLLOW")).toBeTruthy();
+    expect(registerPushAfterFollow).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByText("จัดการแมตช์ที่ติดตาม"));
+    expect(screen.getByText("follows")).toBeTruthy();
+  });
   it.each([null, "disabled", "unsupported", "channel-blocked", "inbox-only"] as const)(
     "follows without claiming unavailable notifications are enabled (%s)",
     async (status) => {
@@ -96,6 +113,10 @@ describe("match fan presence", () => {
                   : /ติดตามแมตช์แล้ว.*ไม่รองรับ/,
           ),
         ).toBeTruthy();
+        if (status === "inbox-only") {
+          await fireEvent.press(screen.getByText("เปิดกล่องแจ้งเตือน"));
+          expect(screen.getByText("inbox")).toBeTruthy();
+        }
       } else expect(registerPushAfterFollow).not.toHaveBeenCalled();
     },
   );

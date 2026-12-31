@@ -9,6 +9,8 @@ export const apiErrorCodeSchema = z.enum([
   "NOT_FOUND",
   "CONFLICT",
   "RATE_LIMITED",
+  "FAVORITES_FULL",
+  "MATCH_FOLLOWS_FULL",
   "INTERNAL_ERROR",
   "SERVICE_UNAVAILABLE",
 ]);
@@ -554,6 +556,10 @@ export type AiComparisonRequestResponse = z.infer<typeof aiComparisonRequestResp
 
 export const favoriteEntityTypeSchema = z.enum(["team", "player", "league"]);
 export const favoriteSchema = z.object({
+  birthYear: z.number().int().optional(),
+  country: footballLeagueSchema.shape.country,
+  recentLeague: footballCatalogTeamSchema.shape.recentLeague,
+  unavailable: z.boolean().optional(),
   createdAt: z.iso.datetime(),
   entityId: z.number().int().positive(),
   entityType: favoriteEntityTypeSchema,

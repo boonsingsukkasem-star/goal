@@ -49,19 +49,25 @@ export class FootballProviderEntityService {
     input: CatalogRequest,
   ): Promise<FootballProviderEntityPage> {
     const page = await this.readPage(kind, input);
-    if (kind !== "team") return page;
-    const ids = page.data.flatMap((item) =>
+    if (kind === "team") await this.addLeagueContext(page.data);
+    return page;
+  }
+
+  private async addLeagueContext(items: FootballCatalogItem[]) {
+    const ids = items.flatMap((item) =>
       item.entityType === "team" && !item.country ? [item.id] : [],
     );
-    if (!ids.length) return page;
-    // Enrich only the visible page. Missing context must never change pagination
-    // or cause a second provider request.
-    const { data, error } = await this.supabase
-      .getClient()
-      .rpc("football_team_recent_leagues", { p_team_ids: ids });
-    if (error || !data?.length) return page;
-    const leagues = new Map<number, Row>(data.map((row: Row) => [Number(row.team_id), row]));
-    for (const item of page.data) {
+    // The RPC accepts 50 IDs per call and a member may have 100 favorites.
+    // Keep unrelated records usable if optional competition data is unavailable.
+    const leagues = new Map<number, Row>();
+    for (let start = 0; start < ids.length; start += 50) {
+      const { data, error } = await this.supabase
+        .getClient()
+        .rpc("football_team_recent_leagues", { p_team_ids: ids.slice(start, start + 50) });
+      if (error || !data?.length) continue;
+      for (const row of data) leagues.set(Number(row.team_id), row);
+    }
+    for (const item of items) {
       const league = leagues.get(item.id);
       if (item.entityType === "team" && !item.country && typeof league?.league_name === "string") {
         item.recentLeague = {
@@ -70,7 +76,6 @@ export class FootballProviderEntityService {
         };
       }
     }
-    return page;
   }
 
   private async readPage(
@@ -251,7 +256,10 @@ export class FootballProviderEntityService {
     if (!data) throw new NotFoundException("Football entity not found");
     return this.map(kind, data);
   }
-  async getMany(references: Array<{ entityId: number; entityType: FootballCatalogEntityType }>) {
+  async getMany(
+    references: Array<{ entityId: number; entityType: FootballCatalogEntityType }>,
+    options?: { recentLeagues: boolean },
+  ) {
     const output = new Map<string, FootballCatalogItem>();
     for (const kind of ["league", "team", "player"] as const) {
       const ids = [
@@ -266,6 +274,7 @@ export class FootballProviderEntityService {
       if (error) throw new ServiceUnavailableException("Football catalog is unavailable");
       for (const row of data ?? []) output.set(`${kind}:${row.id}`, this.map(kind, row));
     }
+    if (options?.recentLeagues) await this.addLeagueContext([...output.values()]);
     return output;
   }
   private map(kind: FootballCatalogEntityType, row: Row) {
