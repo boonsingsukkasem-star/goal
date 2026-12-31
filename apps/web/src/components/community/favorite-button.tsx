@@ -9,6 +9,7 @@ import {
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
+import type { CatalogFilters } from "@/app/explore/catalog-route";
 import { footballHref } from "@/lib/football-links";
 import { Button } from "@/components/ui/button";
 import { useCommunityUser } from "./use-community-user";
@@ -17,16 +18,18 @@ export function FavoriteButton({
   entityId,
   entityType,
   seasonId,
+  filters,
   en = false,
 }: {
   entityId: number;
   entityType: "league" | "player" | "team";
   seasonId?: number;
+  filters?: CatalogFilters;
   en?: boolean;
 }) {
   const userId = useCommunityUser();
   if (userId === null) {
-    const target = footballHref(entityType, entityId, en, seasonId);
+    const target = footballHref(entityType, entityId, en, seasonId, filters);
     const next = target.includes("?") ? encodeURIComponent(target) : target;
     return (
       <Button asChild variant="outline">

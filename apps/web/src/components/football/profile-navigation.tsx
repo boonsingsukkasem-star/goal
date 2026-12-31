@@ -13,7 +13,10 @@ export function ExploreReturn() {
   const { query, types } = catalogFilters(params?.get("q"), params?.get("types"));
   return (
     <Button asChild className="-ml-3 text-xs" variant="ghost">
-      <Link href={`/explore${catalogQuery(query, types)}`} prefetch={false}>
+      <Link
+        href={`/explore${catalogQuery(query, types, params?.get("language") === "en")}`}
+        prefetch={false}
+      >
         <ArrowLeft aria-hidden="true" /> Explore
       </Link>
     </Button>

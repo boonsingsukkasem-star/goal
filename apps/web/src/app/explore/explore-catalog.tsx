@@ -1,6 +1,6 @@
 "use client";
 
-import { catalogEmptyMessage, teamContext } from "@goal-app/config";
+import { catalogEmptyMessage, catalogNotice, teamContext } from "@goal-app/config";
 import {
   exploreFootballCatalog,
   type FootballCatalogResponse,
@@ -31,6 +31,7 @@ import {
   footballCatalogName as itemName,
 } from "@/lib/football-catalog";
 
+import { catalogPreview, previewTypes } from "./catalog-preview";
 import { allTypes, catalogQuery } from "./catalog-route";
 
 const filters = [
@@ -45,18 +46,26 @@ const sourceMeta = (
   </span>
 );
 
-function CatalogSectionAction({ label, onViewAll }: { label: string; onViewAll: () => void }) {
+function CatalogSectionAction({
+  label,
+  en,
+  onViewAll,
+}: {
+  label: string;
+  en: boolean;
+  onViewAll: () => void;
+}) {
   return (
     <div className="flex items-center gap-3">
       {sourceMeta}
       <Button
-        aria-label={`ดู${label}ทั้งหมด`}
+        aria-label={en ? `View all ${label}` : `ดู${label}ทั้งหมด`}
         className="gap-1.5 text-[0.68rem]"
         onClick={onViewAll}
         size="sm"
         variant="link"
       >
-        ดูทั้งหมด
+        {en ? "View all" : "ดูทั้งหมด"}
         <ArrowUpRight aria-hidden="true" className="size-3.5" />
       </Button>
     </div>
@@ -83,13 +92,13 @@ function CatalogMark({ item, size = "md" }: { item: CatalogItem; size?: "lg" | "
   );
 }
 
-function LeagueCard({ item }: { item: LeagueItem }) {
+function LeagueCard({ item, en }: { item: LeagueItem; en: boolean }) {
   return (
     <Link
-      href={itemHref(item)}
+      href={itemHref(item) + catalogQuery("", allTypes, en)}
       className="min-w-0"
       prefetch={false}
-      aria-label={`ดูข้อมูลลีก ${[item.name, item.country].filter(Boolean).join(" · ")}`}
+      aria-label={`${en ? "View league" : "ดูข้อมูลลีก"} ${[item.name, item.country].filter(Boolean).join(" · ")}`}
     >
       <Card className="group relative flex h-full min-h-52 flex-col justify-between overflow-hidden bg-[#121317] p-5 [overflow-wrap:anywhere] transition-colors hover:border-primary">
         <div
@@ -116,13 +125,13 @@ function LeagueCard({ item }: { item: LeagueItem }) {
   );
 }
 
-function TeamCard({ item }: { item: TeamItem }) {
+function TeamCard({ item, en }: { item: TeamItem; en: boolean }) {
   return (
     <Link
-      href={itemHref(item)}
+      href={itemHref(item) + catalogQuery("", allTypes, en)}
       className="min-w-0"
       prefetch={false}
-      aria-label={`ดูข้อมูลสโมสร ${[item.name, teamContext(item, false)].filter(Boolean).join(" · ")}`}
+      aria-label={`${en ? "View team" : "ดูข้อมูลสโมสร"} ${[item.name, teamContext(item, en)].filter(Boolean).join(" · ")}`}
     >
       <Card className="group relative flex h-full min-h-64 flex-col justify-between overflow-hidden bg-[#121317] p-6 [overflow-wrap:anywhere] transition-colors hover:border-primary">
         <div
@@ -144,15 +153,12 @@ function TeamCard({ item }: { item: TeamItem }) {
         <div className="relative mt-8">
           <h3 className="font-headline text-3xl leading-tight uppercase">{item.name}</h3>
           <p className="mt-2 font-label text-[0.68rem] tracking-[0.1em] text-muted-foreground uppercase">
-            {[
-              teamContext(item, false),
-              item.founded ? `Established ${item.founded}` : "Football club",
-            ]
+            {[teamContext(item, en), item.founded ? `Established ${item.founded}` : "Football club"]
               .filter(Boolean)
               .join(" · ")}
           </p>
           <Button asChild className="mt-5 w-full" variant="outline">
-            <span>ดูข้อมูลสโมสร</span>
+            <span>{en ? "View team" : "ดูข้อมูลสโมสร"}</span>
           </Button>
         </div>
       </Card>
@@ -160,13 +166,13 @@ function TeamCard({ item }: { item: TeamItem }) {
   );
 }
 
-function PlayerCard({ item }: { item: PlayerItem }) {
+function PlayerCard({ item, en }: { item: PlayerItem; en: boolean }) {
   return (
     <Link
-      href={itemHref(item)}
+      href={itemHref(item) + catalogQuery("", allTypes, en)}
       className="min-w-0"
       prefetch={false}
-      aria-label={`ดูข้อมูลนักเตะ ${item.displayName}`}
+      aria-label={`${en ? "View player" : "ดูข้อมูลนักเตะ"} ${item.displayName}`}
     >
       <Card className="group relative h-full overflow-hidden bg-[#121317] [overflow-wrap:anywhere] transition-colors hover:border-primary">
         <div
@@ -195,7 +201,7 @@ function PlayerCard({ item }: { item: PlayerItem }) {
               {item.dateOfBirth ? `Born ${item.dateOfBirth.slice(0, 4)}` : "Player profile"}
             </p>
             <Button asChild size="sm">
-              <span>ดูข้อมูล</span>
+              <span>{en ? "View profile" : "ดูข้อมูล"}</span>
             </Button>
           </div>
         </div>
@@ -204,17 +210,21 @@ function PlayerCard({ item }: { item: PlayerItem }) {
   );
 }
 
-function EmptySection({ label }: { label: string }) {
+function EmptySection({ label, en }: { label: string; en: boolean }) {
   return (
     <StatePanel
-      description="ข้อมูลจะแสดงเมื่อ Football Catalog พร้อมใช้งาน"
+      description={
+        en
+          ? "Check back when the catalog is available."
+          : "ข้อมูลจะแสดงเมื่อ Football Catalog พร้อมใช้งาน"
+      }
       icon={Search}
-      title={`ยังไม่มีข้อมูล${label}`}
+      title={en ? `No ${label} available` : `ยังไม่มีข้อมูล${label}`}
     />
   );
 }
 
-function CatalogResultCard({ item, query }: { item: CatalogItem; query: string }) {
+function CatalogResultCard({ item, query, en }: { item: CatalogItem; query: string; en: boolean }) {
   const name = itemName(item);
   return (
     <Link href={itemHref(item) + query} prefetch={false} className="min-w-0">
@@ -225,7 +235,7 @@ function CatalogResultCard({ item, query }: { item: CatalogItem; query: string }
             {name}
           </p>
           <p className="mt-1 [overflow-wrap:anywhere] font-label text-[0.65rem] tracking-[0.08em] text-muted-foreground uppercase">
-            {item.entityType} · {itemDetail(item)}
+            {item.entityType} · {itemDetail(item, en)}
           </p>
         </div>
         <ArrowUpRight className="size-4 shrink-0 text-muted-foreground group-hover:text-primary" />
@@ -234,12 +244,24 @@ function CatalogResultCard({ item, query }: { item: CatalogItem; query: string }
   );
 }
 
-const labels = { team: "สโมสร", player: "นักเตะ", league: "ลีก" };
+const thaiLabels = { team: "สโมสร", player: "นักเตะ", league: "ลีก" };
 
-function SearchResults({ query, types }: { query: string; types: string }) {
-  const [page, setPage] = useState<FootballCatalogResponse | null>(null);
-  const [pending, setPending] = useState(true);
-  const [failure, setFailure] = useState<"first" | "more" | null>(null);
+function SearchResults({
+  query,
+  types,
+  en,
+  initialSearch,
+}: {
+  query: string;
+  types: string;
+  en: boolean;
+  initialSearch?: FootballCatalogResponse | null;
+}) {
+  const [page, setPage] = useState<FootballCatalogResponse | null>(initialSearch ?? null);
+  const [pending, setPending] = useState(initialSearch === undefined);
+  const [failure, setFailure] = useState<"first" | "more" | null>(
+    initialSearch === null ? "first" : null,
+  );
   const request = useRef<AbortController | null>(null);
 
   const load = useCallback(
@@ -262,6 +284,14 @@ function SearchResults({ query, types }: { query: string; types: string }) {
           return {
             ...result,
             data: [...unique.values()],
+            unavailableTypes: cursor
+              ? [
+                  ...new Set([
+                    ...(previous?.unavailableTypes ?? []),
+                    ...(result.unavailableTypes ?? []),
+                  ]),
+                ]
+              : result.unavailableTypes,
             message: result.message ?? (cursor ? previous?.message : null),
           };
         });
@@ -275,65 +305,87 @@ function SearchResults({ query, types }: { query: string; types: string }) {
   );
 
   useEffect(() => {
-    const timer = window.setTimeout(() => void load(), 300);
+    const timer =
+      initialSearch === undefined ? window.setTimeout(() => void load(), 300) : undefined;
     return () => {
       window.clearTimeout(timer);
       request.current?.abort();
     };
-  }, [load]);
+  }, [load, initialSearch]);
 
+  const labels = en ? { team: "Teams", player: "Players", league: "Leagues" } : thaiLabels;
   const unavailable = page?.unavailableTypes?.map((type) => labels[type]).join(" · ");
-  const warning = [page?.message, unavailable ? `โหลดข้อมูลได้ไม่ครบ · ${unavailable}` : null]
+  const warning = [
+    catalogNotice(page?.message, en),
+    unavailable ? `${en ? "Unavailable" : "โหลดข้อมูลได้ไม่ครบ"} · ${unavailable}` : null,
+  ]
     .filter(Boolean)
     .join(" · ");
-  const filters = catalogQuery(query, types);
+  const filters = catalogQuery(query, types, en);
   return (
     <section aria-busy={pending} aria-live="polite" className="space-y-5">
-      <SectionHeading action={sourceMeta}>ผลการค้นหา</SectionHeading>
+      <SectionHeading action={sourceMeta}>{en ? "Search results" : "ผลการค้นหา"}</SectionHeading>
       {!page && pending ? (
         <p role="status" className="py-6 text-sm text-muted-foreground">
-          กำลังค้นหา…
+          {en ? "Searching…" : "กำลังค้นหา…"}
         </p>
       ) : null}
       {!page && failure ? (
         <StatePanel
           action={
             <Button onClick={() => void load()} variant="outline">
-              ลองใหม่
+              {en ? "Retry" : "ลองใหม่"}
             </Button>
           }
           className="border-destructive/60"
-          description="กรุณาเปลี่ยนคำค้นหาหรือลองใหม่อีกครั้ง"
+          description={
+            en ? "Change your search or try again." : "กรุณาเปลี่ยนคำค้นหาหรือลองใหม่อีกครั้ง"
+          }
           icon={TriangleAlert}
-          title="ค้นหาข้อมูลไม่ได้ในขณะนี้"
+          title={en ? "Search is unavailable" : "ค้นหาข้อมูลไม่ได้ในขณะนี้"}
         />
       ) : null}
       {page && (warning || failure === "first") ? (
         <div className="flex flex-wrap items-center justify-between gap-3 text-sm" role="status">
-          <span>{failure === "first" ? "โหลดข้อมูลใหม่ไม่สำเร็จ กำลังแสดงผลเดิม" : warning}</span>
+          <span>
+            {failure === "first"
+              ? en
+                ? "Refresh failed. Showing previous results."
+                : "โหลดข้อมูลใหม่ไม่สำเร็จ กำลังแสดงผลเดิม"
+              : warning}
+          </span>
           <Button disabled={pending} onClick={() => void load()} variant="outline">
-            {pending ? "กำลังโหลด…" : "ลองใหม่"}
+            {pending ? (en ? "Loading…" : "กำลังโหลด…") : en ? "Retry" : "ลองใหม่"}
           </Button>
         </div>
       ) : null}
       {page?.data.length ? (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {page.data.map((item) => (
-            <CatalogResultCard item={item} key={`${item.entityType}-${item.id}`} query={filters} />
+            <CatalogResultCard
+              en={en}
+              item={item}
+              key={`${item.entityType}-${item.id}`}
+              query={filters}
+            />
           ))}
         </div>
       ) : page && !warning && !page.nextCursor ? (
         <StatePanel
           icon={Search}
-          title={catalogEmptyMessage(query)}
-          description="ลองตรวจการสะกด หรือเลือกประเภทอื่น"
+          title={catalogEmptyMessage(query, en)}
+          description={
+            en
+              ? "Check the spelling or try another category."
+              : "ลองตรวจการสะกด หรือเลือกประเภทอื่น"
+          }
         />
       ) : null}
       {page?.nextCursor && (
         <div className="flex flex-col items-center gap-2">
           {failure === "more" && (
             <p role="alert" className="text-sm text-destructive">
-              โหลดข้อมูลเพิ่มเติมไม่สำเร็จ
+              {en ? "Could not load more results" : "โหลดข้อมูลเพิ่มเติมไม่สำเร็จ"}
             </p>
           )}
           <Button
@@ -341,7 +393,17 @@ function SearchResults({ query, types }: { query: string; types: string }) {
             variant="outline"
             onClick={() => void load(page.nextCursor ?? undefined)}
           >
-            {pending ? "กำลังโหลด…" : failure === "more" ? "ลองใหม่" : "โหลดเพิ่มเติม"}
+            {pending
+              ? en
+                ? "Loading…"
+                : "กำลังโหลด…"
+              : failure === "more"
+                ? en
+                  ? "Retry"
+                  : "ลองใหม่"
+                : en
+                  ? "Load more"
+                  : "โหลดเพิ่มเติม"}
           </Button>
         </div>
       )}
@@ -353,26 +415,48 @@ export function ExploreCatalog({
   initial,
   initialQuery = "",
   initialTypes = allTypes,
-  initialError = false,
-  failedTypes = [],
+  en = false,
+  initialSearch,
+  failedTypes: initialFailures = [],
 }: {
-  initial: CatalogItem[];
+  initial: CatalogItem[] | null;
   initialQuery?: string;
   initialTypes?: string;
-  initialError?: boolean;
+  en?: boolean;
+  initialSearch?: FootballCatalogResponse | null;
   failedTypes?: CatalogType[];
 }) {
+  const [preview, setPreview] = useState(
+    initial === null ? null : { items: initial, failedTypes: initialFailures },
+  );
+  const [seed, setSeed] = useState(initialSearch);
   const [recovered, setRecovered] = useState<Partial<Record<CatalogType, CatalogItem[]>>>({});
   const [retrying, setRetrying] = useState<Partial<Record<CatalogType, boolean>>>({});
   const [query, setQuery] = useState(initialQuery);
   const [types, setTypes] = useState(initialTypes);
   const normalizedQuery = query.trim();
   const defaultView = normalizedQuery.length === 0 && types === allTypes;
-  const error = initialError && !Object.keys(recovered).length;
+  const failedTypes = preview?.failedTypes ?? [];
+  const error =
+    !preview?.items.length &&
+    failedTypes.length === previewTypes.length &&
+    !Object.keys(recovered).length;
+  useEffect(() => {
+    if (!defaultView || preview) return;
+    const controller = new AbortController();
+    configureGoalBrowserApi({ optionalAuth: true });
+    void catalogPreview((type) =>
+      exploreFootballCatalog({ limit: 12, types: type }, { signal: controller.signal }),
+    ).then((result) => {
+      if (!controller.signal.aborted) setPreview(result);
+    });
+    return () => controller.abort();
+  }, [defaultView, preview]);
   function updateFilters(q: string, nextTypes: string) {
+    if (q.trim() !== normalizedQuery || nextTypes !== types) setSeed(undefined);
     setQuery(q);
     setTypes(nextTypes);
-    window.history.replaceState(null, "", "/explore" + catalogQuery(q, nextTypes));
+    window.history.replaceState(null, "", "/explore" + catalogQuery(q, nextTypes, en));
   }
   function changeType(type: string) {
     updateFilters(query, type);
@@ -393,20 +477,21 @@ export function ExploreCatalog({
   }
 
   function emptyCategory(type: CatalogType, label: string) {
-    if (!failedTypes.includes(type) || recovered[type]) return <EmptySection label={label} />;
+    if (!failedTypes.includes(type) || recovered[type])
+      return <EmptySection en={en} label={label} />;
     return (
       <StatePanel
-        title={`โหลดข้อมูล${label}ไม่สำเร็จ`}
-        description="กรุณาลองโหลดหมวดนี้อีกครั้ง"
+        title={en ? `Could not load ${label}` : `โหลดข้อมูล${label}ไม่สำเร็จ`}
+        description={en ? "Try loading this category again." : "กรุณาลองโหลดหมวดนี้อีกครั้ง"}
         icon={TriangleAlert}
         action={
           <Button
-            aria-label={`ลองโหลด${label}อีกครั้ง`}
+            aria-label={en ? `Retry ${label}` : `ลองโหลด${label}อีกครั้ง`}
             disabled={retrying[type]}
             onClick={() => void retryCategory(type)}
             variant="outline"
           >
-            {retrying[type] ? "กำลังโหลด…" : "ลองใหม่"}
+            {retrying[type] ? (en ? "Loading…" : "กำลังโหลด…") : en ? "Retry" : "ลองใหม่"}
           </Button>
         }
       />
@@ -414,8 +499,8 @@ export function ExploreCatalog({
   }
 
   const catalog = useMemo(
-    () => [...initial, ...Object.values(recovered).flat()],
-    [initial, recovered],
+    () => [...(preview?.items ?? []), ...Object.values(recovered).flat()],
+    [preview, recovered],
   );
   const leagues = useMemo(
     () => catalog.filter((item): item is LeagueItem => item.entityType === "league").slice(0, 3),
@@ -445,24 +530,25 @@ export function ExploreCatalog({
               Search The Pitch
             </h1>
             <p className="mt-3 max-w-2xl text-sm leading-6 text-muted-foreground sm:text-base">
-              ลองค้นหา แมนยู เมสซี่ หรือไทยลีก ถ้าลีกชื่อซ้ำให้เติมประเทศ เช่น Premier League
-              England
+              {en
+                ? "Try Manchester United, Messi or Thai League. Add a country to narrow the results, such as Premier League England."
+                : "ลองค้นหา แมนยู เมสซี่ หรือไทยลีก ถ้าลีกชื่อซ้ำให้เติมประเทศ เช่น Premier League England"}
             </p>
           </div>
 
           <SearchField
-            aria-label="ค้นหาลีก สโมสร หรือนักเตะ"
+            aria-label={en ? "Search leagues, teams or players" : "ค้นหาลีก สโมสร หรือนักเตะ"}
             autoComplete="off"
             className="h-16 border-0 border-b-2 border-border bg-[#1a1b1f] focus-within:ring-0"
             inputClassName="text-base sm:text-lg"
             maxLength={80}
             onChange={(event) => updateFilters(event.target.value, types)}
-            placeholder="ค้นหาลีก สโมสร หรือนักเตะ..."
+            placeholder={en ? "Search leagues, teams or players…" : "ค้นหาลีก สโมสร หรือนักเตะ..."}
             value={query}
           />
 
           <UnderlineTabs
-            ariaLabel="ประเภทข้อมูล"
+            ariaLabel={en ? "Categories" : "ประเภทข้อมูล"}
             itemClassName="max-sm:w-[4.4rem] max-sm:min-w-[4.4rem]"
             items={filters}
             onValueChange={changeType}
@@ -470,7 +556,9 @@ export function ExploreCatalog({
           />
         </section>
 
-        {defaultView && error ? (
+        {defaultView && !preview ? (
+          <p role="status">{en ? "Loading…" : "กำลังโหลด…"}</p>
+        ) : defaultView && error ? (
           <section aria-live="polite">
             <StatePanel
               action={
@@ -479,22 +567,34 @@ export function ExploreCatalog({
                   onClick={() => void Promise.all(failedTypes.map(retryCategory))}
                   variant="outline"
                 >
-                  {Object.values(retrying).some(Boolean) ? "กำลังโหลด…" : "ลองใหม่"}
+                  {Object.values(retrying).some(Boolean)
+                    ? en
+                      ? "Loading…"
+                      : "กำลังโหลด…"
+                    : en
+                      ? "Retry"
+                      : "ลองใหม่"}
                 </Button>
               }
               className="border-destructive/60"
-              description="ระบบไม่สามารถโหลดลีก สโมสร และนักเตะจาก Football Catalog ได้"
+              description={
+                en
+                  ? "Could not load leagues, teams or players."
+                  : "ระบบไม่สามารถโหลดลีก สโมสร และนักเตะจาก Football Catalog ได้"
+              }
               icon={TriangleAlert}
-              title="เชื่อมต่อ Football Catalog ไม่สำเร็จ"
+              title={en ? "Catalog is unavailable" : "เชื่อมต่อ Football Catalog ไม่สำเร็จ"}
             />
           </section>
         ) : !defaultView ? (
           normalizedQuery.length === 1 ? (
             <Card role="status" className="border-dashed p-6 text-muted-foreground">
-              พิมพ์อย่างน้อย 2 ตัวอักษรเพื่อค้นหา
+              {en ? "Enter at least 2 characters to search" : "พิมพ์อย่างน้อย 2 ตัวอักษรเพื่อค้นหา"}
             </Card>
           ) : (
             <SearchResults
+              en={en}
+              initialSearch={seed}
               key={JSON.stringify([types, normalizedQuery])}
               query={normalizedQuery}
               types={types}
@@ -504,54 +604,70 @@ export function ExploreCatalog({
           <>
             <section className="space-y-5">
               <SectionHeading
-                action={<CatalogSectionAction label="ลีก" onViewAll={() => changeType("league")} />}
+                action={
+                  <CatalogSectionAction
+                    en={en}
+                    label={en ? "leagues" : "ลีก"}
+                    onViewAll={() => changeType("league")}
+                  />
+                }
               >
-                รายการลีก
+                {en ? "Leagues" : "รายการลีก"}
               </SectionHeading>
               {leagues.length > 0 ? (
                 <div className="grid gap-4 md:grid-cols-3">
                   {leagues.map((item) => (
-                    <LeagueCard item={item} key={item.id} />
+                    <LeagueCard en={en} item={item} key={item.id} />
                   ))}
                 </div>
               ) : (
-                emptyCategory("league", "ลีก")
+                emptyCategory("league", en ? "leagues" : "ลีก")
               )}
             </section>
 
             <section className="space-y-5">
               <SectionHeading
-                action={<CatalogSectionAction label="สโมสร" onViewAll={() => changeType("team")} />}
+                action={
+                  <CatalogSectionAction
+                    en={en}
+                    label={en ? "teams" : "สโมสร"}
+                    onViewAll={() => changeType("team")}
+                  />
+                }
               >
-                รายการสโมสร
+                {en ? "Teams" : "รายการสโมสร"}
               </SectionHeading>
               {teams.length > 0 ? (
                 <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
                   {teams.map((item) => (
-                    <TeamCard item={item} key={item.id} />
+                    <TeamCard en={en} item={item} key={item.id} />
                   ))}
                 </div>
               ) : (
-                emptyCategory("team", "สโมสร")
+                emptyCategory("team", en ? "teams" : "สโมสร")
               )}
             </section>
 
             <section className="space-y-5 pb-4">
               <SectionHeading
                 action={
-                  <CatalogSectionAction label="นักเตะ" onViewAll={() => changeType("player")} />
+                  <CatalogSectionAction
+                    en={en}
+                    label={en ? "players" : "นักเตะ"}
+                    onViewAll={() => changeType("player")}
+                  />
                 }
               >
-                รายการนักเตะ
+                {en ? "Players" : "รายการนักเตะ"}
               </SectionHeading>
               {players.length > 0 ? (
                 <div className="grid gap-4 md:grid-cols-3">
                   {players.map((item) => (
-                    <PlayerCard item={item} key={item.id} />
+                    <PlayerCard en={en} item={item} key={item.id} />
                   ))}
                 </div>
               ) : (
-                emptyCategory("player", "นักเตะ")
+                emptyCategory("player", en ? "players" : "นักเตะ")
               )}
             </section>
           </>

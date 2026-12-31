@@ -42,6 +42,24 @@ describe("league standings", () => {
     expect(html).toContain("ผู้ให้บริการไม่รองรับ");
     expect(html).toContain('dateTime="2026-10-03T17:30:00Z"');
     expect(html).toContain("4 ต.ค.");
+    const filtered = renderToStaticMarkup(
+      await LeaguePage({
+        params: Promise.resolve({ leagueId: "8" }),
+        searchParams: Promise.resolve({
+          seasonId: "55",
+          language: "en",
+          q: "Premier League",
+          types: "league",
+        }),
+      }),
+    );
+    expect(filtered).toContain(
+      'href="/league/8?seasonId=94&amp;language=en&amp;q=Premier+League&amp;types=league"',
+    );
+    expect(filtered).toContain(
+      "/login?next=" +
+        encodeURIComponent("/league/8?seasonId=55&language=en&q=Premier+League&types=league"),
+    );
   });
 
   it.each(

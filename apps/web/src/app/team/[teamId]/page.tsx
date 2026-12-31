@@ -1,3 +1,4 @@
+import { catalogFilters, type CatalogSearchParams } from "@/app/explore/catalog-route";
 import { ApiRequestError } from "@goal-app/api-client";
 import { getTeamForm } from "@goal-app/config";
 import Link from "next/link";
@@ -22,10 +23,12 @@ export default async function TeamPage({
   searchParams,
 }: {
   params: Promise<{ teamId: string }>;
-  searchParams?: Promise<{ language?: string | string[] }>;
+  searchParams?: Promise<CatalogSearchParams>;
 }) {
   await connection();
-  const en = (await searchParams)?.language === "en";
+  const query = await searchParams;
+  const en = query?.language === "en";
+  const filters = catalogFilters(query?.q, query?.types);
   const { teamId } = await params;
   const id = Number(teamId);
   if (!/^[1-9]\d*$/.test(teamId) || !Number.isSafeInteger(id)) notFound();
@@ -41,7 +44,12 @@ export default async function TeamPage({
       <FootballProfileHeader
         action={
           <div className="flex flex-wrap items-center gap-4">
-            <FavoriteButton en={en} entityId={profile.team.id} entityType="team" />
+            <FavoriteButton
+              filters={filters}
+              en={en}
+              entityId={profile.team.id}
+              entityType="team"
+            />
             <Link
               href={comparisonHref({
                 language: en ? "en" : "th",

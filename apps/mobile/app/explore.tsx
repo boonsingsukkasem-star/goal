@@ -1,4 +1,4 @@
-import { catalogEmptyMessage, teamContext } from "@goal-app/config";
+import { catalogEmptyMessage, catalogNotice, teamContext } from "@goal-app/config";
 import { semanticColors } from "@goal-app/design-tokens";
 import type {
   FootballCatalogResponse,
@@ -223,7 +223,7 @@ function Catalog({
             </Text>
           )}
           {result?.message ? (
-            <Text className="font-body-thai text-muted">{result.message}</Text>
+            <Text className="font-body-thai text-muted">{catalogNotice(result.message, en)}</Text>
           ) : null}
           {unavailable ? (
             <Text className="font-body-thai text-muted">

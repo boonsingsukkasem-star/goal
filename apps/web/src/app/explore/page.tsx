@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import { connection } from "next/server";
 
 import { goalApi } from "@/lib/api";
-import { catalogFilters } from "./catalog-route";
+import { catalogPreview } from "./catalog-preview";
+import { allTypes, catalogFilters, type CatalogSearchParams } from "./catalog-route";
 import { ExploreCatalog } from "./explore-catalog";
 
 export const metadata: Metadata = {
@@ -13,32 +14,36 @@ export const metadata: Metadata = {
 export default async function ExplorePage({
   searchParams,
 }: {
-  searchParams?: Promise<{ q?: string | string[]; types?: string | string[] }>;
+  searchParams?: Promise<CatalogSearchParams>;
 }) {
   await connection();
   const params = await searchParams;
   const selected = catalogFilters(params?.q, params?.types);
-  const types = ["league", "team", "player"] as const;
+  const en = params?.language === "en";
   const api = goalApi();
-  const results = await Promise.allSettled(
-    types.map((type) => api.exploreFootballCatalog({ limit: 12, types: type })),
-  );
-  const initial = results.flatMap((result) =>
-    result.status === "fulfilled" ? result.value.data : [],
-  );
-  const failedTypes = types.filter((type, index) => {
-    const result = results[index];
-    return result?.status === "rejected" || result?.value.unavailableTypes?.includes(type);
-  });
-
+  const defaultView = !selected.query && selected.types === allTypes;
+  const preview = defaultView
+    ? await catalogPreview((type) => api.exploreFootballCatalog({ limit: 12, types: type }))
+    : null;
+  const search =
+    !defaultView && selected.query.length !== 1
+      ? await api
+          .exploreFootballCatalog({
+            limit: 30,
+            q: selected.query || undefined,
+            types: selected.types,
+          })
+          .catch(() => null)
+      : undefined;
   return (
     <ExploreCatalog
-      key={JSON.stringify(selected)}
+      key={JSON.stringify([selected, en])}
+      en={en}
       initialQuery={selected.query}
       initialTypes={selected.types}
-      initial={initial}
-      initialError={!initial.length && failedTypes.length === types.length}
-      failedTypes={failedTypes}
+      initial={preview?.items ?? null}
+      failedTypes={preview?.failedTypes}
+      initialSearch={search}
     />
   );
 }

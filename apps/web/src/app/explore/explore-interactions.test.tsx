@@ -265,3 +265,56 @@ it("re-fetches a failed server segment on retry", async () => {
   await click("ลองใหม่");
   expect(retry).toHaveBeenCalledOnce();
 });
+
+it("renders the requested results on the server without fetching unrelated previews or repeating the request", async () => {
+  explore.mockResolvedValueOnce({
+    data: [team],
+    message: "แสดงผลจากข้อมูลที่บันทึกไว้",
+    unavailableTypes: ["player"],
+    nextCursor: "p2",
+  });
+  const page = await ExplorePage({
+    searchParams: Promise.resolve({ language: "en", q: "River", types: "team" }),
+  });
+  expect(explore.mock.calls).toEqual([[{ limit: 30, types: "team", q: "River" }]]);
+  await act(async () => root.render(page));
+  expect(document.querySelector('a[href="/team/7?language=en&q=River&types=team"]')).toBeTruthy();
+  expect(document.body.textContent).toContain("Showing saved results");
+  await act(async () => vi.advanceTimersByTimeAsync(310));
+  expect(explore).toHaveBeenCalledTimes(1);
+  await click("Load more");
+  expect(document.body.textContent).toContain("Players");
+  expect(document.querySelector('[role="status"]')?.textContent).toContain("Players");
+  await click("All");
+  expect(window.location.search).toBe("?language=en&q=River");
+  await act(async () => vi.advanceTimersByTimeAsync(310));
+  expect(document.body.textContent).not.toContain("River FC");
+});
+
+it("retries a failed initial category and loads the three previews only on returning to All", async () => {
+  explore.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce({ data: [team] });
+  await act(async () =>
+    root.render(
+      await ExplorePage({ searchParams: Promise.resolve({ types: "team", language: "en" }) }),
+    ),
+  );
+  await click("Retry");
+  expect(document.querySelector('a[href="/team/7?language=en&types=team"]')).toBeTruthy();
+  explore
+    .mockResolvedValueOnce({ data: [] })
+    .mockResolvedValueOnce({ data: [team] })
+    .mockRejectedValueOnce(new Error("offline"));
+  await click("All");
+  expect(explore).toHaveBeenCalledTimes(5);
+  expect(document.querySelector('a[href="/team/7?language=en"]')).toBeTruthy();
+  expect(document.querySelector('button[aria-label="Retry players"]')).toBeTruthy();
+  expect(window.location.search).toBe("?language=en");
+});
+
+it("skips requests for incomplete shared searches", async () => {
+  await act(async () =>
+    root.render(await ExplorePage({ searchParams: Promise.resolve({ q: "x", language: "en" }) })),
+  );
+  expect(explore).not.toHaveBeenCalled();
+  expect(document.body.textContent).toContain("at least 2");
+});

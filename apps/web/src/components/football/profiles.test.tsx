@@ -277,3 +277,16 @@ it.each(["team", "league", "player"])(
     expect(api.refresh).toHaveBeenCalledOnce();
   },
 );
+
+it("returns to the original English search without carrying over the league season", async () => {
+  window.history.replaceState(null, "", "/league/7?language=en&q=League+Cup&types=league");
+  await act(async () =>
+    root.render(
+      await LeaguePage({
+        params: Promise.resolve({ leagueId: "7" }),
+        searchParams: Promise.resolve({ language: "en", q: "League Cup", types: "league" }),
+      }),
+    ),
+  );
+  expect(href("/explore?language=en&q=League+Cup&types=league")).toBeTruthy();
+});

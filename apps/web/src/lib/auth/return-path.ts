@@ -1,3 +1,4 @@
+import { catalogFilters, catalogQuery } from "@/app/explore/catalog-route";
 import { comparisonHref, comparisonRoute } from "@/app/compare/comparison-link";
 
 // Keep redirects local even when a query, hidden form field or cookie is forged.
@@ -10,7 +11,8 @@ const analysis =
 export const returnPathCookie = "goal-auth-return";
 
 export function authReturnPath(input: unknown): string {
-  if (typeof input !== "string" || input.length > 160) return "/account";
+  // A profile may carry an 80-character percent-encoded Thai search.
+  if (typeof input !== "string" || input.length > 820) return "/account";
   if (simple.test(input)) return input;
   if (input.startsWith("/compare?")) {
     const draft = comparisonRoute(Object.fromEntries(new URLSearchParams(input.slice(9))));
@@ -31,7 +33,17 @@ export function authReturnPath(input: unknown): string {
       ? input
       : "/account";
   }
-  if (query === "?language=en") return input;
-  const season = kind === "league" && /^\?seasonId=([1-9]\d{0,15})(?:&language=en)?$/.exec(query);
-  return season && Number.isSafeInteger(Number(season[1])) ? input : "/account";
+  const params = new URLSearchParams(query);
+  const season = params.get("seasonId");
+  const seasonId = season === null ? undefined : Number(season);
+  if (
+    seasonId !== undefined &&
+    (kind !== "league" || !Number.isSafeInteger(seasonId) || seasonId <= 0)
+  )
+    return "/account";
+  const filters = catalogFilters(params.get("q"), params.get("types"));
+  return catalogQuery(filters.query, filters.types, params.get("language") === "en", seasonId) ===
+    query
+    ? input
+    : "/account";
 }

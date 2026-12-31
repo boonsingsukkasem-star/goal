@@ -40,6 +40,15 @@ export function calendarLiveExpiry(
   return previous === null ? expiry : Math.min(previous, expiry);
 }
 
+export function catalogNotice(message: string | null | undefined, en = false) {
+  if (
+    en &&
+    (message === "แสดงผลจากข้อมูลที่บันทึกไว้" || message === "กำลังแสดงข้อมูลที่บันทึกไว้")
+  )
+    return "Showing saved results";
+  return message;
+}
+
 export function catalogEmptyMessage(query: string, en = false) {
   if (/[ก-๛]/.test(query))
     return en ? "No results. Try the English name." : "ไม่พบข้อมูล ลองใช้ชื่อภาษาอังกฤษ";

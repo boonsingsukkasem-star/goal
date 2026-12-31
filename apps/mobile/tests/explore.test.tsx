@@ -242,6 +242,7 @@ describe("ExploreScreen", () => {
     const screen = await renderRouter(routes, {
       initialUrl: "/explore?language=en&q=City&types=team",
     });
+    expect(await screen.findByText("Showing saved results")).toBeTruthy();
     await fireEvent.press(await screen.findByText("City"));
     expect(screen.getByText("Profile 28 EN")).toBeTruthy();
   });

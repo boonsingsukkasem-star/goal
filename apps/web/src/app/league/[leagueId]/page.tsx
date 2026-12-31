@@ -1,3 +1,8 @@
+import {
+  catalogFilters,
+  type CatalogSearchParams,
+  type CatalogFilters,
+} from "@/app/explore/catalog-route";
 import { ApiRequestError } from "@goal-app/api-client";
 import { defaultTimeZone, formResultLabel, getLeagueForm, standingsNotice } from "@goal-app/config";
 import Link from "next/link";
@@ -30,13 +35,24 @@ function routeId(value: string | string[] | undefined) {
   return Number.isSafeInteger(id) ? id : null;
 }
 
-function MissingSeason({ leagueId, en }: { leagueId: number; en: boolean }) {
+function MissingSeason({
+  leagueId,
+  en,
+  filters,
+}: {
+  leagueId: number;
+  en: boolean;
+  filters: CatalogFilters;
+}) {
   return (
     <FootballProfilePage>
       <FootballProfilePanel
         title={en ? "Season not found for this league" : "ไม่พบฤดูกาลนี้ในลีกที่เลือก"}
       >
-        <Link className="text-primary underline" href={footballHref("league", leagueId, en)}>
+        <Link
+          className="text-primary underline"
+          href={footballHref("league", leagueId, en, undefined, filters)}
+        >
           {en ? "View the default season" : "ดูฤดูกาลหลักของลีก"}
         </Link>
       </FootballProfilePanel>
@@ -49,16 +65,17 @@ export default async function LeaguePage({
   searchParams,
 }: {
   params: Promise<{ leagueId: string }>;
-  searchParams?: Promise<{ seasonId?: string | string[]; language?: string | string[] }>;
+  searchParams?: Promise<CatalogSearchParams & { seasonId?: string | string[] }>;
 }) {
   await connection();
   const id = routeId((await params).leagueId);
   if (id === null) notFound();
   const query = await searchParams;
   const en = query?.language === "en";
+  const filters = catalogFilters(query?.q, query?.types);
   const requested = query?.seasonId;
   const seasonId = requested === undefined ? undefined : routeId(requested);
-  if (seasonId === null) return <MissingSeason en={en} leagueId={id} />;
+  if (seasonId === null) return <MissingSeason filters={filters} en={en} leagueId={id} />;
   const request =
     seasonId === undefined
       ? goalApi().getFootballLeague(id)
@@ -71,7 +88,7 @@ export default async function LeaguePage({
     throw error;
   });
   if (!profile || (seasonId !== undefined && profile.season?.id !== seasonId))
-    return <MissingSeason en={en} leagueId={id} />;
+    return <MissingSeason filters={filters} en={en} leagueId={id} />;
   const checkedAt = profile.standingsStatus?.checkedAt;
   const form = profile.standings.length
     ? []
@@ -82,6 +99,7 @@ export default async function LeaguePage({
       <FootballProfileHeader
         action={
           <FavoriteButton
+            filters={filters}
             en={en}
             entityId={profile.league.id}
             entityType="league"
@@ -113,7 +131,7 @@ export default async function LeaguePage({
                 key={season.id}
                 aria-current={selected ? "page" : undefined}
                 className={`rounded-full border px-4 py-2 text-sm font-semibold ${selected ? "border-primary bg-primary text-primary-foreground" : "border-border hover:border-primary"}`}
-                href={footballHref("league", id, en, season.id)}
+                href={footballHref("league", id, en, season.id, filters)}
                 prefetch={false}
               >
                 {season.name}
