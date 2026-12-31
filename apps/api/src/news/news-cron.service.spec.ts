@@ -13,7 +13,7 @@ describe("NewsCronService", () => {
   function setup(runs: Record<string, unknown>[] = [], readError = false) {
     const values = {
       CRON_SECRET: "cron-secret",
-      NEWS_GLOBAL_TOPICS: [],
+      NEWS_GLOBAL_TOPICS: [] as string[],
       NEWS_INGESTION_LANGUAGES: ["th"],
       NEWS_MAX_TOPICS_PER_RUN: 10,
     };
@@ -22,7 +22,7 @@ describe("NewsCronService", () => {
     } as unknown as ConfigService<Environment, true>;
     const rpc = vi.fn().mockImplementation(async (name: string) => {
       if (name === "try_acquire_cron_lock") return { data: true, error: null };
-      if (name === "get_news_ingestion_topics") {
+      if (name === "get_news_ingestion_topics_v2") {
         return {
           data: [{ entity_id: 8, entity_type: "team", priority: 10, topic_key: "team:8" }],
           error: null,
@@ -76,7 +76,7 @@ describe("NewsCronService", () => {
     } as unknown as NotificationsService;
 
     const service = new NewsCronService(config, supabase, footballEntities, queue, notifications);
-    return { service, footballEntities, queue, publish, history, rpc, from };
+    return { service, footballEntities, queue, publish, history, rpc, from, values };
   }
 
   const failed = {
@@ -104,6 +104,69 @@ describe("NewsCronService", () => {
     );
     expect(from).not.toHaveBeenCalledWith("news_ingestion_runs");
     expect(result).toMatchObject({ enqueued: 1, skipped: false });
+  });
+
+  it("reserves just one full-budget slot for a resolved favorite, preserving global order and day keys", async () => {
+    const { service, values, publish, rpc } = setup();
+    values.NEWS_GLOBAL_TOPICS = ["breaking news", "transfers", "injuries"];
+    values.NEWS_MAX_TOPICS_PER_RUN = 2;
+    values.NEWS_INGESTION_LANGUAGES = ["th", "en"];
+    for (let index = 0; index < 2; index++) {
+      await expect(service.enqueue("Bearer cron-secret")).resolves.toMatchObject({ enqueued: 2 });
+    }
+    expect(rpc).toHaveBeenCalledWith("get_news_ingestion_topics_v2", {
+      p_limit: 1,
+      p_favorites_only: true,
+    });
+    expect(publish.mock.calls.map(([, topic]) => topic.query)).toEqual([
+      "breaking news",
+      "Liverpool football latest news injury transfer lineup interview",
+      "breaking news",
+      "Liverpool football latest news injury transfer lineup interview",
+    ]);
+    expect(publish.mock.calls[0]![2]).toEqual(publish.mock.calls[2]![2]);
+    expect(publish.mock.calls[1]![2]).toEqual(publish.mock.calls[3]![2]);
+  });
+
+  it.each(["none", "unresolved", "lookup-failed"])(
+    "keeps all global topics when the optional favorite is %s",
+    async (reason) => {
+      const { service, values, publish, rpc, footballEntities } = setup();
+      values.NEWS_GLOBAL_TOPICS = ["breaking news", "transfers"];
+      values.NEWS_MAX_TOPICS_PER_RUN = 2;
+      if (reason === "unresolved")
+        vi.mocked(footballEntities.getMany).mockResolvedValueOnce(new Map());
+      else
+        rpc
+          .mockResolvedValueOnce({ data: true, error: null })
+          .mockResolvedValueOnce({
+            data: [],
+            error: reason === "none" ? null : { message: "offline" },
+          });
+      await expect(service.enqueue("Bearer cron-secret")).resolves.toMatchObject({ enqueued: 2 });
+      expect(publish.mock.calls.map(([, topic]) => topic.query)).toEqual(values.NEWS_GLOBAL_TOPICS);
+    },
+  );
+
+  it("leaves a single global slot alone and bounds ordinary mixed topic lookups to spare capacity", async () => {
+    const { service, values, publish, rpc } = setup();
+    values.NEWS_GLOBAL_TOPICS = ["breaking news", "transfers"];
+    values.NEWS_MAX_TOPICS_PER_RUN = 1;
+    await service.enqueue("Bearer cron-secret");
+    expect(rpc).not.toHaveBeenCalledWith("get_news_ingestion_topics_v2", expect.anything());
+    expect(publish).toHaveBeenCalledOnce();
+    expect(publish.mock.calls[0]![1].query).toBe("breaking news");
+    values.NEWS_MAX_TOPICS_PER_RUN = 4;
+    await service.enqueue("Bearer cron-secret");
+    expect(rpc).toHaveBeenCalledWith("get_news_ingestion_topics_v2", {
+      p_limit: 2,
+      p_favorites_only: false,
+    });
+    expect(publish.mock.calls.slice(1).map(([, topic]) => topic.query)).toEqual([
+      "breaking news",
+      "transfers",
+      "Liverpool football latest news injury transfer lineup interview",
+    ]);
   });
 
   it.each([

@@ -9,6 +9,11 @@ whenever the app returns to the foreground without showing another prompt.
 Turning push off for this device persists across restarts for that account. Permission
 revocation disables the registered device. Failed removals retry on a later refresh.
 
+Each mobile registration attempt has a random ID. The app keeps the ID in secure storage
+for the current account until it saves the server's device ID. After a lost response, the
+app cancels that attempt before trying again, opting out or signing out. A cancellation
+blocks a late request for 24 hours and leaves later registrations intact.
+
 ## Inbox
 
 Opening an inbox item or choosing the mark-as-read action records the first read time for
@@ -44,3 +49,8 @@ Store every device independently. Process Expo push receipts, disable `DeviceNot
 and require an Expo push access token. On Android, create the notification channel before requesting
 permission. When Expo rotates a token, persist the replacement before disabling the previous device.
 Notification bodies must avoid sensitive account or AI prompt content on lock screens.
+
+Check receipts after 15 minutes. Retry pending tickets separately from sending messages.
+Reconciliation picks up unchecked tickets from the last 24 hours in batches of 100.
+An invalid token disables a device only while its owner and last registration timestamp
+still match the original delivery. An accepted ticket does not prove device delivery.

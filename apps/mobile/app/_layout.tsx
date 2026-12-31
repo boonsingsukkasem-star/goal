@@ -53,7 +53,8 @@ function PushRegistrationLifecycle() {
     const refresh = () => void refreshPushRegistrationIfGranted(userId).catch(() => undefined);
     refresh();
     const subscription = AppState.addEventListener("change", (state) => {
-      if (state === "active") refresh();
+      if (state === "active")
+        void refreshPushRegistrationIfGranted(userId, "resume").catch(() => undefined);
     });
     return () => subscription.remove();
   }, [userId]);

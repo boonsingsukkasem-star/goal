@@ -18,6 +18,7 @@ import {
   authDestination,
   clearAuthDestinations,
   rememberRecoveryDestination,
+  rememberResendDestination,
   rememberSignupDestination,
 } from "@/lib/auth/signup-destination";
 import { getSupabaseClient } from "@/lib/auth/supabase";
@@ -84,9 +85,38 @@ export default function AuthScreen() {
       }
     } else {
       const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+      if (error?.code === "email_not_confirmed") {
+        setMessage("กรุณายืนยันอีเมลก่อนเข้าสู่ระบบ โดยเปิดลิงก์เดิมหรือขอลิงก์ใหม่");
+        return false;
+      }
       if (error) throw error;
     }
     return true;
+  }
+
+  async function resendConfirmation() {
+    const client = getSupabaseClient();
+    if (!client) return false;
+    if (!email.trim()) {
+      setMessage("กรอกอีเมลที่ใช้สมัครเพื่อรับลิงก์ยืนยันใหม่");
+      return false;
+    }
+    const previous = previousRoute();
+    await clearAuthDestinations();
+    const { error } = await client.auth
+      .resend({
+        type: "signup",
+        email: email.trim(),
+        options: { emailRedirectTo: redirectTo },
+      })
+      .catch(() => ({ error: true }));
+    if (error) {
+      setMessage("ส่งลิงก์ยืนยันไม่ได้ กรุณาตรวจสอบอีเมลแล้วลองอีกครั้งในภายหลัง");
+      return false;
+    }
+    await rememberResendDestination(email, next, previous).catch(() => undefined);
+    setMessage("หากบัญชียังไม่ได้ยืนยัน กรุณาเปิดลิงก์ยืนยันในอีเมลบนอุปกรณ์นี้");
+    return false;
   }
 
   return (
@@ -184,6 +214,13 @@ export default function AuthScreen() {
                     <Text className="font-body-thai text-primary">ลืมรหัสผ่าน</Text>
                   </Pressable>
                 )}
+                <Pressable
+                  className="mt-4 self-start"
+                  disabled={busy}
+                  onPress={() => void run(resendConfirmation)}
+                >
+                  <Text className="font-body-thai text-primary">ส่งลิงก์ยืนยันอีเมลอีกครั้ง</Text>
+                </Pressable>
               </>
             )
           )}

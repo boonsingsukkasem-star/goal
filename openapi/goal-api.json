@@ -1315,6 +1315,71 @@
         "tags": ["notifications"]
       }
     },
+    "/v1/notifications/devices/cancel-registration": {
+      "put": {
+        "operationId": "disableMyPushToken",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CancelPushRegistrationDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PushDeviceRemovalResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication is required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A required dependency is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Cancel an uncertain push registration for the signed-in account",
+        "tags": ["notifications"]
+      }
+    },
     "/v1/notifications/devices/{deviceId}": {
       "delete": {
         "operationId": "removePushDevice",
@@ -2776,6 +2841,16 @@
           }
         }
       },
+      "CancelPushRegistrationDto": {
+        "type": "object",
+        "properties": {
+          "registrationId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": ["registrationId"]
+      },
       "NotificationHistoryQueryDto": {
         "type": "object",
         "properties": {
@@ -2793,6 +2868,10 @@
       "RegisterPushDeviceDto": {
         "type": "object",
         "properties": {
+          "registrationId": {
+            "type": "string",
+            "format": "uuid"
+          },
           "expoPushToken": {
             "type": "string",
             "example": "ExpoPushToken[example-token]"

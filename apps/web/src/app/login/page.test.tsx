@@ -13,12 +13,35 @@ vi.mock("@/lib/supabase/server", () => ({
 vi.mock("@/lib/auth/actions", () => ({
   continueWithProvider: vi.fn(),
   requestPasswordReset: vi.fn(),
+  resendConfirmation: vi.fn(),
   signInWithPassword: vi.fn(),
   signUpWithPassword: vi.fn(),
   updatePassword: vi.fn(),
 }));
 
 import LoginPage from "./page";
+
+it("offers a new signup link after expiry without making the user resubmit a password", async () => {
+  const render = async (mode?: string) =>
+    renderToStaticMarkup(
+      await LoginPage({
+        searchParams: Promise.resolve({ mode, error: "callback", next: "/match/42" }),
+      }),
+    );
+  expect(await render()).toContain('href="/login?mode=resend&amp;next=%2Fmatch%2F42"');
+  const html = await render("resend");
+  expect(html).toContain("ส่งลิงก์ยืนยันอีเมลอีกครั้ง");
+  expect(html).toContain('name="email"');
+  expect(html).not.toContain('name="password"');
+  expect(html).toMatch(/name="next"[^>]*value="\/match\/42"/);
+});
+
+it("only applies new-password length rules to signup and reset", async () => {
+  const render = async (mode?: string) =>
+    renderToStaticMarkup(await LoginPage({ searchParams: Promise.resolve({ mode }) }));
+  expect(await render()).not.toMatch(/minLength="8"/i);
+  expect(await render("signup")).toMatch(/minLength="8"/i);
+});
 
 it("keeps a failed sign-out visible when the session is still active", async () => {
   getUser.mockResolvedValueOnce({ data: { user: { id: "fan" } } });

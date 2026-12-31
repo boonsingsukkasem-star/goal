@@ -43,7 +43,12 @@ export function useNotificationReads(onRead?: (id: string, readAt: string) => vo
           );
         });
         const result = await Promise.race([
-          goalApi.markMyNotificationRead(id, { signal: controller.signal }),
+          goalApi.markMyNotificationRead(id, {
+            signal: controller.signal,
+            headers: session?.access_token
+              ? { Authorization: `Bearer ${session.access_token}` }
+              : undefined,
+          }),
           cancelled,
         ]);
         if (!active) return;

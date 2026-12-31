@@ -234,6 +234,13 @@ describe("CommunityScreen", () => {
     expect(mockEnable).toHaveBeenCalledWith("member");
     expect(save).not.toHaveBeenCalled();
   });
+  it("explains an unsupported runtime without offering a broken permission button", async () => {
+    mockStatus = "unsupported";
+    const screen = await renderRouter(routes);
+    expect(screen.getByText(/ไม่รองรับ.*การแจ้งเตือน/)).toBeTruthy();
+    expect(screen.queryByText("เปิดการแจ้งเตือนบนอุปกรณ์นี้")).toBeNull();
+    expect(screen.queryByText("เปิดแล้วสำหรับบัญชีนี้")).toBeNull();
+  });
   it("offers a retry instead of claiming a failed removal succeeded", async () => {
     mockStatus = "removal-failed";
     const screen = await renderRouter(routes);

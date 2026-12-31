@@ -8,6 +8,7 @@
 import type { RegisterPushDeviceDtoPlatform } from "./registerPushDeviceDtoPlatform";
 
 export interface RegisterPushDeviceDto {
+  registrationId?: string;
   expoPushToken: string;
   platform: RegisterPushDeviceDtoPlatform;
   timezone: string;

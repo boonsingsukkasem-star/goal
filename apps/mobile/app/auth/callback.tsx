@@ -52,7 +52,7 @@ function CallbackForm({ code }: { code?: string }) {
           router.dismissTo(user ? browser : "/account");
           return;
         }
-        const destination = await consumeSignupDestination(user?.id);
+        const destination = await consumeSignupDestination(user?.id, user?.email);
         if (active) router.replace(destination);
       } catch {
         if (active) setState("invalid");

@@ -190,6 +190,12 @@ const successResponseSchemas: ReadonlyArray<{
     schema: pushDeviceRegistrationResponseSchema,
   },
   {
+    method: "PUT",
+    openApiPath: "/v1/notifications/devices/cancel-registration",
+    path: /^\/v1\/notifications\/devices\/cancel-registration$/,
+    schema: pushDeviceRemovalResponseSchema,
+  },
+  {
     method: "DELETE",
     openApiPath: "/v1/notifications/devices/{deviceId}",
     path: /^\/v1\/notifications\/devices\/[0-9a-f-]+$/i,
@@ -331,10 +337,13 @@ export async function goalFetch<T>(path: string, options: RequestInit = {}): Pro
   // A route change can reconfigure the client while a session lookup is in flight.
   const runtime = configuredRuntime;
   if (!runtime) throw new Error("Goal API is not configured");
-  const token = await runtime.getAccessToken?.();
   const headers = new Headers(options.headers);
   headers.set("accept", "application/json");
-  if (token) headers.set("authorization", `Bearer ${token}`);
+  // Account mutations may already have verified the owner of the open form.
+  if (!headers.has("authorization")) {
+    const token = await runtime.getAccessToken?.();
+    if (token) headers.set("authorization", `Bearer ${token}`);
+  }
 
   const response = await (runtime.fetcher ?? fetch)(`${runtime.baseUrl}${path}`, {
     ...options,

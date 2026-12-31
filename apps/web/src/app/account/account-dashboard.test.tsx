@@ -10,15 +10,23 @@ const api = vi.hoisted(() => ({
   save: vi.fn(),
   favorites: vi.fn(),
   explore: vi.fn(),
+  getSession: vi.fn(),
+  refresh: vi.fn(),
+  onAuthStateChange: vi.fn(),
 }));
 vi.mock("@/lib/auth/actions", () => ({
   deleteAccount: vi.fn(),
   linkProvider: vi.fn(),
   signOut: vi.fn(),
   updateProfile: vi.fn(),
+  requestAccountPasswordReset: vi.fn(),
 }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
-vi.mock("@/lib/api-browser", () => ({ configureGoalBrowserApi: vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: api.refresh }) }));
+vi.mock("@/lib/api-browser", () => ({
+  configureGoalBrowserApi: () => ({
+    auth: { getSession: api.getSession, onAuthStateChange: api.onAuthStateChange },
+  }),
+}));
 vi.mock("@goal-app/api-client", async (original) => ({
   ...(await original<Record<string, unknown>>()),
   listMyFavorites: api.favorites,
@@ -62,6 +70,10 @@ beforeEach(() => {
   document.body.append(container);
   root = createRoot(container);
   api.read.mockResolvedValue(prefs);
+  api.getSession.mockResolvedValue({
+    data: { session: { user: { id: "fan" }, access_token: "first" } },
+  });
+  api.onAuthStateChange.mockReturnValue({ data: { subscription: { unsubscribe: vi.fn() } } });
   api.favorites.mockResolvedValue({ data: [] });
   api.save.mockResolvedValue({ ...prefs, goal: false, redCard: false });
 });
@@ -76,6 +88,7 @@ async function renderAccount(locale = "th") {
     root.render(
       <AccountDashboard
         user={{
+          id: "fan",
           avatarUrl: null,
           createdAt: "2026-01-01T00:00:00Z",
           displayName: "Fan",
@@ -91,6 +104,58 @@ async function renderAccount(locale = "th") {
     );
   });
 }
+
+describe("Account identity", () => {
+  it("binds every account form to the rendered owner, including the change-password request", async () => {
+    await renderAccount();
+    await click(button("Edit profile"));
+    expect(button("Change password")).toBeDefined();
+    const forms = [...container.querySelectorAll("form")];
+    expect(forms.length).toBeGreaterThanOrEqual(4);
+    for (const form of forms) expect(new FormData(form).get("owner")).toBe("fan");
+  });
+  it("never loads another user's private data into an old account page", async () => {
+    api.getSession.mockResolvedValue({
+      data: { session: { user: { id: "other" }, access_token: "second" } },
+    });
+    await renderAccount();
+    expect(api.read).not.toHaveBeenCalled();
+    expect(api.favorites).not.toHaveBeenCalled();
+    expect(container.textContent).not.toContain("fan@example.invalid");
+    expect(api.refresh).toHaveBeenCalled();
+  });
+  it("refuses a stale edit after another tab changed the session even without an auth event", async () => {
+    await renderAccount();
+    await click(switchFor("Goals"));
+    api.getSession.mockResolvedValue({
+      data: { session: { user: { id: "other" }, access_token: "second" } },
+    });
+    await click(button("Save alerts"));
+    expect(api.save).not.toHaveBeenCalled();
+    expect(container.textContent).not.toContain("fan@example.invalid");
+    expect(api.refresh).toHaveBeenCalled();
+  });
+  it("hides the old account and drafts when signed out elsewhere", async () => {
+    await renderAccount();
+    await click(switchFor("Goals"));
+    await act(async () => api.onAuthStateChange.mock.calls[0]![0]("SIGNED_OUT", null));
+    expect(container.textContent).not.toContain("fan@example.invalid");
+    expect(button("Save alerts")).toBeUndefined();
+    expect(api.refresh).toHaveBeenCalled();
+  });
+  it("rechecks a returning tab when a server action changed cookies without an auth event", async () => {
+    await renderAccount();
+    api.getSession.mockResolvedValue({
+      data: { session: { user: { id: "other" }, access_token: "second" } },
+    });
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    expect(container.textContent).not.toContain("fan@example.invalid");
+    expect(api.refresh).toHaveBeenCalled();
+    expect(api.read).toHaveBeenCalledTimes(1);
+  });
+});
 function switchFor(name: string) {
   const label = [...container.querySelectorAll("label")].find((item) => item.textContent === name)!;
   return document.getElementById(label.htmlFor) as HTMLButtonElement;
@@ -165,7 +230,10 @@ describe("Account alerts", () => {
     await renderAccount();
     await click(switchFor("Goals"));
     await click(button("Save alerts"));
-    expect(api.save).toHaveBeenCalledWith({ goal: false });
+    expect(api.save).toHaveBeenCalledWith(
+      { goal: false },
+      { headers: { authorization: "Bearer first" } },
+    );
     expect(switchFor("Goals").getAttribute("aria-checked")).toBe("false");
     await click(button("Save preferences"));
     expect(api.save).toHaveBeenCalledTimes(2);
@@ -184,6 +252,9 @@ describe("Account alerts", () => {
     expect(switchFor("Red Cards").getAttribute("aria-checked")).toBe("false");
     expect(switchFor("Goals").getAttribute("aria-checked")).toBe("false");
     await click(button("Save alerts"));
-    expect(api.save).toHaveBeenCalledWith({ goal: false });
+    expect(api.save).toHaveBeenCalledWith(
+      { goal: false },
+      { headers: { authorization: "Bearer first" } },
+    );
   });
 });

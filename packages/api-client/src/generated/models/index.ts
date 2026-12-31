@@ -40,6 +40,7 @@ export * from "./aiMatchAnalysisResponseStatus";
 export * from "./apiErrorResponse";
 export * from "./apiErrorResponseError";
 export * from "./apiErrorResponseErrorCode";
+export * from "./cancelPushRegistrationDto";
 export * from "./cheerForFixtureDto";
 export * from "./deleteAccountDto";
 export * from "./deleteAccountDtoConfirmation";

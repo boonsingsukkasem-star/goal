@@ -38,6 +38,7 @@ type OutboxRow = {
 };
 
 const preferencePatchSchema = notificationPreferencesSchema.partial();
+const retryableTicketErrors = new Set(["MessageRateExceeded", "MISSING_TICKET", "EXPO_ERROR"]);
 const preferenceColumns = {
   aiContext: "ai_context",
   allowLiveDuringQuietHours: "allow_live_during_quiet_hours",
@@ -140,19 +141,29 @@ export class NotificationsService {
   }
 
   async registerDevice(
-    input: { expoPushToken: string; platform: "ios" | "android"; timezone: string },
+    input: {
+      expoPushToken: string;
+      platform: "ios" | "android";
+      timezone: string;
+      registrationId?: string;
+    },
     principal: AuthPrincipal,
   ) {
     this.assertTimezone(input.timezone);
     const client = this.userData.getClient(principal);
-    const { data, error } = await client.rpc("register_my_push_device", {
-      p_expo_push_token: input.expoPushToken,
-      p_platform: input.platform,
-      p_timezone: input.timezone,
-    });
+    const { data, error } = await client.rpc(
+      input.registrationId ? "register_my_push_device_attempt" : "register_my_push_device",
+      {
+        ...(input.registrationId ? { p_registration_id: input.registrationId } : {}),
+        p_expo_push_token: input.expoPushToken,
+        p_platform: input.platform,
+        p_timezone: input.timezone,
+      },
+    );
     if (error) this.unavailable();
     const device = ((data ?? []) as DataRow[])[0];
     if (!device) this.unavailable();
+    if (device.wake_dispatcher === true) await this.dispatchPendingSafely();
 
     return pushDeviceRegistrationResponseSchema.parse({
       deliveryConfigured: Boolean(this.config.get("EXPO_PUSH_ACCESS_TOKEN", { infer: true })),
@@ -163,6 +174,14 @@ export class NotificationsService {
         platform: device.device_platform,
       },
     });
+  }
+
+  async disableMyPushToken(registrationId: string, principal: AuthPrincipal) {
+    const { data, error } = await this.userData
+      .getClient(principal)
+      .rpc("cancel_my_push_registration", { p_registration_id: registrationId });
+    if (error || data !== true) this.unavailable();
+    return pushDeviceRemovalResponseSchema.parse({ disabled: true });
   }
 
   async removeDevice(deviceId: string, principal: AuthPrincipal) {
@@ -426,59 +445,111 @@ export class NotificationsService {
     });
     if (error) this.unavailable();
     const notification = ((data ?? []) as DataRow[])[0];
-    if (!notification) return;
-
-    const [{ data: preference, error: preferenceError }, { data: follow, error: followError }] =
-      await Promise.all([
-        client
-          .from("notification_preferences")
-          .select("*")
-          .eq("user_id", notification.user_id)
-          .maybeSingle(),
-        notification.fixture_id
-          ? client
-              .from("match_follows")
-              .select("fixture_id,notifications_enabled")
-              .eq("user_id", notification.user_id)
-              .eq("fixture_id", notification.fixture_id)
-              .maybeSingle()
-          : Promise.resolve({ data: null, error: null }),
-      ]);
-    if (preferenceError || followError || !preference) this.unavailable();
-    if (
-      !this.categoryEnabled(String(notification.category), preference as DataRow) ||
-      (notification.fixture_id && (!follow || !follow.notifications_enabled))
-    ) {
-      await client
+    if (!notification) {
+      // A previous worker may have lost the response after claiming this job.
+      // Never acknowledge its retry until that lease has expired or been settled.
+      const { data: current, error: statusError } = await client
         .from("notifications")
-        .update({ error_code: "PREFERENCE_DISABLED", status: "suppressed" })
+        .select("status")
         .eq("id", job.notificationId)
-        .eq("generation_id", job.generationId);
-      return;
-    }
-
-    const { data: devices, error: deviceError } = await client
-      .from("push_devices")
-      .select("id,expo_push_token")
-      .eq("user_id", notification.user_id)
-      .eq("enabled", true)
-      .is("invalidated_at", null)
-      .order("last_seen_at", { ascending: false })
-      .limit(10);
-    if (deviceError) this.unavailable();
-    if (!devices || devices.length === 0) {
-      await client
-        .from("notifications")
-        .update({ status: "suppressed", error_code: "NO_DEVICE" })
-        .eq("id", job.notificationId);
+        .eq("generation_id", job.generationId)
+        .maybeSingle();
+      if (statusError) this.unavailable();
+      if (current?.status === "sending")
+        throw new ServiceUnavailableException("Push delivery in progress");
       return;
     }
 
     try {
+      // If the worker failed after recording Expo's tickets, repair the parent
+      // without sending the same notification to every device a second time.
+      const { data: previous, error: acceptedError } = await client
+        .from("notification_deliveries")
+        .select("device_id,ticket_status,expo_ticket_id,receipt_checked_at,error_code")
+        .eq("notification_id", job.notificationId)
+        .limit(100);
+      if (acceptedError) this.unavailable();
+      const accepted = (previous ?? []).filter((row) => row.ticket_status === "ok");
+      const pendingIds = accepted.flatMap((row) =>
+        row.expo_ticket_id && !row.receipt_checked_at ? [row.expo_ticket_id] : [],
+      );
+      const retryIds = new Set(
+        (previous ?? [])
+          .filter(
+            (row) => row.ticket_status === "error" && retryableTicketErrors.has(row.error_code),
+          )
+          .map((row) => row.device_id),
+      );
+      if (previous?.length && !retryIds.size) {
+        if (accepted.length) await this.markAccepted(job, pendingIds);
+        else await this.markRejected(job);
+        return;
+      }
+      const [{ data: preference, error: preferenceError }, { data: follow, error: followError }] =
+        await Promise.all([
+          client
+            .from("notification_preferences")
+            .select("*")
+            .eq("user_id", notification.user_id)
+            .maybeSingle(),
+          notification.fixture_id
+            ? client
+                .from("match_follows")
+                .select("fixture_id,notifications_enabled")
+                .eq("user_id", notification.user_id)
+                .eq("fixture_id", notification.fixture_id)
+                .maybeSingle()
+            : Promise.resolve({ data: null, error: null }),
+        ]);
+      if (preferenceError || followError || !preference) this.unavailable();
+      if (
+        !this.categoryEnabled(String(notification.category), preference as DataRow) ||
+        (notification.fixture_id && (!follow || !follow.notifications_enabled))
+      ) {
+        if (accepted.length) {
+          await this.markAccepted(job, pendingIds);
+          return;
+        }
+        const { error: suppressError } = await client
+          .from("notifications")
+          .update({ error_code: "PREFERENCE_DISABLED", status: "suppressed" })
+          .eq("id", job.notificationId)
+          .eq("generation_id", job.generationId);
+        if (suppressError) this.unavailable();
+        return;
+      }
+
+      const { data: eligible, error: deviceError } = await client
+        .from("push_devices")
+        .select("id,expo_push_token,last_seen_at,platform")
+        .eq("user_id", notification.user_id)
+        .eq("enabled", true)
+        .is("invalidated_at", null)
+        .order("last_seen_at", { ascending: false })
+        .limit(10);
+      if (deviceError) this.unavailable();
+      const devices = (eligible ?? []).filter(
+        (device) => !previous?.length || retryIds.has(device.id),
+      );
+      if (devices.length === 0) {
+        if (accepted.length) {
+          await this.markAccepted(job, pendingIds);
+          return;
+        }
+        const { error: suppressError } = await client
+          .from("notifications")
+          .update({ status: "suppressed", error_code: "NO_DEVICE" })
+          .eq("id", job.notificationId)
+          .eq("generation_id", job.generationId);
+        if (suppressError) this.unavailable();
+        return;
+      }
+
       const response = await this.expoRequest(
         "/push/send",
         devices.map((device) => ({
           body: notification.body,
+          ...(device.platform === "android" ? { channelId: "match-updates" } : {}),
           data: {
             ...(notification.data as object),
             category: notification.category,
@@ -494,7 +565,15 @@ export class NotificationsService {
         const ticket = tickets[index];
         return {
           device_id: device.id,
-          error_code: ticket?.status === "error" ? (ticket.details?.error ?? "EXPO_ERROR") : null,
+          device_last_seen_at: device.last_seen_at,
+          created_at: new Date().toISOString(),
+          receipt_status: null,
+          receipt_checked_at: null,
+          error_code: !ticket
+            ? "MISSING_TICKET"
+            : ticket.status === "error"
+              ? (ticket.details?.error ?? "EXPO_ERROR")
+              : null,
           error_message: ticket?.status === "error" ? ticket.message : null,
           expo_ticket_id: ticket?.status === "ok" ? ticket.id : null,
           notification_id: job.notificationId,
@@ -505,46 +584,57 @@ export class NotificationsService {
         .from("notification_deliveries")
         .upsert(deliveryRows, { onConflict: "notification_id,device_id" });
       if (deliveryError) this.unavailable();
-      const invalidDeviceIds = devices.flatMap((device, index) => {
-        const ticket = tickets[index];
-        return ticket?.status === "error" && ticket.details?.error === "DeviceNotRegistered"
-          ? [device.id]
-          : [];
-      });
-      if (invalidDeviceIds.length > 0) {
-        const { error: invalidationError } = await client
-          .from("push_devices")
-          .update({ enabled: false, invalidated_at: new Date().toISOString() })
-          .in("id", invalidDeviceIds);
-        if (invalidationError) this.unavailable();
+      const ids = deliveryRows.flatMap((row) => (row.expo_ticket_id ? [row.expo_ticket_id] : []));
+      const unchecked = [...pendingIds, ...ids];
+      if (deliveryRows.some((row) => row.error_code && retryableTicketErrors.has(row.error_code))) {
+        await this.scheduleReceiptsSafely(job.notificationId, unchecked);
+        throw new ServiceUnavailableException("Some Expo tickets need a retry");
       }
-      const sent = tickets.some((ticket) => ticket.status === "ok");
-      const { error: updateError } = await client
-        .from("notifications")
-        .update({
-          error_code: sent ? null : "EXPO_REJECTED",
-          sent_at: sent ? new Date().toISOString() : null,
-          status: sent ? "sent" : "failed",
-        })
-        .eq("id", job.notificationId)
-        .eq("generation_id", job.generationId);
-      if (updateError) this.unavailable();
-      if (!sent) throw new ServiceUnavailableException("Expo rejected every push message");
-      // The tickets are durable. Never repeat a successful push because the
-      // receipt queue is down; the daily reconciliation will pick them up.
-      const ids = tickets.flatMap((ticket) => (ticket.status === "ok" ? [ticket.id] : []));
-      try {
-        await this.publishReceiptCheck(ids, 15 * 60);
-      } catch {
-        this.logger.warn({ status: "receipt_check_pending", notificationId: job.notificationId });
-      }
+      if (!ids.length && !accepted.length) await this.markRejected(job);
+      else await this.markAccepted(job, unchecked);
     } catch (cause) {
       await client
         .from("notifications")
         .update({ error_code: "DELIVERY_FAILED", status: "failed" })
         .eq("id", job.notificationId)
-        .eq("generation_id", job.generationId);
+        .eq("generation_id", job.generationId)
+        .eq("status", "sending");
       throw cause;
+    }
+  }
+
+  private async markRejected(job: Extract<NotificationJob, { type: "send-notification" }>) {
+    const { error } = await this.supabase
+      .getClient()
+      .from("notifications")
+      .update({ status: "failed", error_code: "EXPO_REJECTED" })
+      .eq("id", job.notificationId)
+      .eq("generation_id", job.generationId);
+    if (error) this.unavailable();
+    this.logger.warn({ status: "expo_rejected", notificationId: job.notificationId });
+  }
+
+  private async markAccepted(
+    job: Extract<NotificationJob, { type: "send-notification" }>,
+    ids: string[],
+  ): Promise<void> {
+    const { error } = await this.supabase
+      .getClient()
+      .from("notifications")
+      .update({ error_code: null, sent_at: new Date().toISOString(), status: "sent" })
+      .eq("id", job.notificationId)
+      .eq("generation_id", job.generationId);
+    if (error) this.unavailable();
+    await this.scheduleReceiptsSafely(job.notificationId, ids);
+  }
+
+  private async scheduleReceiptsSafely(notificationId: string, ids: string[]): Promise<void> {
+    if (!ids.length) return;
+    // Persisted tickets are also picked up by reconciliation if the queue is down.
+    try {
+      await this.publishReceiptCheck(ids, 15 * 60);
+    } catch {
+      this.logger.warn({ status: "receipt_check_pending", notificationId });
     }
   }
 
@@ -720,20 +810,25 @@ export class NotificationsService {
   }
 
   private async queueReceiptCheck(): Promise<number> {
+    const now = Date.now();
     const { data, error } = await this.supabase
       .getClient()
       .from("notification_deliveries")
       .select("expo_ticket_id")
       .not("expo_ticket_id", "is", null)
+      .eq("ticket_status", "ok")
       .is("receipt_checked_at", null)
-      .lte("created_at", new Date(Date.now() - 15 * 60_000).toISOString())
-      .limit(100);
+      .gte("created_at", new Date(now - 24 * 60 * 60_000).toISOString())
+      .lte("created_at", new Date(now - 15 * 60_000).toISOString())
+      .order("created_at", { ascending: true })
+      .limit(1000);
     if (error) this.unavailable();
     const receiptIds = (data ?? []).flatMap((row) =>
       row.expo_ticket_id ? [row.expo_ticket_id] : [],
     );
-    if (receiptIds.length === 0) return 0;
-    await this.publishReceiptCheck(receiptIds, 0);
+    for (let i = 0; i < receiptIds.length; i += 100) {
+      await this.publishReceiptCheck(receiptIds.slice(i, i + 100), 0);
+    }
     return receiptIds.length;
   }
 
@@ -753,18 +848,36 @@ export class NotificationsService {
       {
         idempotencyKey: `notification-receipts:${fingerprint}`,
         delaySeconds,
-        retentionSeconds: 60 * 60,
+        retentionSeconds: delaySeconds + 2 * 60 * 60,
       },
     );
   }
 
   private async processReceipts(receiptIds: string[]): Promise<void> {
-    const receipts = expoReceiptSchema.parse(
-      await this.expoRequest("/push/getReceipts", { ids: receiptIds }),
-    ).data;
     const client = this.supabase.getClient();
-    for (const [ticketId, receipt] of Object.entries(receipts)) {
-      const { data: delivery, error } = await client
+    // Queue retries may include already-acknowledged tickets or registrations
+    // removed since the job was created. Expo only keeps receipts for 24 hours.
+    const { data, error: readError } = await client
+      .from("notification_deliveries")
+      .select("expo_ticket_id")
+      .eq("ticket_status", "ok")
+      .is("receipt_checked_at", null)
+      .gte("created_at", new Date(Date.now() - 24 * 60 * 60_000).toISOString())
+      .in("expo_ticket_id", receiptIds);
+    if (readError) this.unavailable();
+    const ids = (data ?? []).flatMap((row) => (row.expo_ticket_id ? [row.expo_ticket_id] : []));
+    if (!ids.length) return;
+    const receipts = expoReceiptSchema.parse(
+      await this.expoRequest("/push/getReceipts", { ids }),
+    ).data;
+    let pending = 0;
+    for (const ticketId of ids) {
+      const receipt = Object.hasOwn(receipts, ticketId) ? receipts[ticketId] : undefined;
+      if (!receipt) {
+        pending++;
+        continue;
+      }
+      const { error } = await client
         .from("notification_deliveries")
         .update({
           error_code: receipt.status === "error" ? (receipt.details?.error ?? "EXPO_ERROR") : null,
@@ -773,20 +886,12 @@ export class NotificationsService {
           receipt_status: receipt.status,
         })
         .eq("expo_ticket_id", ticketId)
-        .select("device_id")
-        .maybeSingle();
+        .eq("ticket_status", "ok")
+        .is("receipt_checked_at", null);
       if (error) this.unavailable();
-      if (
-        delivery &&
-        receipt.status === "error" &&
-        receipt.details?.error === "DeviceNotRegistered"
-      ) {
-        await client
-          .from("push_devices")
-          .update({ enabled: false, invalidated_at: new Date().toISOString() })
-          .eq("id", delivery.device_id);
-      }
     }
+    if (pending)
+      throw new ServiceUnavailableException(`Expo receipts pending for ${pending} tickets`);
   }
 
   private async expoRequest(path: string, body: unknown): Promise<unknown> {

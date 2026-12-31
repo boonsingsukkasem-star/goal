@@ -44,6 +44,17 @@ describe("Orval Goal API client", () => {
     expect(first.mock.calls[0]?.[1].headers.get("authorization")).toBe("Bearer first-session");
   });
 
+  it("keeps an explicit owner's credential when the active session changes", async () => {
+    const fetcher = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
+    const getAccessToken = vi.fn().mockResolvedValue("other-account");
+    configureGoalApi({ baseUrl: "https://api.example.test", fetcher, getAccessToken });
+
+    await listFootballFixtures(undefined, { headers: { Authorization: "Bearer original-owner" } });
+
+    expect(getAccessToken).not.toHaveBeenCalled();
+    expect(fetcher.mock.calls[0]?.[1].headers.get("authorization")).toBe("Bearer original-owner");
+  });
+
   it("has a runtime validator for every successful generated operation", () => {
     const documentedOperations = Object.entries(openApi.paths).flatMap(([path, item]) =>
       Object.entries(item).flatMap(([method, operation]) =>

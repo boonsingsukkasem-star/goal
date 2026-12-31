@@ -63,9 +63,10 @@ describe("match fan presence", () => {
     jest.useRealTimers();
   });
 
-  it.each([false, true])(
-    "follows without resetting existing notification settings (%s)",
-    async (enabled) => {
+  it.each([null, "disabled", "unsupported"] as const)(
+    "follows without claiming unavailable notifications are enabled (%s)",
+    async (status) => {
+      const enabled = status !== null;
       jest.mocked(goalApi.followMatch).mockResolvedValueOnce({
         active: true,
         fixtureId: 42,
@@ -77,14 +78,20 @@ describe("match fan presence", () => {
           updatedAt: "2026-12-31T01:00:00Z",
         },
       });
-      if (enabled) jest.mocked(registerPushAfterFollow).mockResolvedValueOnce("disabled");
+      if (enabled) jest.mocked(registerPushAfterFollow).mockResolvedValueOnce(status);
       const screen = await renderMatch(25);
       await fireEvent.press(screen.getByText("FOLLOW"));
       expect(goalApi.followMatch).toHaveBeenCalledWith(42, {});
       expect(screen.getByText("FOLLOWING ✓")).toBeTruthy();
       if (enabled) {
         expect(registerPushAfterFollow).toHaveBeenCalledWith("member");
-        expect(screen.getByText(/คุณปิดการแจ้งเตือนบนอุปกรณ์นี้ไว้/)).toBeTruthy();
+        expect(
+          screen.getByText(
+            status === "disabled"
+              ? /คุณปิดการแจ้งเตือนบนอุปกรณ์นี้ไว้/
+              : /ติดตามแมตช์แล้ว.*ไม่รองรับ/,
+          ),
+        ).toBeTruthy();
       } else expect(registerPushAfterFollow).not.toHaveBeenCalled();
     },
   );

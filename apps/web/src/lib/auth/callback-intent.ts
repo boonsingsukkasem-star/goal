@@ -11,7 +11,7 @@ export const callbackCookieOptions = {
 } as const;
 
 export type CallbackIntent =
-  | { kind: "signup" | "recovery" | "link"; owner: string; next: string }
+  | { kind: "signup" | "resend" | "recovery" | "link"; owner: string; next: string }
   | { kind: "oauth"; next: string };
 
 // The reset request has an email but no verified user ID. Keep the address
@@ -25,7 +25,11 @@ export function readIntent(raw: string | undefined): CallbackIntent | null {
   try {
     const { kind, owner, next } = JSON.parse(raw);
     if (kind === "oauth") return { kind, next: authReturnPath(next) };
-    if (["signup", "recovery", "link"].includes(kind) && typeof owner === "string" && owner) {
+    if (
+      ["signup", "resend", "recovery", "link"].includes(kind) &&
+      typeof owner === "string" &&
+      owner
+    ) {
       return { kind, owner, next: authReturnPath(next) };
     }
   } catch {

@@ -17,7 +17,8 @@ import { ProfileEditor } from "@/components/profile-editor";
 import { LegalLinks } from "@/components/legal-links";
 import { getAppleDeletionCode } from "@/lib/auth/apple";
 import { goalApi } from "@/lib/api";
-import { linkOAuthIdentity } from "@/lib/auth/oauth";
+import { linkOAuthIdentity, redirectTo } from "@/lib/auth/oauth";
+import { clearAuthDestinations } from "@/lib/auth/signup-destination";
 import { getSupabaseClient } from "@/lib/auth/supabase";
 import { useAuthSettings } from "@/lib/auth/providers";
 import { useAuth } from "@/lib/auth/auth-context";
@@ -28,6 +29,20 @@ const identityProviders = [
   { icon: Facebook, label: "FACEBOOK", provider: "facebook" },
 ] as const;
 
+class SessionChanged extends Error {}
+
+async function accountSession(owner: string) {
+  const client = getSupabaseClient();
+  if (!client) throw new Error("Authentication unavailable");
+  const {
+    data: { session },
+    error,
+  } = await client.auth.getSession();
+  if (error) throw error;
+  if (!session || session.user.id !== owner) throw new SessionChanged();
+  return { client, session };
+}
+
 export default function AccountScreen() {
   const { loading, session } = useAuth();
   const settings = useAuthSettings();
@@ -35,6 +50,9 @@ export default function AccountScreen() {
   const [failed, setFailed] = useState(false);
   const [reload, setReload] = useState(0);
   const [busy, setBusy] = useState(false);
+  const [passwordNotice, setPasswordNotice] = useState<{ owner: string; text: string } | null>(
+    null,
+  );
   const [profile, setProfile] = useState<UserProfileDto | null>(null);
 
   useEffect(() => {
@@ -55,6 +73,7 @@ export default function AccountScreen() {
   }, [focused, session, reload]);
 
   if (!session) return null;
+  const owner = session.user.id;
   const currentProfile = profile?.id === session.user.id ? profile : null;
   const providers =
     currentProfile?.providers ??
@@ -65,9 +84,9 @@ export default function AccountScreen() {
   async function signOut() {
     setBusy(true);
     try {
+      await accountSession(owner);
       await endPushSession(async () => {
-        const client = getSupabaseClient();
-        if (!client) throw new Error("Authentication unavailable");
+        const { client } = await accountSession(owner);
         const { error } = await client.auth.signOut({ scope: "local" });
         if (error) throw error;
       });
@@ -79,6 +98,23 @@ export default function AccountScreen() {
           "ปิดการแจ้งเตือนของบัญชีนี้บนเซิร์ฟเวอร์ไม่ได้ กรุณาตรวจสอบการเชื่อมต่อแล้วลองออกจากระบบอีกครั้ง",
         );
       } else Alert.alert("ออกจากระบบไม่สำเร็จ", "กรุณาลองใหม่อีกครั้ง");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function requestPasswordChange() {
+    setPasswordNotice(null);
+    setBusy(true);
+    try {
+      const { client, session: current } = await accountSession(owner);
+      if (!current.user.email) throw new Error("Missing email");
+      await clearAuthDestinations();
+      const { error } = await client.auth.resetPasswordForEmail(current.user.email, { redirectTo });
+      if (error) throw error;
+      setPasswordNotice({ owner, text: "เปิดลิงก์ในอีเมลบนอุปกรณ์นี้เพื่อเปลี่ยนรหัสผ่าน" });
+    } catch {
+      setPasswordNotice({ owner, text: "ส่งลิงก์เปลี่ยนรหัสผ่านไม่ได้ กรุณาลองอีกครั้ง" });
     } finally {
       setBusy(false);
     }
@@ -99,20 +135,35 @@ export default function AccountScreen() {
     if (!session) return;
     setBusy(true);
     try {
+      await accountSession(owner);
       const appleAuthorizationCode = providers.includes("apple")
         ? await getAppleDeletionCode()
         : undefined;
       await endPushSession(
         async () => {
-          await getSupabaseClient()?.auth.signOut({ scope: "local" });
+          const client = getSupabaseClient();
+          const current = await client?.auth.getSession();
+          if (current?.data.session?.user.id === owner) {
+            await client?.auth.signOut({ scope: "local" });
+          }
         },
         async () => {
-          await goalApi.deleteMyAccount({ appleAuthorizationCode, confirmation: "DELETE" });
+          // The confirmation dialog, Apple prompt and push cleanup can all suspend this screen.
+          const { session: current } = await accountSession(owner);
+          await goalApi.deleteMyAccount(
+            { appleAuthorizationCode, confirmation: "DELETE" },
+            { headers: { authorization: `Bearer ${current.access_token}` } },
+          );
         },
       );
       router.replace("/");
-    } catch {
-      Alert.alert("ลบบัญชีไม่สำเร็จ", "กรุณาลองใหม่อีกครั้ง");
+    } catch (error) {
+      Alert.alert(
+        "ลบบัญชีไม่สำเร็จ",
+        error instanceof SessionChanged
+          ? "บัญชีที่ใช้งานเปลี่ยนไป กรุณาตรวจสอบบัญชีก่อนยืนยันใหม่"
+          : "กรุณาลองใหม่อีกครั้ง",
+      );
     } finally {
       setBusy(false);
     }
@@ -165,6 +216,24 @@ export default function AccountScreen() {
           <Link href="/community" className="mt-4 font-body-thai text-primary">
             รายการโปรดและการแจ้งเตือน →
           </Link>
+          {providers.includes("email") &&
+            session.user.email &&
+            settings.external?.email !== false && (
+              <View className="mt-4 gap-2">
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={busy}
+                  onPress={() => void requestPasswordChange()}
+                >
+                  <Text className="font-body-thai text-primary">เปลี่ยนรหัสผ่าน</Text>
+                </Pressable>
+                {passwordNotice?.owner === owner && (
+                  <Text accessibilityRole="alert" className="font-body-thai text-foreground">
+                    {passwordNotice.text}
+                  </Text>
+                )}
+              </View>
+            )}
           <View className="mt-4 flex-row items-center gap-2">
             <Link2 color="#9A9381" height={16} width={16} />
             <Text className="font-body-thai text-muted">
@@ -216,6 +285,7 @@ export default function AccountScreen() {
           <Pressable
             className="mt-5 flex-row items-center justify-center gap-2 rounded-xl bg-[#FF5D73] px-4 py-4"
             disabled={busy}
+            accessibilityRole="button"
             onPress={confirmDeletion}
           >
             <Trash2 color="#FFFFFF" height={18} width={18} />

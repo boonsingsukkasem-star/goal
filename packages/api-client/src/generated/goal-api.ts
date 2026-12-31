@@ -11,6 +11,7 @@ import type {
   AiComparisonRequestResponse,
   AiComparisonResponse,
   AiMatchAnalysisResponse,
+  CancelPushRegistrationDto,
   CheerForFixtureDto,
   DeleteAccountDto,
   DeleteAccountResponseDto,
@@ -473,6 +474,25 @@ export const registerPushDevice = async (
     method: "POST",
     headers: { "Content-Type": "application/json", ...options?.headers },
     body: JSON.stringify(registerPushDeviceDto),
+  });
+};
+
+export const getDisableMyPushTokenUrl = () => {
+  return `/v1/notifications/devices/cancel-registration`;
+};
+
+/**
+ * @summary Cancel an uncertain push registration for the signed-in account
+ */
+export const disableMyPushToken = async (
+  cancelPushRegistrationDto: CancelPushRegistrationDto,
+  options?: RequestInit,
+): Promise<PushDeviceRemovalResponse> => {
+  return goalFetch<PushDeviceRemovalResponse>(getDisableMyPushTokenUrl(), {
+    ...options,
+    method: "PUT",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(cancelPushRegistrationDto),
   });
 };
 

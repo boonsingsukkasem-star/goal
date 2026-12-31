@@ -6,6 +6,7 @@ import {
   IsInt,
   IsOptional,
   IsString,
+  IsUUID,
   Matches,
   Max,
   MaxLength,
@@ -49,6 +50,11 @@ export class UpdateNotificationPreferencesDto {
 }
 
 export class RegisterPushDeviceDto {
+  @ApiPropertyOptional({ type: String, format: "uuid" })
+  @IsOptional()
+  @IsUUID("4")
+  registrationId?: string;
+
   @ApiProperty({ example: "ExpoPushToken[example-token]", type: String })
   @Matches(/^(Expo|Exponent)PushToken\[[A-Za-z0-9_-]+\]$/)
   expoPushToken!: string;
@@ -61,6 +67,12 @@ export class RegisterPushDeviceDto {
   @IsString()
   @MaxLength(64)
   timezone!: string;
+}
+
+export class CancelPushRegistrationDto {
+  @ApiProperty({ type: String, format: "uuid" })
+  @IsUUID("4")
+  registrationId!: string;
 }
 
 export class NotificationHistoryQueryDto {

@@ -1,16 +1,38 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { requestPasswordReset, signOut, updatePassword } from "./actions";
+import {
+  deleteAccount,
+  linkProvider,
+  requestPasswordReset,
+  requestAccountPasswordReset,
+  signOut,
+  updatePassword,
+  updateProfile,
+} from "./actions";
 
 const auth = vi.hoisted(() => ({
   signOut: vi.fn(),
   resetPasswordForEmail: vi.fn(),
-  getUser: vi.fn().mockResolvedValue({ data: { user: { id: "fan" } } }),
+  getUser: vi
+    .fn()
+    .mockResolvedValue({ data: { user: { id: "fan", email: "member@example.com" } } }),
+  getSession: vi.fn(),
+  linkIdentity: vi.fn(),
   updateUser: vi.fn(),
+}));
+const profile = vi.hoisted(() => ({ from: vi.fn(), remove: vi.fn() }));
+vi.mock("@goal-app/api-client", () => ({
+  configureGoalApi: vi.fn(),
+  deleteMyAccount: profile.remove,
+}));
+vi.mock("@/lib/supabase/providers", () => ({
+  getAuthProviders: async () => ({ providers: ["google"] }),
 }));
 const store = vi.hoisted(() => ({ get: vi.fn(), set: vi.fn() }));
 vi.mock("next/headers", () => ({ cookies: async () => store }));
-vi.mock("@/lib/supabase/server", () => ({ createSupabaseServerClient: async () => ({ auth }) }));
+vi.mock("@/lib/supabase/server", () => ({
+  createSupabaseServerClient: async () => ({ auth, from: profile.from }),
+}));
 vi.mock("next/navigation", () => ({
   redirect: (path: string) => {
     throw new Error(path);
@@ -25,13 +47,79 @@ function resetForm() {
   return form;
 }
 
-describe("web session logout", () => {
+function accountForm(owner = "fan") {
+  const form = new FormData();
+  form.set("owner", owner);
+  form.set("confirmation", "DELETE");
+  form.set("displayName", "Fan");
+  form.set("locale", "en-US");
+  form.set("timezone", "Asia/Bangkok");
+  form.set("provider", "google");
+  return form;
+}
+
+describe("web account actions", () => {
   beforeEach(() => {
     store.get.mockReset().mockReturnValue({ value: "fan" });
     store.set.mockClear();
     auth.resetPasswordForEmail.mockReset().mockResolvedValue({ error: null });
     auth.signOut.mockReset().mockResolvedValue({ error: null });
     auth.updateUser.mockReset().mockResolvedValue({ error: null });
+    auth.getSession.mockReset().mockResolvedValue({
+      data: { session: { access_token: "member-token", user: { id: "fan" } } },
+    });
+    profile.remove.mockReset().mockResolvedValue({ deleted: true });
+    profile.from.mockReset();
+  });
+
+  it("rejects old account forms after another tab replaced the session", async () => {
+    for (const action of [
+      deleteAccount,
+      updateProfile,
+      linkProvider,
+      signOut,
+      requestAccountPasswordReset,
+    ]) {
+      await expect(action(accountForm("previous"))).rejects.toThrow(
+        "/account?error=session-changed",
+      );
+    }
+    expect(profile.remove).not.toHaveBeenCalled();
+    expect(profile.from).not.toHaveBeenCalled();
+    expect(auth.linkIdentity).not.toHaveBeenCalled();
+    expect(auth.signOut).not.toHaveBeenCalled();
+    expect(auth.resetPasswordForEmail).not.toHaveBeenCalled();
+  });
+
+  it("deletes only after checking both the form owner and the API session", async () => {
+    auth.getSession.mockResolvedValueOnce({
+      data: { session: { access_token: "other-token", user: { id: "other" } } },
+    });
+    await expect(deleteAccount(accountForm())).rejects.toThrow("/account?error=session-changed");
+    expect(profile.remove).not.toHaveBeenCalled();
+    await expect(deleteAccount(accountForm())).rejects.toThrow("/?account=deleted");
+    expect(profile.remove).toHaveBeenCalledExactlyOnceWith(
+      { confirmation: "DELETE" },
+      { headers: { authorization: "Bearer member-token" } },
+    );
+  });
+
+  it("requests a password change only for the verified account email", async () => {
+    const form = accountForm();
+    form.set("email", "another@example.com");
+    await expect(requestAccountPasswordReset(form)).rejects.toThrow("/account?reset=sent");
+    expect(auth.resetPasswordForEmail).toHaveBeenCalledExactlyOnceWith("member@example.com", {
+      redirectTo: expect.stringMatching(/\/auth\/callback$/),
+    });
+    auth.resetPasswordForEmail.mockResolvedValueOnce({ error: new Error("failed") });
+    await expect(requestAccountPasswordReset(form)).rejects.toThrow("/account?error=reset-request");
+  });
+
+  it("rejects an avatar with embedded credentials before attempting to save", async () => {
+    const form = accountForm();
+    form.set("avatarUrl", "https://user:pass@site.test/avatar");
+    await expect(updateProfile(form)).rejects.toThrow("/account?error=avatar");
+    expect(profile.from).not.toHaveBeenCalled();
   });
 
   it("uses the exact allowlisted callback and retains a bounded return path on success and failure", async () => {
@@ -76,7 +164,7 @@ describe("web session logout", () => {
   });
 
   it("signs out the current browser only", async () => {
-    await expect(signOut()).rejects.toThrow(/^\/$/);
+    await expect(signOut(accountForm())).rejects.toThrow(/^\/$/);
     expect(auth.signOut).toHaveBeenCalledExactlyOnceWith({ scope: "local" });
   });
 
@@ -93,7 +181,7 @@ describe("web session logout", () => {
 
   it("does not report success when local logout returns an error", async () => {
     auth.signOut.mockResolvedValue({ error: new Error("private error") });
-    await expect(signOut()).rejects.toThrow("/login?error=sign-out");
+    await expect(signOut(accountForm())).rejects.toThrow("/login?error=sign-out");
   });
 
   it("distinguishes a successful password change from an unsuccessful global logout", async () => {

@@ -88,35 +88,18 @@ export class NewsCronService {
           query,
           topicKey: `global:${createHash("sha256").update(query).digest("hex").slice(0, 16)}`,
         }));
-      const remaining = Math.max(0, maxTopics - globalTopics.length);
-      const { data, error } = remaining
-        ? await client.rpc("get_news_ingestion_topics", { p_limit: remaining })
-        : { data: [], error: null };
-      if (error) this.unavailable();
-      const entityTopicRows = ((data ?? []) as DataRow[]).slice(0, remaining);
-      const resolvedEntities = await this.footballEntities.getMany(
-        entityTopicRows.map((row) => ({
-          entityId: Number(row.entity_id),
-          entityType: row.entity_type as "league" | "player" | "team",
-        })),
-      );
-      const entityTopics = entityTopicRows.flatMap((row) => {
-        const entityType = row.entity_type as "league" | "player" | "team";
-        const entityId = Number(row.entity_id);
-        const entity = resolvedEntities.get(`${entityType}:${entityId}`);
-        if (!entity) return [];
-        const entityName = entity.entityType === "player" ? entity.displayName : entity.name;
-        return [
-          {
-            entityId,
-            entityName,
-            entityType,
-            query: `${entityName} football latest news injury transfer lineup interview`,
-            topicKey: String(row.topic_key),
-          },
-        ];
-      });
-      const topics = [...globalTopics, ...entityTopics];
+      const remaining = maxTopics - globalTopics.length;
+      // Displace the final global topic only after resolving an actual favorite.
+      const reserved = remaining === 0 && maxTopics > 1;
+      const entityTopics = reserved
+        ? await this.entityTopics(1, true).catch(() => {
+            writeStructuredLog("warn", "NewsCron", { event: "favorite_topic_unavailable" });
+            return [];
+          })
+        : remaining > 0
+          ? await this.entityTopics(remaining, false)
+          : [];
+      const topics = [...globalTopics.slice(0, maxTopics - entityTopics.length), ...entityTopics];
       const languages = this.config.get("NEWS_INGESTION_LANGUAGES", { infer: true });
       const now = new Date();
       const dayBucket = now.toISOString().slice(0, 10);
@@ -193,6 +176,34 @@ export class NewsCronService {
         });
       }
     }
+  }
+
+  private async entityTopics(limit: number, favoritesOnly: boolean) {
+    const { data, error } = await this.supabase.getClient().rpc("get_news_ingestion_topics_v2", {
+      p_limit: limit,
+      p_favorites_only: favoritesOnly,
+    });
+    if (error) this.unavailable();
+    const rows = ((data ?? []) as DataRow[]).slice(0, limit);
+    const references = rows.map((row) => ({
+      entityId: Number(row.entity_id),
+      entityType: row.entity_type as "league" | "player" | "team",
+    }));
+    const resolved = await this.footballEntities.getMany(references);
+    return references.flatMap(({ entityId, entityType }, index) => {
+      const entity = resolved.get(`${entityType}:${entityId}`);
+      if (!entity) return [];
+      const entityName = entity.entityType === "player" ? entity.displayName : entity.name;
+      return [
+        {
+          entityId,
+          entityName,
+          entityType,
+          query: `${entityName} football latest news injury transfer lineup interview`,
+          topicKey: String(rows[index]!.topic_key),
+        },
+      ];
+    });
   }
 
   private async refusedTopics(topicKeys: string[], day: string) {

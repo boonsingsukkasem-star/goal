@@ -33,6 +33,7 @@ import { CurrentUser } from "../auth/current-user.decorator";
 import { ApiAuthenticatedErrors } from "../common/openapi/api-error-responses";
 import { openApiSchemaNames, openApiSchemaRef } from "../common/openapi/contract-schemas";
 import {
+  CancelPushRegistrationDto,
   NotificationHistoryQueryDto,
   RegisterPushDeviceDto,
   UpdateNotificationPreferencesDto,
@@ -41,6 +42,7 @@ import { NotificationsService } from "./notifications.service";
 
 @ApiTags("notifications")
 @ApiExtraModels(
+  CancelPushRegistrationDto,
   NotificationHistoryQueryDto,
   RegisterPushDeviceDto,
   UpdateNotificationPreferencesDto,
@@ -90,6 +92,20 @@ export class NotificationsController {
     @CurrentUser() principal: AuthPrincipal,
   ): Promise<PushDeviceRegistrationResponse> {
     return this.notifications.registerDevice(input, principal);
+  }
+
+  @Put("devices/cancel-registration")
+  @ApiOperation({
+    operationId: "disableMyPushToken",
+    summary: "Cancel an uncertain push registration for the signed-in account",
+  })
+  @ApiOkResponse({ schema: openApiSchemaRef(openApiSchemaNames.pushDeviceRemovalResponse) })
+  @ApiAuthenticatedErrors()
+  disableMyPushToken(
+    @Body() input: CancelPushRegistrationDto,
+    @CurrentUser() principal: AuthPrincipal,
+  ) {
+    return this.notifications.disableMyPushToken(input.registrationId, principal);
   }
 
   @Delete("devices/:deviceId")

@@ -168,6 +168,12 @@ language uses the same selected stories and source links. A completed search can
 stories when it finds no qualifying citations. The date shown in the feed is discovery time.
 Older articles can retain links to rolling coverage, which the article view labels explicitly.
 
+The topic limit covers both general and personalized research. When general topics
+fill a run with at least two slots, one slot goes to a favorite with a matching API-Football
+entry if available. Otherwise the configured general topics stay in place. Related news
+can also match a unique full league name in an English headline and its Thai translation.
+These inferred matches are only used for reading and do not trigger push notifications.
+
 An AI notification opens the saved result for its match, language and analysis ID.
 Opening a link or checking the latest result only reads an existing analysis. Only an explicit
 request to generate or refresh analysis can reserve a unit of the user's daily allowance.

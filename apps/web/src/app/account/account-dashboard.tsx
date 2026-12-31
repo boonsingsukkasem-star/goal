@@ -36,6 +36,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useId, useMemo, useState } from "react";
 
 import { allTypes, catalogQuery } from "@/app/explore/catalog-route";
+import { AuthSubmitButton } from "@/components/auth/auth-submit-button";
 import { FavoriteChip } from "@/components/community/favorite-chip";
 import { FollowedMatchRow } from "@/components/community/followed-match-row";
 import { FootballEntityAvatar } from "@/components/football/entity-avatar";
@@ -50,7 +51,13 @@ import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { configureGoalBrowserApi } from "@/lib/api-browser";
 import { footballCatalogName as catalogName } from "@/lib/football-catalog";
-import { deleteAccount, linkProvider, signOut, updateProfile } from "@/lib/auth/actions";
+import {
+  deleteAccount,
+  linkProvider,
+  requestAccountPasswordReset,
+  signOut,
+  updateProfile,
+} from "@/lib/auth/actions";
 import { signOutWarning } from "@/lib/auth/sign-out-warning";
 
 const defaultPreferences: NotificationPreferences = {
@@ -95,6 +102,7 @@ const alertGroups: Array<{
 ];
 
 type AccountUser = {
+  id: string;
   avatarUrl: string | null;
   createdAt: string;
   displayName: string;
@@ -103,6 +111,16 @@ type AccountUser = {
   providers: string[];
   timezone: string;
 };
+
+const accountErrors = new Map([
+  ["session-changed", "บัญชีที่ใช้งานเปลี่ยนไป กรุณาตรวจสอบบัญชีก่อนทำรายการอีกครั้ง"],
+  ["reset-request", "ส่งลิงก์เปลี่ยนรหัสผ่านไม่ได้ กรุณาลองอีกครั้ง"],
+  ["callback", "ลิงก์ไม่ถูกต้องหรือหมดอายุ กรุณาขอลิงก์ใหม่แล้วเปิดในเบราว์เซอร์นี้"],
+  ["avatar", "ใช้ URL รูปโปรไฟล์แบบ https:// ที่ไม่มีชื่อผู้ใช้หรือรหัสผ่าน หรือเว้นว่างไว้"],
+  ["profile", "กรุณาระบุชื่อที่แสดงไม่เกิน 80 ตัวอักษร"],
+  ["timezone", "กรุณาระบุเขตเวลาที่ถูกต้อง เช่น Asia/Bangkok"],
+  ["confirmation", "พิมพ์ DELETE เพื่อยืนยันการลบบัญชี"],
+]);
 
 function initials(name: string): string {
   return name
@@ -156,10 +174,11 @@ export function AccountDashboard({
 }: {
   enabledProviders: ("facebook" | "google")[];
   profileAvailable: boolean;
-  feedback: { error?: string; linked: boolean; updated: boolean };
+  feedback: { error?: string; linked: boolean; updated: boolean; reset?: boolean };
   user: AccountUser;
 }) {
   const router = useRouter();
+  const [sessionChanged, setSessionChanged] = useState(false);
   const [editing, setEditing] = useState(false);
   const [favorites, setFavorites] = useState<FavoritesResponseDataItem[]>([]);
   const [follows, setFollows] = useState<MatchFollowsResponseDataItem[]>([]);
@@ -203,20 +222,58 @@ export function AccountDashboard({
     preferences.quietHoursStart &&
     preferences.quietHoursEnd;
 
-  const configure = useCallback(() => {
-    configureGoalBrowserApi();
-  }, []);
+  useEffect(() => {
+    const supabase = configureGoalBrowserApi({ optionalAuth: true });
+    if (!supabase) return;
+    const { data } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (session?.user.id !== user.id) setSessionChanged(true);
+    });
+    // Another tab may have received new cookies from a server action, with no browser event.
+    let active = true;
+    const checkOwner = () => {
+      void supabase.auth
+        .getSession()
+        .then(({ data, error }) => {
+          if (active && !error && data.session?.user.id !== user.id) setSessionChanged(true);
+        })
+        .catch(() => undefined);
+    };
+    window.addEventListener("focus", checkOwner);
+    return () => {
+      active = false;
+      data.subscription.unsubscribe();
+      window.removeEventListener("focus", checkOwner);
+    };
+  }, [user.id]);
+
+  useEffect(() => {
+    if (sessionChanged) router.refresh();
+  }, [router, sessionChanged]);
+
+  const accountRequest = useCallback(async () => {
+    const {
+      data: { session },
+      error,
+    } = await configureGoalBrowserApi().auth.getSession();
+    if (error) throw error;
+    if (session?.user.id !== user.id) {
+      setSessionChanged(true);
+      throw new Error("Account changed");
+    }
+    return { headers: { authorization: `Bearer ${session.access_token}` } };
+  }, [user.id]);
 
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
     async function loadPrivateData() {
       try {
-        configure();
+        const options = { ...(await accountRequest()), signal };
+        if (signal.aborted) return;
         const [favoriteResult, followResult, preferenceResult] = await Promise.allSettled([
-          listMyFavorites({ signal }),
-          listMyMatchFollows({ signal }),
-          getNotificationPreferences({ signal }),
+          listMyFavorites(options),
+          listMyMatchFollows(options),
+          getNotificationPreferences(options),
         ]);
         if (signal.aborted) return;
         if (favoriteResult.status === "fulfilled") setFavorites(favoriteResult.value.data);
@@ -239,7 +296,7 @@ export function AccountDashboard({
     }
     void loadPrivateData();
     return () => controller.abort();
-  }, [attempt, configure]);
+  }, [attempt, accountRequest]);
 
   useEffect(() => {
     const normalized = query.trim();
@@ -248,7 +305,7 @@ export function AccountDashboard({
     const { signal } = controller;
     const timer = window.setTimeout(async () => {
       try {
-        configure();
+        configureGoalBrowserApi();
         const result = await exploreFootballCatalog(
           { limit: 8, q: normalized, types: "team,player,league" },
           { signal },
@@ -270,7 +327,7 @@ export function AccountDashboard({
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [configure, query, searchOpen]);
+  }, [query, searchOpen]);
 
   const groupedFavorites = useMemo(
     () => ({
@@ -298,9 +355,9 @@ export function AccountDashboard({
     setBusyKey(key);
     setMessage(null);
     try {
-      configure();
-      await addMyFavorite(item.entityType, item.id);
-      const favoriteResult = await listMyFavorites().catch(() => null);
+      const options = await accountRequest();
+      await addMyFavorite(item.entityType, item.id, options);
+      const favoriteResult = await listMyFavorites(options).catch(() => null);
       if (favoriteResult) setFavorites(favoriteResult.data);
       else setFailed((current) => ({ ...current, favorites: true }));
       setQuery("");
@@ -320,8 +377,7 @@ export function AccountDashboard({
     setBusyKey(key);
     setMessage(null);
     try {
-      configure();
-      await removeMyFavorite(favorite.entityType, favorite.entityId);
+      await removeMyFavorite(favorite.entityType, favorite.entityId, await accountRequest());
       setFavorites((current) =>
         current.filter(
           (item) => item.entityId !== favorite.entityId || item.entityType !== favorite.entityType,
@@ -340,8 +396,7 @@ export function AccountDashboard({
     setBusyKey(`follow-${fixtureId}`);
     setMessage(null);
     try {
-      configure();
-      await unfollowMatch(fixtureId);
+      await unfollowMatch(fixtureId, await accountRequest());
       setFollows((current) => current.filter((follow) => follow.fixtureId !== fixtureId));
       setMessage({ text: `ยกเลิกติดตาม Match #${fixtureId} แล้ว`, error: false });
     } catch {
@@ -362,8 +417,7 @@ export function AccountDashboard({
     setBusyKey("preferences");
     setMessage(null);
     try {
-      configure();
-      const saved = await updateNotificationPreferences(changes);
+      const saved = await updateNotificationPreferences(changes, await accountRequest());
       setSavedPreferences(saved);
       setDraft({});
       setMessage({ text: "บันทึกการแจ้งเตือนแล้ว", error: false });
@@ -374,6 +428,15 @@ export function AccountDashboard({
     }
   };
 
+  if (sessionChanged)
+    return (
+      <main className="mx-auto max-w-lg px-5 py-16">
+        <p role="status">บัญชีที่ใช้งานเปลี่ยนไป กรุณาตรวจสอบบัญชีอีกครั้ง</p>
+        <Button onClick={() => window.location.reload()} className="mt-4">
+          โหลดบัญชีใหม่
+        </Button>
+      </main>
+    );
   const username = user.email.split("@")[0] || "goal-fan";
   const memberYear = new Date(user.createdAt).getFullYear();
 
@@ -414,7 +477,7 @@ export function AccountDashboard({
         </div>
       </section>
 
-      {(feedback.updated || feedback.linked || feedback.error) && (
+      {(feedback.updated || feedback.linked || feedback.error || feedback.reset) && (
         <Alert
           className="mt-5"
           role={feedback.error ? "alert" : "status"}
@@ -423,10 +486,13 @@ export function AccountDashboard({
           <AlertDescription className="text-current">
             {feedback.error
               ? (signOutWarning(feedback.error) ??
+                accountErrors.get(feedback.error) ??
                 "ดำเนินการไม่สำเร็จ กรุณาตรวจสอบข้อมูลแล้วลองใหม่")
-              : feedback.updated
-                ? "อัปเดตโปรไฟล์แล้ว"
-                : "เชื่อมต่อบัญชีแล้ว"}
+              : feedback.reset
+                ? "เปิดลิงก์ในอีเมลจากเบราว์เซอร์นี้เพื่อเปลี่ยนรหัสผ่าน"
+                : feedback.updated
+                  ? "อัปเดตโปรไฟล์แล้ว"
+                  : "เชื่อมต่อบัญชีแล้ว"}
           </AlertDescription>
         </Alert>
       )}
@@ -491,6 +557,7 @@ export function AccountDashboard({
           </CardHeader>
           <CardContent>
             <form action={updateProfile} className="grid gap-4 md:grid-cols-2">
+              <input name="owner" type="hidden" value={user.id} />
               <Field>
                 <FieldLabel htmlFor="profile-display-name">Display name</FieldLabel>
                 <Input
@@ -730,6 +797,7 @@ export function AccountDashboard({
                     const ProviderIcon = provider === "google" ? Google : Facebook;
                     return (
                       <form action={linkProvider} key={provider}>
+                        <input name="owner" type="hidden" value={user.id} />
                         <input name="provider" type="hidden" value={provider} />
                         <Button size="sm" type="submit" variant="outline">
                           <ProviderIcon /> Connect {provider}
@@ -737,7 +805,16 @@ export function AccountDashboard({
                       </form>
                     );
                   })}
+                {user.email && user.providers.includes("email") && (
+                  <form action={requestAccountPasswordReset}>
+                    <input name="owner" type="hidden" value={user.id} />
+                    <AuthSubmitButton variant="outline" pendingLabel="Sending…">
+                      Change password
+                    </AuthSubmitButton>
+                  </form>
+                )}
                 <form action={signOut}>
+                  <input name="owner" type="hidden" value={user.id} />
                   <Button size="sm" type="submit" variant="secondary">
                     <LogOut /> Sign out
                   </Button>
@@ -756,6 +833,7 @@ export function AccountDashboard({
                 เซสชันจะถูกเพิกถอนทันที และข้อมูลส่วนบุคคลจะถูกลบตามนโยบายภายใน 7 วัน
               </p>
               <form action={deleteAccount} className="mt-4 grid gap-3 sm:grid-cols-[1fr_auto]">
+                <input name="owner" type="hidden" value={user.id} />
                 <Field>
                   <FieldLabel className="sr-only" htmlFor="delete-account-confirmation">
                     พิมพ์ DELETE เพื่อยืนยันการลบบัญชี

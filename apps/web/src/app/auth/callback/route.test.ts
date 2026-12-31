@@ -2,10 +2,17 @@ import { NextRequest } from "next/server";
 import { beforeEach, expect, it, vi } from "vitest";
 import { GET } from "./route";
 import { returnPathCookie } from "@/lib/auth/return-path";
-import { requestPasswordReset, signUpWithPassword } from "@/lib/auth/actions";
+import {
+  requestPasswordReset,
+  resendConfirmation,
+  signInWithPassword,
+  signUpWithPassword,
+} from "@/lib/auth/actions";
 
 const auth = vi.hoisted(() => ({
   exchangeCodeForSession: vi.fn(),
+  signInWithPassword: vi.fn(),
+  resend: vi.fn(),
   resetPasswordForEmail: vi.fn().mockResolvedValue({ error: null }),
   signUp: vi.fn().mockResolvedValue({ data: { user: { id: "fan" }, session: null }, error: null }),
 }));
@@ -37,6 +44,34 @@ function exchange(recovery = true, id = "fan", email = "member@example.com") {
 beforeEach(() => {
   store.set.mockClear();
   auth.exchangeCodeForSession.mockReset();
+});
+it("resends an unconfirmed email without exposing it in a redirect and returns only its owner", async () => {
+  const form = new FormData();
+  form.set("email", "MEMBER@example.com");
+  form.set("password", "example-password");
+  form.set("next", "/match/42");
+  auth.signInWithPassword.mockResolvedValue({ error: { code: "email_not_confirmed" } });
+  await expect(signInWithPassword(form)).rejects.toMatchObject({
+    digest: expect.stringContaining(
+      "/login?error=email-not-confirmed&next=%2Fmatch%2F42&mode=resend;",
+    ),
+  });
+  auth.resend.mockResolvedValue({ error: null });
+  await expect(resendConfirmation(form)).rejects.toMatchObject({
+    digest: expect.stringContaining("/login?message=check-email&next=%2Fmatch%2F42;"),
+  });
+  expect(auth.resend).toHaveBeenCalledWith({
+    type: "signup",
+    email: "MEMBER@example.com",
+    options: { emailRedirectTo: expect.stringMatching(/\/auth\/callback$/) },
+  });
+  expect(JSON.stringify(store.set.mock.calls)).not.toContain("member@example.com");
+  exchange(false);
+  expect((await GET(request())).headers.get("location")).toBe("https://goal.test/match/42");
+  exchange(false, "another", "another@example.com");
+  expect((await GET(request())).headers.get("location")).toBe("https://goal.test/account");
+  exchange(true);
+  expect((await GET(request())).headers.get("location")).toBe("https://goal.test/login?mode=reset");
 });
 it("recognizes a verified recovery on the exact callback and resumes only the same email", async () => {
   await begin();

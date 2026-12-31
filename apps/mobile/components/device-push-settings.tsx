@@ -36,7 +36,14 @@ export function DevicePushSettings({ userId }: { userId: string }) {
     }
   }
 
-  if (status === "unsupported" || status === "signing-out") return null;
+  if (status === "signing-out") return null;
+  if (status === "unsupported") {
+    return (
+      <Text className="mt-4 font-body-thai text-sm text-muted">
+        แอปเวอร์ชันนี้ไม่รองรับการแจ้งเตือนแบบ Push ดูประวัติการแจ้งเตือนด้านล่างได้
+      </Text>
+    );
+  }
   return (
     <View className="mt-4 rounded-[28px] border border-border bg-surface p-6">
       <Text className="font-headline-thai text-xl text-foreground">การแจ้งเตือนบนอุปกรณ์นี้</Text>

@@ -184,6 +184,8 @@ function FanPanel({ fixtureId, teams, startsAt, userId }: Props & { userId: stri
       else if (push === "denied")
         setMessage("ติดตามแมตช์แล้ว กรุณาเปิดสิทธิ์การแจ้งเตือนบนอุปกรณ์");
       else if (push === "disabled") setMessage("ติดตามแมตช์แล้ว คุณปิดการแจ้งเตือนบนอุปกรณ์นี้ไว้");
+      else if (push === "unsupported")
+        setMessage("ติดตามแมตช์แล้ว แอปเวอร์ชันนี้ไม่รองรับการแจ้งเตือนแบบ Push");
     } catch {
       setMessage("Follow สำเร็จ แต่ลงทะเบียน Push notification ไม่สำเร็จ");
     }

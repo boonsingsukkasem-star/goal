@@ -15,6 +15,8 @@ const mockSession = jest.fn(async () => ({
   },
 }));
 const mockRequest = jest.fn(async () => ({ error: null }));
+const mockResend = jest.fn(async () => ({ error: null as Error | null }));
+const mockSignIn = jest.fn(async () => ({ error: { code: "email_not_confirmed" } }));
 const mockSignup = jest.fn(async () => ({
   data: { session: null, user: { id: "signup-user" } },
   error: null,
@@ -51,6 +53,8 @@ jest.mock("@/lib/auth/supabase", () => ({
       exchangeCodeForSession: mockExchange,
       updateUser: mockUpdate,
       signUp: mockSignup,
+      signInWithPassword: mockSignIn,
+      resend: mockResend,
       resetPasswordForEmail: mockRequest,
       signInWithOAuth: async () => ({ data: { url: "https://login.example" }, error: null }),
     },
@@ -140,7 +144,42 @@ describe("mobile auth callback", () => {
     mockExchange.mockReset();
     mockSignup.mockClear();
     mockUpdate.mockClear();
+    mockResend.mockClear();
   });
+  it.each([true, false])(
+    "resends signup confirmation and restores only the intended account (same=%s)",
+    async (same) => {
+      const screen = await renderRouter(routes, { initialUrl: "/auth?next=community" });
+      await fireEvent.changeText(screen.getByPlaceholderText("Email"), "MEMBER@example.com");
+      await fireEvent.changeText(
+        screen.getByPlaceholderText("Password (8+ characters)"),
+        "password123",
+      );
+      await fireEvent.press(screen.getByText("SIGN IN"));
+      expect(await screen.findByText(/กรุณายืนยันอีเมลก่อนเข้าสู่ระบบ/)).toBeTruthy();
+      const button = screen.getByText("ส่งลิงก์ยืนยันอีเมลอีกครั้ง");
+      mockResend.mockResolvedValueOnce({ error: new Error("offline") });
+      await fireEvent.press(button);
+      expect(await screen.findByText(/ส่งลิงก์ยืนยันไม่ได้/)).toBeTruthy();
+      await fireEvent.press(screen.getByText("ส่งลิงก์ยืนยันอีเมลอีกครั้ง"));
+      expect(await screen.findByText(/กรุณาเปิดลิงก์ยืนยัน/)).toBeTruthy();
+      expect(mockResend).toHaveBeenCalledWith({
+        type: "signup",
+        email: "MEMBER@example.com",
+        options: { emailRedirectTo: "goal://auth/callback" },
+      });
+      await screen.unmount();
+      mockExchange.mockResolvedValueOnce({ data: { session: {} }, error: null });
+      if (!same)
+        mockSession.mockResolvedValueOnce({
+          data: { session: { user: { id: "other", email: "another@example.com" } } },
+        });
+      const confirmed = await renderRouter(routes, {
+        initialUrl: "/auth/callback?code=resend-" + String(same),
+      });
+      expect(await confirmed.findByText(same ? "MY COMMUNITY" : "MY PROFILE")).toBeTruthy();
+    },
+  );
   it("restores a trusted AI match and language after password recovery, once", async () => {
     const id = "e1b36b79-56f4-4324-b19a-69cb25046a22";
     await reset("/match/42?tab=ai&language=en&analysisId=" + id);

@@ -107,6 +107,10 @@ describe("generated OpenAPI contract", () => {
       operationId: "registerPushDevice",
       responses: { "201": {}, "400": {}, "401": {}, "503": {} },
     });
+    expect(document.paths["/v1/notifications/devices/cancel-registration"]?.put).toMatchObject({
+      operationId: "disableMyPushToken",
+      responses: { "200": {}, "400": {}, "401": {}, "503": {} },
+    });
     expect(document.components?.schemas?.PushDeviceRegistrationResponse).toMatchObject({
       properties: { deliveryConfigured: { type: "boolean" } },
     });

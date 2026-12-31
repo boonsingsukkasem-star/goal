@@ -16,7 +16,7 @@ const notification = (identifier: string) => ({
     },
   },
 });
-let mockSession: { user: { id: string } } | null;
+let mockSession: { user: { id: string }; access_token?: string } | null;
 let mockLoading = false;
 let mockReceive: (response: ReturnType<typeof notification>) => void;
 const mockClear = jest.fn(async () => undefined);
@@ -79,6 +79,16 @@ describe("owner-bound push tap retry", () => {
   afterEach(() => {
     jest.restoreAllMocks();
     jest.useRealTimers();
+  });
+  it("pins a pending read to the signed-in owner even if the API client's session changes", async () => {
+    mockSession = { user: { id: "A" }, access_token: "test-member-A" };
+    await renderRouter(routes);
+    expect(mockRead).toHaveBeenCalledWith(
+      notificationId,
+      expect.objectContaining({
+        headers: { Authorization: "Bearer test-member-A" },
+      }),
+    );
   });
   it("navigates immediately, retries an offline mark on foreground and deduplicates startup delivery", async () => {
     const app = jest.spyOn(AppState, "addEventListener");

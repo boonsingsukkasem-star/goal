@@ -60,7 +60,11 @@ export async function GET(request: NextRequest) {
         );
       }
       const next =
-        intent?.kind === "oauth" || (intent?.kind === "signup" && intent.owner === data.user.id)
+        intent?.kind === "oauth" ||
+        (intent?.kind === "signup" && intent.owner === data.user.id) ||
+        (intent?.kind === "resend" &&
+          data.user.email &&
+          intent.owner === emailOwner(data.user.email))
           ? intent.next
           : "/account";
       return noStoreRedirect(new URL(next, request.url));

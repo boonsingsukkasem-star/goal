@@ -5,6 +5,7 @@ import { footballRouteId, isUuid } from "@/lib/route-ids";
 
 const key = "signup-destination";
 const recoveryKey = "recovery-destination";
+const resendKey = "resend-destination";
 const lifetime = 60 * 60 * 1000;
 
 // Keep the provider callback URL exact. Never persist or navigate to a raw URL from a deep link.
@@ -93,15 +94,29 @@ export function rememberRecoveryDestination(email: string, next: unknown, previo
   return remember(recoveryKey, email.trim().toLowerCase(), authDestination(next, previous));
 }
 
+export function rememberResendDestination(email: string, next: unknown, previous?: Previous) {
+  return remember(resendKey, email.trim().toLowerCase(), authDestination(next, previous));
+}
+
 export async function clearAuthDestinations() {
   await Promise.all(
-    [key, recoveryKey].map((name) => secureSessionStorage.removeItem(name).catch(() => undefined)),
+    [key, resendKey, recoveryKey].map((name) =>
+      secureSessionStorage.removeItem(name).catch(() => undefined),
+    ),
   );
 }
 
-async function consume(storageKey: string, account: string | undefined): Promise<Href> {
+async function consume(
+  storageKey: string,
+  account: string | undefined,
+  resendEmail?: string,
+): Promise<Href> {
   try {
-    const pending = await secureSessionStorage.getItem(storageKey);
+    let pending = await secureSessionStorage.getItem(storageKey);
+    if (!pending && resendEmail) {
+      pending = await secureSessionStorage.getItem(resendKey);
+      account = resendEmail.trim().toLowerCase();
+    }
     await clearAuthDestinations();
     if (!pending) return "/account";
     const { expires, destination, owner } = JSON.parse(pending);
@@ -114,8 +129,8 @@ async function consume(storageKey: string, account: string | undefined): Promise
   return "/account";
 }
 
-export function consumeSignupDestination(userId: string | undefined) {
-  return consume(key, userId);
+export function consumeSignupDestination(userId: string | undefined, email?: string) {
+  return consume(key, userId, email);
 }
 
 export function consumeRecoveryDestination(email: string | undefined) {

@@ -13,6 +13,7 @@ import { Separator } from "@/components/ui/separator";
 import {
   continueWithProvider,
   requestPasswordReset,
+  resendConfirmation,
   signInWithPassword,
   signUpWithPassword,
   updatePassword,
@@ -29,11 +30,13 @@ export const metadata: Metadata = {
   title: "เข้าสู่ระบบ",
 };
 
-type LoginMode = "forgot" | "reset" | "signin" | "signup";
+type LoginMode = "forgot" | "reset" | "resend" | "signin" | "signup";
 
 const errorMessages: Record<string, string> = {
   callback: "ลิงก์เข้าสู่ระบบไม่ถูกต้องหรือหมดอายุ กรุณาลองใหม่",
   "display-name": "กรุณากรอกชื่อที่แสดงไม่เกิน 80 ตัวอักษร",
+  "email-not-confirmed": "กรุณายืนยันอีเมลก่อนเข้าสู่ระบบ โดยเปิดลิงก์เดิมหรือขอลิงก์ใหม่",
+  "resend-failed": "ส่งลิงก์ยืนยันไม่ได้ กรุณาตรวจสอบอีเมลแล้วลองอีกครั้งในภายหลัง",
   "invalid-credentials": "อีเมลหรือรหัสผ่านไม่ถูกต้อง",
   "invalid-provider": "ช่องทางเข้าสู่ระบบไม่ถูกต้อง",
   "oauth-start": "ไม่สามารถเริ่มการเข้าสู่ระบบด้วยบัญชีภายนอกได้",
@@ -47,7 +50,7 @@ const errorMessages: Record<string, string> = {
 
 const messageContent: Record<string, { body: string; title: string }> = {
   "check-email": {
-    body: "เราได้ส่งลิงก์ยืนยันบัญชีไปยังอีเมลของคุณแล้ว",
+    body: "หากบัญชียังไม่ได้ยืนยัน โปรดเปิดลิงก์ยืนยันในอีเมลด้วยเบราว์เซอร์นี้",
     title: "ตรวจสอบอีเมลของคุณ",
   },
   "password-updated": {
@@ -136,7 +139,8 @@ function AuthInput({
 }
 
 function modeFrom(value?: string): LoginMode {
-  if (value === "signup" || value === "forgot" || value === "reset") return value;
+  if (value === "signup" || value === "forgot" || value === "reset" || value === "resend")
+    return value;
   return "signin";
 }
 
@@ -176,6 +180,7 @@ export default async function LoginPage({
         </main>
       );
     }
+    if (data.user && params.error === "callback") redirect("/account?error=callback");
     if (data.user) redirect(logoutWarning ? `/account?error=${params.error}` : next);
   }
   const auth = await social;
@@ -193,19 +198,23 @@ export default async function LoginPage({
   const heading =
     mode === "signup"
       ? "Create Your Account"
-      : mode === "forgot"
-        ? "Reset Your Password"
-        : mode === "reset"
-          ? "Set New Password"
-          : "Sign In To Goal";
+      : mode === "resend"
+        ? "Confirm Your Email"
+        : mode === "forgot"
+          ? "Reset Your Password"
+          : mode === "reset"
+            ? "Set New Password"
+            : "Sign In To Goal";
   const description =
     mode === "signup"
       ? "สร้างพื้นที่ฟุตบอลที่ตรงกับทีม นักเตะ และลีกที่คุณติดตาม"
-      : mode === "forgot"
-        ? "กรอกอีเมลที่ใช้สมัคร แล้วเราจะส่งลิงก์สำหรับตั้งรหัสผ่านใหม่"
-        : mode === "reset"
-          ? "ตั้งรหัสผ่านใหม่ที่มีอย่างน้อย 8 ตัวอักษร"
-          : "เข้าสู่ personalized football dashboard ของคุณ";
+      : mode === "resend"
+        ? "กรอกอีเมลที่ใช้สมัคร แล้วเปิดลิงก์ใหม่ด้วยเบราว์เซอร์นี้"
+        : mode === "forgot"
+          ? "กรอกอีเมลที่ใช้สมัคร แล้วเราจะส่งลิงก์สำหรับตั้งรหัสผ่านใหม่"
+          : mode === "reset"
+            ? "ตั้งรหัสผ่านใหม่ที่มีอย่างน้อย 8 ตัวอักษร"
+            : "เข้าสู่ personalized football dashboard ของคุณ";
 
   return (
     <main className="goal-auth-shell flex min-h-[calc(100vh-4rem)] flex-col bg-background text-foreground">
@@ -285,8 +294,11 @@ export default async function LoginPage({
               </>
             )}
 
-            {mode === "forgot" ? (
-              <form action={requestPasswordReset} className="mt-8 space-y-6">
+            {mode === "forgot" || mode === "resend" ? (
+              <form
+                action={mode === "resend" ? resendConfirmation : requestPasswordReset}
+                className="mt-8 space-y-6"
+              >
                 <input name="next" type="hidden" value={next} />
                 <AuthInput
                   autoComplete="email"
@@ -297,7 +309,7 @@ export default async function LoginPage({
                   type="email"
                 />
                 <AuthSubmitButton className="h-14 w-full text-lg" pendingLabel="Sending link...">
-                  Send reset link
+                  {mode === "resend" ? "ส่งลิงก์ยืนยันอีเมลอีกครั้ง" : "Send reset link"}
                 </AuthSubmitButton>
               </form>
             ) : mode === "reset" ? (
@@ -363,7 +375,7 @@ export default async function LoginPage({
                   <AuthInput
                     autoComplete={mode === "signup" ? "new-password" : "current-password"}
                     label="Password"
-                    minLength={8}
+                    minLength={mode === "signup" ? 8 : undefined}
                     name="password"
                     placeholder="Enter your password"
                     type="password"
@@ -379,6 +391,14 @@ export default async function LoginPage({
             )}
 
             <div className="mt-7 text-center">
+              {mode === "signin" && (
+                <Link
+                  className="mb-4 block text-primary hover:underline"
+                  href={{ pathname: "/login", query: { mode: "resend", next } }}
+                >
+                  ส่งลิงก์ยืนยันอีเมลอีกครั้ง
+                </Link>
+              )}
               {mode === "signin" ? (
                 <p className="text-muted-foreground">
                   Don&apos;t have an account?{" "}

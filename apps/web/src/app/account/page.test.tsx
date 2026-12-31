@@ -16,7 +16,9 @@ vi.mock("@/lib/supabase/server", () => ({
           },
         },
       }),
-      getSession: async () => ({ data: { session: { access_token: "session" } } }),
+      getSession: async () => ({
+        data: { session: { user: { id: "user" }, access_token: "session" } },
+      }),
     },
     from: () => ({ select: () => ({ eq: () => ({ single }) }) }),
   }),

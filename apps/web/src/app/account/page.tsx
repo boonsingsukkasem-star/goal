@@ -16,7 +16,7 @@ export const metadata: Metadata = {
 export default async function AccountPage({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string; linked?: string; updated?: string }>;
+  searchParams: Promise<{ error?: string; linked?: string; updated?: string; reset?: string }>;
 }) {
   if (!hasSupabasePublicEnvironment()) redirect("/login");
   const params = await searchParams;
@@ -26,7 +26,7 @@ export default async function AccountPage({
 
   const { data: sessionData } = await supabase.auth.getSession();
   const [apiProfile, { data: profile }, authProviders] = await Promise.all([
-    sessionData.session
+    sessionData.session?.user.id === userData.user.id
       ? goalApi()
           .getMyProfile({
             headers: { authorization: `Bearer ${sessionData.session.access_token}` },
@@ -58,10 +58,12 @@ export default async function AccountPage({
       profileAvailable={Boolean(apiProfile || profile)}
       feedback={{
         error: params.error,
-        linked: Boolean(params.linked),
-        updated: Boolean(params.updated),
+        linked: params.linked === "1",
+        updated: params.updated === "1",
+        reset: params.reset === "sent",
       }}
       user={{
+        id: userData.user.id,
         avatarUrl: apiProfile
           ? apiProfile.avatarUrl
           : profile

@@ -53,6 +53,58 @@ describe("NotificationsService preferences", () => {
     userId: payload.generationId,
   };
 
+  it("binds uncertain registration and cancellation to one owner-scoped attempt", async () => {
+    const rpc = vi
+      .fn()
+      .mockResolvedValueOnce({
+        data: [
+          {
+            device_id: payload.notificationId,
+            device_enabled: true,
+            device_platform: "android",
+            wake_dispatcher: true,
+            device_last_seen_at: new Date().toISOString(),
+          },
+        ],
+        error: null,
+      })
+      .mockResolvedValueOnce({ data: true, error: null })
+      .mockResolvedValueOnce({ data: null, error: { code: "P0002" } });
+    const getClient = vi.fn(() => ({ rpc }));
+    const service = new NotificationsService(
+      { get: vi.fn() } as never,
+      {} as never,
+      { getClient } as never,
+      {} as never,
+    );
+    const registrationId = payload.correlationId;
+    const dispatch = vi
+      .spyOn(service, "dispatchPending")
+      .mockResolvedValue({ attempted: 0, failed: 0, published: 0, skipped: false });
+    await service.registerDevice(
+      {
+        registrationId,
+        expoPushToken: "ExpoPushToken[test]",
+        platform: "android",
+        timezone: "Asia/Bangkok",
+      },
+      principal,
+    );
+    expect(rpc).toHaveBeenCalledWith(
+      "register_my_push_device_attempt",
+      expect.objectContaining({ p_registration_id: registrationId }),
+    );
+    expect(dispatch).toHaveBeenCalledOnce();
+    await expect(service.disableMyPushToken(registrationId, principal)).resolves.toEqual({
+      disabled: true,
+    });
+    expect(getClient).toHaveBeenCalledWith(principal);
+    expect(rpc).toHaveBeenCalledWith("cancel_my_push_registration", {
+      p_registration_id: registrationId,
+    });
+    await expect(service.disableMyPushToken(registrationId, principal)).rejects.toThrow();
+  });
+
   it.each([false, true])(
     "reports protected push delivery configuration (%s) separately from registration",
     async (enabled) => {
@@ -450,9 +502,14 @@ describe("NotificationsService outbox", () => {
     );
   });
 
-  it("invalidates a device immediately when Expo rejects its push token", async () => {
-    const invalidated = vi.fn().mockResolvedValue({ data: null, error: null });
-    const updatePushDevices = { in: invalidated };
+  function deliverySetup() {
+    const upsert = vi.fn().mockResolvedValue({ error: null });
+    const updateNotification = vi.fn(() => notificationUpdate);
+    const existing = {
+      eq: vi.fn(() => existing),
+      limit: vi.fn().mockResolvedValue({ data: [], error: null }),
+    };
+    const preferenceRead = vi.fn().mockResolvedValue({ data: { goal: true }, error: null });
     const notificationUpdate = {
       eq: vi.fn(() => notificationUpdate),
       then: (resolve: (value: { error: null }) => unknown) =>
@@ -462,10 +519,7 @@ describe("NotificationsService outbox", () => {
       if (table === "notification_preferences") {
         const preference = {
           eq: vi.fn(() => preference),
-          maybeSingle: vi.fn().mockResolvedValue({
-            data: { goal: true },
-            error: null,
-          }),
+          maybeSingle: preferenceRead,
           select: vi.fn(() => preference),
         };
         return preference;
@@ -484,25 +538,33 @@ describe("NotificationsService outbox", () => {
       if (table === "push_devices") {
         const devices = {
           eq: vi.fn(() => devices),
-          in: invalidated,
           is: vi.fn(() => devices),
           limit: vi.fn().mockResolvedValue({
             data: [
-              { expo_push_token: "ExpoPushToken[invalid]", id: "device-invalid" },
-              { expo_push_token: "ExpoPushToken[valid]", id: "device-valid" },
+              {
+                expo_push_token: "ExpoPushToken[invalid]",
+                id: "device-invalid",
+                platform: "android",
+                last_seen_at: "2026-12-20T10:00:00Z",
+              },
+              {
+                expo_push_token: "ExpoPushToken[valid]",
+                id: "device-valid",
+                platform: "ios",
+                last_seen_at: "2026-12-20T10:01:00Z",
+              },
             ],
             error: null,
           }),
           order: vi.fn(() => devices),
           select: vi.fn(() => devices),
-          update: vi.fn(() => updatePushDevices),
         };
         return devices;
       }
       if (table === "notification_deliveries") {
-        return { upsert: vi.fn().mockResolvedValue({ data: null, error: null }) };
+        return { upsert, select: () => existing };
       }
-      return { update: vi.fn(() => notificationUpdate) };
+      return { update: updateNotification };
     });
     const rpc = vi.fn().mockResolvedValue({
       data: [
@@ -548,9 +610,29 @@ describe("NotificationsService outbox", () => {
       { publish } as unknown as VercelQueuePublisher,
     );
 
-    await service.process(payload);
+    return { service, upsert, fetchMock, publish, updateNotification, preferenceRead, existing };
+  }
 
-    expect(invalidated).toHaveBeenCalledWith("id", ["device-invalid"]);
+  it("binds ticket decisions to the exact registration and sends Android's channel only on Android", async () => {
+    const { service, upsert, fetchMock, publish } = deliverySetup();
+    await service.process(payload);
+    expect(upsert.mock.calls[0]?.[0]).toMatchObject([
+      {
+        device_id: "device-invalid",
+        device_last_seen_at: "2026-12-20T10:00:00Z",
+        error_code: "DeviceNotRegistered",
+      },
+      {
+        device_id: "device-valid",
+        device_last_seen_at: "2026-12-20T10:01:00Z",
+        expo_ticket_id: "expo-ticket-ok",
+        receipt_status: null,
+        receipt_checked_at: null,
+      },
+    ]);
+    const messages = JSON.parse(String(fetchMock.mock.calls[0]![1]!.body));
+    expect(messages[0].channelId).toBe("match-updates");
+    expect(messages[1]).not.toHaveProperty("channelId");
     expect(JSON.parse(String(fetchMock.mock.calls[0]![1]!.body))[0].data).toMatchObject({
       category: "goal",
       fixtureId: 42,
@@ -564,61 +646,226 @@ describe("NotificationsService outbox", () => {
     fetchMock.mockRestore();
   });
 
-  it("invalidates a device when an Expo receipt reports DeviceNotRegistered", async () => {
-    const disableDevice = vi.fn().mockResolvedValue({ data: null, error: null });
-    const from = vi.fn((table: string) => {
-      if (table === "notification_deliveries") {
-        const delivery = {
-          eq: vi.fn(() => delivery),
-          maybeSingle: vi.fn().mockResolvedValue({
-            data: { device_id: "device-from-receipt" },
-            error: null,
-          }),
-          select: vi.fn(() => delivery),
-          update: vi.fn(() => delivery),
-        };
-        return delivery;
-      }
-      return { update: vi.fn(() => ({ eq: disableDevice })) };
+  it("releases a claimed notification for retry when the preferences query fails", async () => {
+    const { service, preferenceRead, updateNotification, fetchMock } = deliverySetup();
+    preferenceRead.mockResolvedValueOnce({ data: null, error: { message: "offline" } });
+    try {
+      await expect(service.process(payload)).rejects.toThrow();
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(updateNotification).toHaveBeenCalledWith(
+        expect.objectContaining({ status: "failed" }),
+      );
+    } finally {
+      fetchMock.mockRestore();
+    }
+  });
+
+  it("repairs the parent after a lost acknowledgement without sending an accepted push twice", async () => {
+    const { service, existing, updateNotification, fetchMock, publish } = deliverySetup();
+    existing.limit.mockResolvedValueOnce({
+      data: [{ ticket_status: "ok", expo_ticket_id: "accepted", receipt_checked_at: null }],
+      error: null,
     });
+    try {
+      await service.process(payload);
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(updateNotification).toHaveBeenCalledWith(expect.objectContaining({ status: "sent" }));
+      expect(publish).toHaveBeenCalledWith(
+        "notifications",
+        expect.objectContaining({ receiptIds: ["accepted"] }),
+        expect.anything(),
+      );
+    } finally {
+      fetchMock.mockRestore();
+    }
+  });
+
+  it("does not suppress a permanent Expo rejection as if the device never existed", async () => {
+    const { service, existing, fetchMock, updateNotification } = deliverySetup();
+    existing.limit.mockResolvedValueOnce({
+      data: [
+        { device_id: "device-invalid", ticket_status: "error", error_code: "DeviceNotRegistered" },
+      ],
+      error: null,
+    });
+    try {
+      await service.process(payload);
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(updateNotification).toHaveBeenCalledWith({
+        status: "failed",
+        error_code: "EXPO_REJECTED",
+      });
+    } finally {
+      fetchMock.mockRestore();
+    }
+  });
+
+  it("reconciles pending tickets from the last day in at most 100 per queue job", async () => {
+    const data = Array.from({ length: 205 }, (_, i) => ({ expo_ticket_id: "ticket-" + i }));
+    const query = {
+      select: vi.fn(() => query),
+      not: vi.fn(() => query),
+      eq: vi.fn(() => query),
+      is: vi.fn(() => query),
+      gte: vi.fn(() => query),
+      lte: vi.fn(() => query),
+      order: vi.fn(() => query),
+      limit: vi.fn().mockResolvedValue({ data, error: null }),
+    };
+    const rpc = vi.fn(async (name: string) => ({
+      data:
+        name === "try_acquire_cron_lock"
+          ? true
+          : name === "next_notification_dispatch_at"
+            ? null
+            : [],
+      error: null,
+    }));
+    const publish = vi.fn().mockResolvedValue({ messageId: "ok" });
+    const service = new NotificationsService(
+      { get: () => "test" } as never,
+      { getClient: () => ({ rpc, from: () => query }) } as never,
+      {} as never,
+      { publish } as never,
+    );
+    const now = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-31T12:00:00Z"));
+    try {
+      expect(await service.runCron("Bearer test")).toMatchObject({ receiptsQueued: 205 });
+      expect(query.gte).toHaveBeenCalledWith("created_at", "2026-12-30T12:00:00.000Z");
+      expect(query.lte).toHaveBeenCalledWith("created_at", "2026-12-31T11:45:00.000Z");
+      expect(publish.mock.calls.map(([, job]) => job.receiptIds.length)).toEqual([100, 100, 5]);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  it("keeps a lost claim on the queue until the active lease ends", async () => {
+    const maybeSingle = vi
+      .fn()
+      .mockResolvedValueOnce({ data: { status: "sending" }, error: null })
+      .mockResolvedValueOnce({ data: { status: "sent" }, error: null });
+    const row = { select: vi.fn(() => row), eq: vi.fn(() => row), maybeSingle };
+    const client = { from: () => row, rpc: vi.fn().mockResolvedValue({ data: [], error: null }) };
+    const service = new NotificationsService(
+      {} as never,
+      { getClient: () => client } as never,
+      {} as never,
+      {} as never,
+    );
+    await expect(service.process(payload)).rejects.toThrow(/in progress/);
+    expect(row.eq).toHaveBeenCalledWith("generation_id", payload.generationId);
+    await expect(service.process(payload)).resolves.toBeUndefined();
+  });
+
+  it.each(["MISSING_TICKET", "MessageRateExceeded"])(
+    "retries only the unaccepted device after %s",
+    async (code) => {
+      const { service, existing, fetchMock, publish, upsert, updateNotification } = deliverySetup();
+      fetchMock
+        .mockResolvedValueOnce(
+          Response.json({
+            data: [
+              { id: "first-ticket", status: "ok" },
+              ...(code === "MISSING_TICKET"
+                ? []
+                : [{ status: "error", message: "slow down", details: { error: code } }]),
+            ],
+          }),
+        )
+        .mockResolvedValueOnce(Response.json({ data: [{ id: "second-ticket", status: "ok" }] }));
+      try {
+        await expect(service.process(payload)).rejects.toThrow(/retry/);
+        expect(publish).toHaveBeenCalledWith(
+          "notifications",
+          expect.objectContaining({ receiptIds: ["first-ticket"] }),
+          expect.anything(),
+        );
+        existing.limit.mockResolvedValueOnce({ data: upsert.mock.calls[0]?.[0], error: null });
+        await service.process(payload);
+        const messages = JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body));
+        expect(messages).toHaveLength(1);
+        expect(messages[0].to).toBe("ExpoPushToken[valid]");
+        expect(updateNotification).toHaveBeenLastCalledWith(
+          expect.objectContaining({ status: "sent" }),
+        );
+      } finally {
+        fetchMock.mockRestore();
+      }
+    },
+  );
+
+  it("saves only requested receipts, then retries only those still pending", async () => {
+    const pending = vi
+      .fn()
+      .mockResolvedValueOnce({
+        data: [{ expo_ticket_id: "invalid" }, { expo_ticket_id: "late" }],
+        error: null,
+      })
+      .mockResolvedValueOnce({ data: [{ expo_ticket_id: "late" }], error: null })
+      .mockResolvedValueOnce({ data: [], error: null });
+    const read = {
+      eq: vi.fn(() => read),
+      is: vi.fn(() => read),
+      gte: vi.fn(() => read),
+      in: pending,
+    };
+    const write = { eq: vi.fn(() => write), is: vi.fn().mockResolvedValue({ error: null }) };
+    const update = vi.fn(() => write);
+    const from = vi.fn(() => ({ select: () => read, update }));
     const config = {
       get: (key: string) =>
         ({
           EXPO_PUSH_ACCESS_TOKEN: "expo-access-token",
           EXPO_PUSH_BASE_URL: "https://exp.host/--/api/v2",
-          EXPO_PUSH_TIMEOUT_MS: 5_000,
+          EXPO_PUSH_TIMEOUT_MS: 5000,
         })[key],
     };
-    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response(
-        JSON.stringify({
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        Response.json({
           data: {
-            "expo-ticket-invalid": {
+            invalid: {
               details: { error: "DeviceNotRegistered" },
               message: "Device not registered",
               status: "error",
             },
+            unexpected: { status: "ok" },
           },
         }),
-        { status: 200 },
-      ),
-    );
+      )
+      .mockResolvedValueOnce(Response.json({ data: { late: { status: "ok" } } }));
     const service = new NotificationsService(
       config as never,
-      { getClient: () => ({ from, rpc: vi.fn() }) } as unknown as SupabaseAdminService,
-      { getClient: () => ({ from, rpc: vi.fn() }) } as unknown as SupabaseUserService,
-      { publish: vi.fn() } as unknown as VercelQueuePublisher,
+      { getClient: () => ({ from }) } as never,
+      {} as never,
+      {} as never,
     );
-
-    await service.process({
+    const job = {
       correlationId: "0198b135-d9d0-7000-8000-000000000020",
-      receiptIds: ["expo-ticket-invalid"],
-      requestedAt: "2026-08-16T04:00:00.000Z",
-      schemaVersion: 1,
-      type: "check-push-receipts",
-    });
-
-    expect(disableDevice).toHaveBeenCalledWith("id", "device-from-receipt");
-    fetchMock.mockRestore();
+      receiptIds: ["invalid", "late"],
+      requestedAt: new Date().toISOString(),
+      schemaVersion: 1 as const,
+      type: "check-push-receipts" as const,
+    };
+    try {
+      await expect(service.process(job)).rejects.toThrow(/pending/i);
+      expect(update).toHaveBeenCalledTimes(1);
+      expect(update).toHaveBeenCalledWith(
+        expect.objectContaining({ receipt_status: "error", error_code: "DeviceNotRegistered" }),
+      );
+      expect(write.eq).toHaveBeenCalledWith("expo_ticket_id", "invalid");
+      expect(write.is).toHaveBeenCalledWith("receipt_checked_at", null);
+      await service.process(job);
+      await service.process(job);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body))).toEqual({ ids: ["late"] });
+      expect(update).toHaveBeenCalledTimes(2);
+      expect(update).toHaveBeenLastCalledWith(expect.objectContaining({ receipt_status: "ok" }));
+      expect(read.gte).toHaveBeenCalledWith("created_at", expect.any(String));
+      expect(from.mock.calls.flat()).not.toContain("push_devices");
+    } finally {
+      fetchMock.mockRestore();
+    }
   });
 });
