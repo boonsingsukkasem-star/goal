@@ -19,9 +19,10 @@ function setup(completed = false, fixtureAvailable = false) {
   };
   const runs = { ...articles, data: completed ? [{}] : [], gte: vi.fn().mockReturnThis() };
   const from = vi.fn((name: string) => (name === "news_articles" ? articles : runs));
+  const rpc = vi.fn().mockResolvedValue({ status: 200, data: [], error: null });
   const service = new NewsService(
     {
-      getClient: () => ({ from, rpc: vi.fn().mockResolvedValue({ data: [], error: null }) }),
+      getClient: () => ({ from, rpc }),
     } as never,
     { getClient: () => ({ rpc: vi.fn().mockResolvedValue({ data: [], error: null }) }) } as never,
     {
@@ -29,10 +30,19 @@ function setup(completed = false, fixtureAvailable = false) {
     } as never,
     { get: vi.fn().mockResolvedValue(null), set: vi.fn().mockResolvedValue(undefined) } as never,
   );
-  return { articles, from, service };
+  return { articles, from, service, rpc };
 }
 
 describe("NewsService", () => {
+  it("recovers a transient PostgREST JWT rejection on the read-only trending RPC", async () => {
+    const { rpc, service } = setup(true);
+    rpc.mockResolvedValueOnce({ status: 401, error: { code: "PGRST303" }, data: null });
+    await expect(service.getTrending("en", 7)).resolves.toMatchObject({ data: [] });
+    expect(rpc.mock.calls).toEqual(
+      Array.from({ length: 2 }, () => ["get_trending_news_ids", { p_language: "en", p_limit: 7 }]),
+    );
+  });
+
   it.each([
     "match",
     "different citations",

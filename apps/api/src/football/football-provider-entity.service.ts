@@ -12,6 +12,7 @@ import {
   type FootballCatalogItem,
 } from "@goal-app/contracts";
 import { SupabaseAdminService } from "../auth/supabase-admin.service";
+import { readWithJwtRetry } from "../auth/supabase-read";
 import { ApiFootballService } from "./provider/api-football.service";
 
 type Row = Record<string, unknown>;
@@ -59,15 +60,17 @@ export class FootballProviderEntityService {
     }
     const client = this.supabase.getClient();
     const field = kind === "player" ? "display_name" : "name";
-    let query = client
-      .from(tables[kind])
-      .select("*")
-      .not("api_football_id", "is", null)
-      .order(field)
-      .order("id");
-    if (input.query) query = query.ilike(field, `%${input.query.replace(/[\\%_]/g, "\\$&")}%`);
     const start = input.offset ?? (input.page - 1) * input.perPage;
-    const result = await query.range(start, start + input.perPage);
+    const result = await readWithJwtRetry("football_catalog", () => {
+      let query = client
+        .from(tables[kind])
+        .select("*")
+        .not("api_football_id", "is", null)
+        .order(field)
+        .order("id");
+      if (input.query) query = query.ilike(field, `%${input.query.replace(/[\\%_]/g, "\\$&")}%`);
+      return query.range(start, start + input.perPage);
+    });
     if (result.error || (useSearch && !input.source && !result.data?.length))
       throw new ServiceUnavailableException("Football catalog is unavailable");
     return {

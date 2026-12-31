@@ -22,6 +22,7 @@ import { z } from "zod";
 
 import type { AuthPrincipal } from "../auth/auth-principal";
 import { SupabaseAdminService } from "../auth/supabase-admin.service";
+import { readWithJwtRetry } from "../auth/supabase-read";
 import { SupabaseUserService } from "../auth/supabase-user.service";
 import { assertPositiveId } from "../common/http/assert-positive-id";
 import { FootballReadService } from "../football/football-read.service";
@@ -185,10 +186,12 @@ export class NewsService {
       return null;
     });
     if (cached) return newsArticlePageSchema.parse(cached);
-    const { data, error } = await this.supabase.getClient().rpc("get_trending_news_ids", {
-      p_language: language,
-      p_limit: limit,
-    });
+    const { data, error } = await readWithJwtRetry("get_trending_news_ids", () =>
+      this.supabase.getClient().rpc("get_trending_news_ids", {
+        p_language: language,
+        p_limit: limit,
+      }),
+    );
     if (error) this.unavailable();
     const articles = await this.hydrateIds(
       ((data ?? []) as DataRow[]).map((row) => String(row.article_id)),

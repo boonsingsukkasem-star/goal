@@ -1,7 +1,57 @@
+import { createClient } from "@supabase/supabase-js";
 import { describe, expect, it, vi } from "vitest";
 import { FootballProviderEntityService } from "./football-provider-entity.service";
 
 describe("API-Football search pagination", () => {
+  it("resends the identical saved query once through PostgREST after a transient JWT failure", async () => {
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(
+        Response.json({ code: "PGRST303", message: "JWT issued at future" }, { status: 401 }),
+      )
+      .mockResolvedValueOnce(Response.json([{ id: 23, name: "United" }]));
+    const client = createClient("https://example.invalid", "test-only", {
+      global: { fetch },
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const service = new FootballProviderEntityService(
+      { getClient: () => client } as never,
+      {} as never,
+    );
+    const result = await service.list("team", {
+      page: 3,
+      perPage: 2,
+      query: "United",
+      source: "saved",
+    });
+    expect(result.data).toMatchObject([{ id: 23, name: "United" }]);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    const [first, second] = fetch.mock.calls;
+    expect(first?.[1]?.method).toBe("GET");
+    expect(String(second?.[0])).toBe(String(first?.[0]));
+    expect(new URL(String(second?.[0])).searchParams.get("offset")).toBe("4");
+  });
+
+  it.each([
+    ["PGRST303", 401, 2],
+    ["PGRST301", 401, 1],
+    ["PGRST303", 403, 1],
+    ["42501", 403, 1],
+  ] as const)("limits retries of a saved read for %s / %i", async (code, status, calls) => {
+    const range = vi.fn().mockResolvedValue({ status, error: { code }, data: null });
+    const query = { select: () => query, not: () => query, order: () => query, range };
+    const request = vi.fn();
+    const service = new FootballProviderEntityService(
+      { getClient: () => ({ from: () => query }) } as never,
+      { request } as never,
+    );
+    await expect(
+      service.list("team", { page: 2, perPage: 5, query: null, source: "saved" }),
+    ).rejects.toThrow("Football catalog is unavailable");
+    expect(range.mock.calls).toEqual(Array.from({ length: calls }, () => [5, 10]));
+    expect(request).not.toHaveBeenCalled();
+  });
+
   it("fills a numbered page across short provider batches without skipping players", async () => {
     const ids: number[] = [];
     let batches = 0;

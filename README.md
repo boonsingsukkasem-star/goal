@@ -382,6 +382,12 @@ API-Football, AI/news requires OpenAI, and authenticated data requires all three
 
 ### Web or Mobile cannot reach the API
 
+If a catalog or trending request returns 503, look for `supabase_read_retried` in the API
+logs. These two service-key reads retry once after HTTP 401 with PostgREST code `PGRST303`.
+The `recovered` field records whether the second read succeeded. If the error persists,
+check the project logs and [Supabase guidance on JWT clock skew](https://supabase.com/kb/troubleshooting/postgrest-error-pgrst303-jwt-issued-at-future-dc3630)
+before scheduling an infrastructure upgrade.
+
 Confirm `/v1/health` responds first. Check `NEXT_PUBLIC_API_URL`/`GOAL_API_URL` for Web and
 `EXPO_PUBLIC_API_URL` for Mobile. Restart the dev server after changing environment variables.
 
