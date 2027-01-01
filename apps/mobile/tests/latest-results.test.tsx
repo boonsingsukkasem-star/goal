@@ -3,7 +3,7 @@ import { getDateKey, getBangkokDayWindow } from "@goal-app/config";
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { act, fireEvent, renderRouter } from "expo-router/testing-library";
 import { Stack, useLocalSearchParams } from "expo-router";
-import { Text } from "react-native";
+import { AppState, Text } from "react-native";
 
 import { goalApi } from "@/lib/api";
 import HomeScreen from "../app/index";
@@ -498,6 +498,68 @@ describe("Historical scores", () => {
     expect(screen.queryByText(/^(● LIVE|LIVE NOW|First half|1H)$/)).toBeNull();
     expect(screen.getByText("Historical League")).toBeTruthy();
     expect(screen.getByText("ข้อมูลที่บันทึกไว้")).toBeTruthy();
+  });
+  it("recovers a hanging LIVE request and ignores its response after retry", async () => {
+    let late!: (page: FootballFixturePage) => void;
+    list
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          late = resolve;
+        }),
+      )
+      .mockResolvedValueOnce({
+        ...hourly(new Date().toISOString()),
+        data: [{ ...match, isLive: true, state: { id: 2, code: "1H", name: "First half" } }],
+      });
+    const screen = await renderRouter(routes, { initialUrl: "/live?language=en" });
+    const signal = list.mock.lastCall?.[1]?.signal;
+    await act(async () => jest.advanceTimersByTimeAsync(20_001));
+    expect(signal?.aborted).toBe(true);
+    await fireEvent.press(screen.getByText("Retry"));
+    expect(screen.getByText("Historical League")).toBeTruthy();
+    await act(async () => late(empty));
+    expect(screen.getByText("Historical League")).toBeTruthy();
+    await screen.unmount();
+  });
+  it("stops LIVE reads in the background, then refreshes immediately on return", async () => {
+    const app = jest.spyOn(AppState, "addEventListener").mockClear();
+    try {
+      list.mockReturnValueOnce(new Promise(() => {}));
+      const screen = await renderRouter(routes, { initialUrl: "/live" });
+      const signal = list.mock.lastCall?.[1]?.signal;
+      const change = async (state: "active" | "background") =>
+        act(async () => {
+          for (const [name, listener] of [...app.mock.calls])
+            if (name === "change") listener(state);
+        });
+      await change("background");
+      expect(signal?.aborted).toBe(true);
+      await act(async () => jest.advanceTimersByTimeAsync(32_000));
+      expect(list).toHaveBeenCalledTimes(1);
+      await change("active");
+      expect(list).toHaveBeenCalledTimes(2);
+      await screen.unmount();
+    } finally {
+      jest.restoreAllMocks();
+    }
+  });
+  it("retains the previous LIVE score without live emphasis while the next update hangs", async () => {
+    const snapshot = {
+      ...hourly(new Date().toISOString()),
+      data: [{ ...match, isLive: true, state: { id: 2, code: "1H", name: "First half" } }],
+    };
+    list
+      .mockResolvedValueOnce(snapshot)
+      .mockReturnValueOnce(new Promise(() => {}))
+      .mockResolvedValueOnce(snapshot);
+    const screen = await renderRouter(routes, { initialUrl: "/live?language=en" });
+    await act(async () => jest.advanceTimersByTimeAsync(30_001));
+    expect(screen.getByText("Historical League")).toBeTruthy();
+    expect(screen.getByText("Saved score").props.className).toContain("text-muted");
+    await act(async () => jest.advanceTimersByTimeAsync(10_000));
+    expect(screen.queryByText("Saved score")).toBeNull();
+    expect(screen.getByText("Historical League")).toBeTruthy();
+    await screen.unmount();
   });
   it.each(["/", "/live", "/fixtures"])(
     "opens the latest finished Bangkok day from %s only on request",

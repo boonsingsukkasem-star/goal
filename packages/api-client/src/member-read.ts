@@ -1,28 +1,6 @@
-// A slow session lookup can outlive fetch's signal. Bound the whole read,
-// and cancel only this request when a sibling section is still usable.
-export async function memberRead<T>(
-  parent: AbortSignal,
-  read: (signal: AbortSignal) => Promise<T>,
-): Promise<T> {
-  if (parent.aborted) throw new Error("Member read cancelled");
-  const controller = new AbortController();
-  const abort = () => controller.abort();
-  parent.addEventListener("abort", abort, { once: true });
-  const timeout = setTimeout(abort, 20_000);
-  try {
-    const cancelled = new Promise<never>((_, reject) => {
-      controller.signal.addEventListener(
-        "abort",
-        () => reject(new Error(parent.aborted ? "Member read cancelled" : "Member read timed out")),
-        { once: true },
-      );
-    });
-    return await Promise.race([read(controller.signal), cancelled]);
-  } finally {
-    clearTimeout(timeout);
-    parent.removeEventListener("abort", abort);
-  }
-}
+import { boundedRead as memberRead } from "./bounded-read";
+
+export { memberRead };
 
 export const communitySections = [
   "favorites",

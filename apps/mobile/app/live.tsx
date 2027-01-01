@@ -1,8 +1,12 @@
 import { semanticColors } from "@goal-app/design-tokens";
-import type { FootballFixturePage, FootballFixturePageDataItem } from "@goal-app/api-client";
+import {
+  watchVisibleData,
+  type FootballFixturePage,
+  type FootballFixturePageDataItem,
+} from "@goal-app/api-client";
 import { Link, useIsFocused, useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
-import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-native";
+import { ActivityIndicator, AppState, Pressable, ScrollView, Text, View } from "react-native";
 
 import { FixtureList } from "@/components/fixture-list";
 import { ScoreShell } from "@/components/score-shell";
@@ -29,44 +33,55 @@ export default function LiveScreen() {
 
   useEffect(() => {
     if (!focused) return;
-    let active = true;
-    let timer: ReturnType<typeof setTimeout>;
-    const refresh = async () => {
-      setRefreshing(true);
-      let cursor: string | undefined;
-      const rows = new Map<number, FootballFixturePageDataItem>();
-      try {
+    const visible = AppState.currentState !== "background" && AppState.currentState !== "inactive";
+    const scores = watchVisibleData(
+      visible,
+      async (signal) => {
+        setRefreshing(true);
+        let cursor: string | undefined;
+        let firstFeed: FootballFixturePage["feed"];
+        const rows = new Map<number, FootballFixturePageDataItem>();
         for (let i = 0; i < pages; i++) {
-          const page = await goalApi.listFootballFixtures({
-            cursor,
-            limit: 50,
-            liveOnly: true,
-            includeLastKnown: true,
-            order: "asc",
-          });
-          if (!active) return;
-          if (i === 0) setFeed(page.feed);
+          const page = await goalApi.listFootballFixtures(
+            {
+              cursor,
+              limit: 50,
+              liveOnly: true,
+              includeLastKnown: true,
+              order: "asc",
+            },
+            { signal },
+          );
+          if (signal.aborted) break;
+          if (i === 0) firstFeed = page.feed;
           for (const fixture of page.data) rows.set(fixture.id, fixture);
           cursor = page.nextCursor ?? undefined;
           if (!cursor) break;
         }
-        setFixtures([...rows.values()]);
-        setMore(Boolean(cursor));
+        return { rows: [...rows.values()], feed: firstFeed, more: Boolean(cursor) };
+      },
+      (snapshot) => {
+        setFixtures(snapshot.rows);
+        setFeed(snapshot.feed);
+        setMore(snapshot.more);
         setError(false);
-      } catch {
-        if (active) setError(true);
-      } finally {
-        if (active) {
-          setLoading(false);
-          setRefreshing(false);
-          timer = setTimeout(refresh, 10_000);
-        }
-      }
-    };
-    void refresh();
+        setLoading(false);
+        setRefreshing(false);
+      },
+      () => {
+        setError(true);
+        setLoading(false);
+        setRefreshing(false);
+      },
+      10_000,
+    );
+    void scores.refresh();
+    const listener = AppState.addEventListener("change", (state) =>
+      scores.setActive(state === "active"),
+    );
     return () => {
-      active = false;
-      clearTimeout(timer);
+      listener.remove();
+      scores.stop();
     };
   }, [focused, pages, retryKey]);
 

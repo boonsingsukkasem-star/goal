@@ -32,6 +32,7 @@ import {
   relatedNewsResponseSchema,
   userProfileSchema,
 } from "@goal-app/contracts";
+import { boundedRead } from "./bounded-read";
 
 export interface GoalApiRuntimeOptions {
   baseUrl: string;
@@ -365,6 +366,22 @@ export async function goalFetch<T>(path: string, options: RequestInit = {}): Pro
   const route = successResponseSchemas.find(
     (candidate) => candidate.method === method && candidate.path.test(pathname),
   );
+  if (route?.publicRead) {
+    return boundedRead(options.signal, (signal) =>
+      sendRequest<T>(runtime, path, { ...options, signal }, method, pathname, route),
+    );
+  }
+  return sendRequest<T>(runtime, path, options, method, pathname, route);
+}
+
+async function sendRequest<T>(
+  runtime: GoalApiRuntimeOptions,
+  path: string,
+  options: RequestInit,
+  method: string,
+  pathname: string,
+  route: (typeof successResponseSchemas)[number] | undefined,
+): Promise<T> {
   const headers = new Headers(options.headers);
   headers.set("accept", "application/json");
   // Account mutations may already have verified the owner of the open form.

@@ -16,6 +16,44 @@ import {
 } from "./index";
 
 describe("Orval Goal API client", () => {
+  it("bounds a stalled public response body without cancelling the parent or sibling", async () => {
+    vi.useFakeTimers();
+    try {
+      const owner = new AbortController();
+      const fetcher = vi
+        .fn()
+        .mockResolvedValueOnce({ ok: true, status: 200, json: () => new Promise(() => {}) })
+        .mockResolvedValueOnce(Response.json({ data: [], nextCursor: null }));
+      configureGoalApi({ baseUrl: "https://api.example.test", fetcher });
+      const stuck = listFootballFixtures({ liveOnly: true }, { signal: owner.signal });
+      const failed = expect(stuck).rejects.toThrow("timed out");
+      await expect(listFootballFixtures({}, { signal: owner.signal })).resolves.toMatchObject({
+        data: [],
+      });
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(fetcher.mock.calls[0]?.[1].signal.aborted).toBe(true);
+      await failed;
+      expect(owner.signal.aborted).toBe(false);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it("passes tab cancellation through to a pending public read and ignores a late response", async () => {
+    const tab = new AbortController();
+    let complete!: (response: Response) => void;
+    const fetcher = vi.fn().mockReturnValue(
+      new Promise<Response>((r) => {
+        complete = r;
+      }),
+    );
+    configureGoalApi({ baseUrl: "https://api.example.test", fetcher });
+    const pending = listFootballFixtures({}, { signal: tab.signal });
+    tab.abort();
+    expect(fetcher.mock.calls[0]?.[1].signal.aborted).toBe(true);
+    complete(Response.json({ data: [], nextCursor: null }));
+    await expect(pending).rejects.toThrow("cancelled");
+  });
   it("does not silently send unconfigured requests to a local server", async () => {
     vi.resetModules();
     const client = await import("./index");
