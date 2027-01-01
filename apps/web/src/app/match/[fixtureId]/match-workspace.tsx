@@ -21,7 +21,7 @@ import {
   shootoutLabel,
   leagueLabel,
 } from "@goal-app/config";
-import type { AiLanguage } from "@goal-app/contracts";
+import { matchPlayerRatings, type AiLanguage } from "@goal-app/contracts";
 import {
   Activity,
   Brain as BrainCircuit,
@@ -945,7 +945,7 @@ function AiTacticsPanel({
           <MomentumChart en={en} analysis={analysis} fixture={fixture} />
         ) : null}
         <TacticalStructure en={en} analysis={analysis} fixture={fixture} />
-        {analysis ? <AiExplanation analysis={analysis} /> : null}
+        {analysis ? <AiExplanation analysis={analysis} fixture={fixture} en={en} /> : null}
       </div>
       <AiLiveFeed
         en={en}
@@ -1191,7 +1191,17 @@ function TacticalStructure({
   );
 }
 
-function AiExplanation({ analysis }: { analysis: Analysis }) {
+function AiExplanation({
+  analysis,
+  fixture,
+  en,
+}: {
+  analysis: Analysis;
+  fixture: FootballFixtureDetail;
+  en: boolean;
+}) {
+  const ratings = matchPlayerRatings(fixture, analysis.playerRatings);
+  const title = en ? "AI player ratings" : "คะแนนนักเตะจาก AI";
   return (
     <Card>
       <CardHeader>
@@ -1214,6 +1224,44 @@ function AiExplanation({ analysis }: { analysis: Analysis }) {
             </li>
           ))}
         </ul>
+        {analysis.summary.keyMoments.length > 0 && (
+          <section className="md:col-span-2">
+            <h3 className="font-semibold">{en ? "Key moments" : "จังหวะสำคัญ"}</h3>
+            <ul className="mt-3 list-disc space-y-2 pl-5 text-sm leading-6 text-foreground-warm marker:text-primary">
+              {analysis.summary.keyMoments.map((moment, index) => (
+                <li key={index}>{moment}</li>
+              ))}
+            </ul>
+          </section>
+        )}
+        {ratings.length > 0 && (
+          <section aria-label={title} className="md:col-span-2">
+            <h3 className="font-semibold">{title}</h3>
+            <ul className="mt-2 divide-y divide-border">
+              {ratings.map((player) => (
+                <li
+                  key={player.playerId}
+                  className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-1 py-3"
+                >
+                  <Link
+                    href={footballHref("player", player.playerId, en)}
+                    prefetch={false}
+                    className="w-fit max-w-full break-words font-semibold text-primary hover:underline"
+                  >
+                    {player.playerName}
+                  </Link>
+                  <span className="font-label tabular-nums text-primary">
+                    {player.rating.toFixed(1)}
+                    <span className="text-xs text-muted-foreground"> / 10</span>
+                  </span>
+                  <p className="col-span-2 text-sm leading-6 text-muted-foreground">
+                    {player.reasons.join(" · ")}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
       </CardContent>
     </Card>
   );

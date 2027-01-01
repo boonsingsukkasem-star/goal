@@ -44,7 +44,12 @@ describe("OpenAiFootballService", () => {
     };
     const parse = vi.fn().mockResolvedValue({
       id: "resp_123",
-      output_parsed: content,
+      output_parsed: {
+        ...content,
+        playerRatings: [
+          { playerId: 44, playerName: "Unknown", teamId: 10, rating: 6.5, reasons: ["Shot"] },
+        ],
+      },
       usage: { input_tokens: 120, output_tokens: 80 },
     });
     (service as unknown as { client: { responses: { parse: typeof parse } } }).client = {

@@ -2,6 +2,7 @@ import { Inject, Injectable, ServiceUnavailableException } from "@nestjs/common"
 import { ConfigService } from "@nestjs/config";
 import {
   aiMatchAnalysisContentSchema,
+  matchPlayerRatings,
   aiCompareContentSchema,
   type AiCompareContent,
   type AiLanguage,
@@ -64,8 +65,9 @@ export class OpenAiFootballService {
     if (!response.output_parsed) {
       throw new ServiceUnavailableException("AI analysis returned no structured result");
     }
+    const content = aiMatchAnalysisContentSchema.parse(response.output_parsed);
     return {
-      content: aiMatchAnalysisContentSchema.parse(response.output_parsed),
+      content: { ...content, playerRatings: matchPlayerRatings(fixture, content.playerRatings) },
       inputTokens: response.usage?.input_tokens ?? 0,
       outputTokens: response.usage?.output_tokens ?? 0,
       responseId: response.id,

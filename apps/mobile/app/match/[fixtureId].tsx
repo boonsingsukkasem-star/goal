@@ -119,7 +119,12 @@ function MatchDetail({
   const en = language === "en";
   const penalties = fixture && shootoutLabel(fixture, en);
   const aiPanel = fixture && (
-    <AiMatchPanel fixtureId={fixture.id} language={language} analysisId={analysisId} />
+    <AiMatchPanel
+      fixture={fixture}
+      fixtureId={fixture.id}
+      language={language}
+      analysisId={analysisId}
+    />
   );
   const related = fixture && <RelatedNews fixtureId={fixture.id} initialLanguage={newsLanguage} />;
 

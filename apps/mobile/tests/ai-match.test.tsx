@@ -317,6 +317,54 @@ describe("AI match companion", () => {
     expect(screen.queryByText(/ไม่พบบทวิเคราะห์ที่อ้างถึง/)).toBeNull();
     expect(request).not.toHaveBeenCalled();
   });
+  it("links every verified AI rating to the player in the match language", async () => {
+    const lineups = Array.from({ length: 11 }, (_, i) => ({
+      teamId: 7,
+      playerId: 300 + i,
+      playerName: "Squad player " + (i + 1),
+      id: 300 + i,
+      jerseyNumber: i + 1,
+      positionId: null,
+      formationField: null,
+      formationPosition: null,
+      typeId: 12,
+    }));
+    const playerRatings = lineups.map(({ teamId, playerId }) => ({
+      teamId,
+      playerId,
+      playerName: "AI label",
+      rating: 7.5,
+      reasons: ["Created a chance"],
+    }));
+    playerRatings.push({ ...playerRatings[0]!, playerId: 500, playerName: "Unknown player" });
+    fixture.mockResolvedValueOnce({ ...match(42), lineups });
+    read.mockResolvedValueOnce({
+      ...empty,
+      status: "completed",
+      analysis: {
+        ...previous,
+        language: "en",
+        playerRatings,
+        summary: { ...previous.summary, keyMoments: ["Equalizer after the break"] },
+      },
+    });
+    function Player() {
+      const { playerId, language } = useLocalSearchParams();
+      return <Text>{String(playerId) + "/" + String(language)}</Text>;
+    }
+    const screen = await renderRouter(
+      { ...matchRoutes, "player/[playerId]": Player },
+      { initialUrl: "/match/42?tab=ai&language=en" },
+    );
+    expect(screen.getByText("AI player ratings")).toBeTruthy();
+    expect(screen.getByText(/Equalizer after the break/)).toBeTruthy();
+    expect(screen.getAllByText("7.5")).toHaveLength(11);
+    expect(screen.queryByText("Unknown player")).toBeNull();
+    expect(screen.queryByText("Momentum timeline")).toBeNull();
+    await fireEvent.press(screen.getByRole("link", { name: "Squad player 11" }));
+    expect(screen.getByText("310/en")).toBeTruthy();
+    expect(request).not.toHaveBeenCalled();
+  });
   it("distinguishes reading the saved analysis from generating a new one", async () => {
     read.mockReturnValueOnce(new Promise(() => undefined));
     const screen = await renderRouter(matchRoutes, {

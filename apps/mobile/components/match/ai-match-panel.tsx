@@ -1,4 +1,5 @@
-import { authHref } from "@/lib/football-links";
+import { matchPlayerRatings, type FootballFixtureDetail } from "@goal-app/contracts";
+import { authHref, playerHref } from "@/lib/football-links";
 import { semanticColors } from "@goal-app/design-tokens";
 import { Link } from "expo-router";
 import { useCallback, useState } from "react";
@@ -10,13 +11,19 @@ import { useAuth } from "@/lib/auth/auth-context";
 import { AiFeedback } from "@/components/ai-feedback";
 import { aiTimestamp, useAiResult, useAiSubmission } from "@/lib/use-ai-result";
 
-type MatchTarget = { fixtureId: number; language?: "th" | "en"; analysisId?: string };
+type MatchTarget = {
+  fixture?: Pick<FootballFixtureDetail, "lineups" | "events">;
+  fixtureId: number;
+  language?: "th" | "en";
+  analysisId?: string;
+};
 
-export function AiMatchPanel({ fixtureId, language = "th", analysisId }: MatchTarget) {
+export function AiMatchPanel({ fixture, fixtureId, language = "th", analysisId }: MatchTarget) {
   const { session } = useAuth();
   return (
     <MatchAnalysis
       key={JSON.stringify([fixtureId, session?.user.id, language, analysisId])}
+      fixture={fixture}
       fixtureId={fixtureId}
       language={language}
       analysisId={analysisId}
@@ -26,6 +33,7 @@ export function AiMatchPanel({ fixtureId, language = "th", analysisId }: MatchTa
 }
 
 function MatchAnalysis({
+  fixture,
   fixtureId,
   language,
   analysisId,
@@ -46,6 +54,7 @@ function MatchAnalysis({
   const post = useAiSubmission(ai.issue);
   const busy = post.submitting || ai.pending;
   const analysis = ai.result?.analysis ?? ai.lastCompleted?.analysis;
+  const ratings = fixture && analysis ? matchPlayerRatings(fixture, analysis.playerRatings) : [];
   const missingLink =
     target &&
     !busy &&
@@ -222,32 +231,51 @@ function MatchAnalysis({
               </Text>
             ))}
           </View>
-          <View className="rounded-md border border-border p-5">
-            <Text className="font-headline-thai text-2xl text-foreground">Momentum timeline</Text>
-            {analysis.momentum.map((point) => (
-              <View className="mt-4 flex-row gap-3" key={`${point.minute}-${point.explanation}`}>
-                <Text className="w-10 font-label text-accent">{point.minute}&apos;</Text>
-                <View className="flex-1">
-                  <View className="h-1.5 rounded-full bg-background">
-                    <View
-                      className="h-1.5 rounded-full bg-accent"
-                      style={{ width: `${point.intensity}%` }}
-                    />
+          {analysis.momentum.length > 0 && (
+            <View className="rounded-md border border-border p-5">
+              <Text className="font-headline-thai text-2xl text-foreground">
+                {en ? "Momentum timeline" : "โมเมนตัมของเกม"}
+              </Text>
+              {analysis.momentum.map((point) => (
+                <View className="mt-4 flex-row gap-3" key={`${point.minute}-${point.explanation}`}>
+                  <Text className="w-10 font-label text-accent">{point.minute}&apos;</Text>
+                  <View className="flex-1">
+                    <View className="h-1.5 rounded-full bg-background">
+                      <View
+                        className="h-1.5 rounded-full bg-accent"
+                        style={{ width: `${point.intensity}%` }}
+                      />
+                    </View>
+                    <Text className="mt-2 font-body-thai text-xs leading-5 text-muted">
+                      {point.explanation}
+                    </Text>
                   </View>
-                  <Text className="mt-2 font-body-thai text-xs leading-5 text-muted">
-                    {point.explanation}
-                  </Text>
                 </View>
-              </View>
-            ))}
-          </View>
-          {analysis.playerRatings.slice(0, 10).map((player) => (
+              ))}
+            </View>
+          )}
+          {ratings.length > 0 && (
+            <Text
+              accessibilityRole="header"
+              className="font-headline-thai text-2xl text-foreground"
+            >
+              {en ? "AI player ratings" : "คะแนนนักเตะจาก AI"}
+            </Text>
+          )}
+          {ratings.map((player) => (
             <View className="rounded-md bg-background p-4" key={player.playerId}>
-              <View className="flex-row justify-between">
-                <Text className="font-body-thai text-foreground">{player.playerName}</Text>
+              <View className="flex-row items-center justify-between gap-3">
+                <Link
+                  accessibilityRole="link"
+                  href={playerHref(player.playerId, en)}
+                  className="flex-1 py-3 font-body-thai text-primary underline"
+                >
+                  {player.playerName}
+                </Link>
                 <Text className="font-headline text-xl text-primary">
                   {player.rating.toFixed(1)}
                 </Text>
+                <Text className="font-label text-xs text-muted">/ 10</Text>
               </View>
               <Text className="mt-2 font-body-thai text-xs leading-5 text-muted">
                 {player.reasons.join(" · ")}

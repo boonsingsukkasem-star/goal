@@ -129,7 +129,7 @@ async function mount(initialAi: AiMatchAnalysisResponse | null = empty) {
 }
 const analysisId = "0198b135-d9d0-7000-8000-000000000007";
 const aiUrl = "/match/42?tab=ai&language=en&analysisId=" + analysisId;
-const enDone = { ...done, analysis: { ...done.analysis!, language: "en" } };
+const enDone = { ...done, analysis: { ...done.analysis!, language: "en" as const } };
 const loginLink = () => document.querySelector<HTMLAnchorElement>('a[href^="/login?next="]');
 
 async function openMatch(url: string) {
@@ -210,6 +210,52 @@ it("opens a notified English analysis directly and preserves the exact destinati
   expect(api.request).not.toHaveBeenCalled();
 });
 
+it("shows key moments and all verified AI ratings linked to the English profiles", async () => {
+  const lineups = Array.from({ length: 11 }, (_, i) => ({
+    teamId: 7,
+    playerId: 300 + i,
+    playerName: "Squad player " + (i + 1),
+    id: 300 + i,
+    jerseyNumber: i + 1,
+    positionId: null,
+    formationField: null,
+    formationPosition: null,
+    typeId: 12,
+  }));
+  const playerRatings = lineups.map(({ teamId, playerId }) => ({
+    teamId,
+    playerId,
+    playerName: "AI label",
+    rating: 7.5,
+    reasons: ["Created a chance"],
+  }));
+  playerRatings.push({ ...playerRatings[0]!, playerId: 500, playerName: "Unknown player" });
+  const analysis = {
+    ...enDone.analysis,
+    playerRatings,
+    summary: { ...enDone.analysis.summary, keyMoments: ["Equalizer after the break"] },
+  };
+  await act(async () =>
+    root.render(
+      <MatchWorkspace
+        fixture={{ ...fixture, lineups }}
+        initialAi={{ ...enDone, analysis }}
+        initialTab="ai"
+        language="en"
+      />,
+    ),
+  );
+  expect(document.body.textContent).toContain("Equalizer after the break");
+  const ratings = document.querySelector('[aria-label="AI player ratings"]')!;
+  expect(ratings.querySelectorAll("a")).toHaveLength(11);
+  expect(ratings.querySelector('a[href="/player/310?language=en"]')?.textContent).toContain(
+    "Squad player 11",
+  );
+  expect(ratings.textContent).toContain("7.5");
+  expect(ratings.textContent).toContain("Created a chance");
+  expect(ratings.textContent).not.toContain("Unknown player");
+  expect(api.request).not.toHaveBeenCalled();
+});
 it("explains an empty analysis after switching tabs and checks the latest result after a lost response", async () => {
   await mount(empty);
   expect(document.body.textContent).toContain("ยังไม่มีบทวิเคราะห์ในภาษานี้");

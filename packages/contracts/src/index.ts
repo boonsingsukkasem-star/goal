@@ -513,6 +513,37 @@ export const aiAnalysisRequestResponseSchema = z.object({
 export type AiLanguage = z.infer<typeof aiLanguageSchema>;
 export type AiMatchAnalysis = z.infer<typeof aiMatchAnalysisSchema>;
 export type AiMatchAnalysisContent = z.infer<typeof aiMatchAnalysisContentSchema>;
+
+// AI supplies the score and reasons. Only link players whose identity and team
+// are present in the match. A lineup takes precedence over abbreviated event names.
+export function matchPlayerRatings(
+  fixture: {
+    lineups: Pick<FootballFixtureDetail["lineups"][number], "teamId" | "playerId" | "playerName">[];
+    events: Pick<
+      FootballFixtureDetail["events"][number],
+      "teamId" | "playerId" | "playerName" | "relatedPlayerId" | "relatedPlayerName"
+    >[];
+  },
+  ratings: AiMatchAnalysisContent["playerRatings"],
+) {
+  const players = new Map<number, { teamId: number; name: string }>();
+  function register(teamId: number | null, id: number | null, name: string | null) {
+    if (teamId && id && Number.isSafeInteger(id) && name?.trim() && !players.has(id)) {
+      players.set(id, { teamId, name: name.trim() });
+    }
+  }
+  for (const p of fixture.lineups) register(p.teamId, p.playerId, p.playerName);
+  for (const e of fixture.events) {
+    register(e.teamId, e.playerId, e.playerName);
+    register(e.teamId, e.relatedPlayerId, e.relatedPlayerName);
+  }
+  return ratings.flatMap((rating) => {
+    const player = players.get(rating.playerId);
+    if (!player || player.teamId !== rating.teamId) return [];
+    players.delete(rating.playerId);
+    return [{ ...rating, playerName: player.name }];
+  });
+}
 export type AiMatchAnalysisResponse = z.infer<typeof aiMatchAnalysisResponseSchema>;
 export type AiAnalysisRequestResponse = z.infer<typeof aiAnalysisRequestResponseSchema>;
 

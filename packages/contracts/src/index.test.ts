@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   apiErrorResponseSchema,
   aiMatchAnalysisContentSchema,
+  matchPlayerRatings,
   aiMatchAnalysisResponseSchema,
   aiComparisonResponseSchema,
   cursorPageSchema,
@@ -218,4 +219,56 @@ describe("community and notification contracts", () => {
       notificationPreferencesSchema.parse({ ...preferences, quietHoursStart: "25:00" }),
     ).toThrow();
   });
+});
+
+it("uses the lineup's team and canonical name, falls back to events, and excludes invented and duplicate ratings", () => {
+  const rating = {
+    teamId: 10,
+    playerId: 1,
+    playerName: "AI name",
+    rating: 7,
+    reasons: ["Two shots"],
+  };
+  const ratings = matchPlayerRatings(
+    {
+      lineups: [{ teamId: 10, playerId: 1, playerName: "Player One" }],
+      events: [
+        {
+          teamId: 10,
+          playerId: 1,
+          playerName: "P. One",
+          relatedPlayerId: 2,
+          relatedPlayerName: "Player Two",
+        },
+        {
+          teamId: 20,
+          playerId: 1,
+          playerName: "Wrong team",
+          relatedPlayerId: null,
+          relatedPlayerName: null,
+        },
+        {
+          teamId: 10,
+          playerId: 3,
+          playerName: "Player Three",
+          relatedPlayerId: null,
+          relatedPlayerName: null,
+        },
+      ],
+    },
+    [
+      rating,
+      { ...rating, rating: 9 },
+      { ...rating, playerId: 2 },
+      { ...rating, playerId: 3 },
+      { ...rating, teamId: 20 },
+      { ...rating, playerId: 99 },
+    ],
+  );
+  expect(ratings).toEqual([
+    { ...rating, playerName: "Player One" },
+    { ...rating, playerId: 2, playerName: "Player Two" },
+    { ...rating, playerId: 3, playerName: "Player Three" },
+  ]);
+  expect(matchPlayerRatings({ lineups: [], events: [] }, [rating])).toEqual([]);
 });
