@@ -32,7 +32,7 @@ it.each(["signin", "signup", "resend", "forgot"])(
     const html = renderToStaticMarkup(
       await LoginPage({ searchParams: Promise.resolve({ mode, next: "/match/42" }) }),
     );
-    expect(html).toContain("Continue with Google");
+    expect(html).toContain("เข้าสู่ระบบด้วย Google");
     expect(html).toContain('value="/match/42"');
     expect(html).not.toContain('name="email"');
     expect(html).not.toContain("mode=signup");
@@ -44,7 +44,7 @@ it("removes signup links and handles bookmarked signup when new accounts are dis
   const html = renderToStaticMarkup(
     await LoginPage({ searchParams: Promise.resolve({ mode: "signup" }) }),
   );
-  expect(html).toContain("Sign In To Goal");
+  expect(html).toContain("เข้าสู่ระบบ Goal");
   expect(html).not.toContain('name="displayName"');
   expect(html).not.toContain("mode=signup");
   expect(html).toContain("mode=forgot");
@@ -66,6 +66,7 @@ it("offers a new signup link after expiry without making the user resubmit a pas
   expect(await render()).toContain('href="/login?mode=resend&amp;next=%2Fmatch%2F42"');
   const html = await render("resend");
   expect(html).toContain("ส่งลิงก์ยืนยันอีเมลอีกครั้ง");
+  expect(html.match(/<button\b[^>]*>/)?.[0]).toContain("whitespace-normal");
   expect(html).toContain('name="email"');
   expect(html).not.toContain('name="password"');
   expect(html).toMatch(/name="next"[^>]*value="\/match\/42"/);
@@ -198,6 +199,8 @@ it.each(["signin", "signup", "resend", "forgot", "reset"])(
     expect(html).toContain('value="/match/42?tab=ai&amp;language=en&amp;newsLanguage=th"');
     expect(html).not.toMatch(/[ก-๛]/);
     if (mode === "signup") expect(html).toContain("Get help");
+    if (mode === "signin") expect(html).toContain("Sign In To Goal");
+    expect(html).toContain(mode === "reset" ? "Confirm Password" : "Email Address");
     if (mode === "resend") expect(html).toContain("Resend confirmation email");
   },
 );
@@ -260,3 +263,31 @@ it("uses the primary action, destructive alerts and muted success details for em
     "text-muted-foreground",
   );
 });
+
+it.each([
+  ["signin", "เข้าสู่ระบบ Goal", "ลืมรหัสผ่าน", "กรอกอีเมล"],
+  ["signup", "สร้างบัญชี Goal", "ชื่อที่แสดง", "สมัครสมาชิก"],
+  ["forgot", "ลืมรหัสผ่าน", "กรอกอีเมล", "ส่งลิงก์ตั้งรหัสผ่านใหม่"],
+  ["resend", "ยืนยันอีเมล", "กรอกอีเมล", "ส่งลิงก์ยืนยันอีเมลอีกครั้ง"],
+  ["reset", "ตั้งรหัสผ่านใหม่", "ยืนยันรหัสผ่านใหม่", "บันทึกรหัสผ่านใหม่"],
+])(
+  "renders Thai email controls and errors for %s without unconfigured providers",
+  async (mode, title, field, action) => {
+    if (mode === "reset") getUser.mockResolvedValueOnce({ data: { user: { id: "fan" } } });
+    const html = renderToStaticMarkup(
+      await LoginPage({
+        searchParams: Promise.resolve({
+          mode,
+          next: "/match/42?tab=ai&language=th",
+          error: "auth-rate-limit",
+        }),
+      }),
+    );
+    expect(html).toContain('lang="th"');
+    for (const text of [title, field, action, "ส่งคำขอถี่เกินไป"]) expect(html).toContain(text);
+    expect(html).not.toMatch(
+      /Email Address|Enter your|Forgot\?|Sign In|Sign up|Display Name|New Password|Authentication error|Google|Facebook|Apple/,
+    );
+    expect(html).toContain('value="/match/42?tab=ai&amp;language=th"');
+  },
+);

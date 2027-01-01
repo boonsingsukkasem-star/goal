@@ -88,6 +88,13 @@ function loginCopy(en: boolean) {
     },
   };
 
+  const headings: Record<LoginMode, string> = {
+    signin: en ? "Sign In To Goal" : "เข้าสู่ระบบ Goal",
+    signup: en ? "Create Your Account" : "สร้างบัญชี Goal",
+    resend: en ? "Confirm Your Email" : "ยืนยันอีเมล",
+    forgot: en ? "Reset Your Password" : "ลืมรหัสผ่าน",
+    reset: en ? "Set New Password" : "ตั้งรหัสผ่านใหม่",
+  };
   const descriptions: Record<LoginMode, string> = {
     signin: en
       ? "Sign in to see your personalized football dashboard."
@@ -105,13 +112,21 @@ function loginCopy(en: boolean) {
       ? "Choose a new password with at least 8 characters."
       : "ตั้งรหัสผ่านใหม่ที่มีอย่างน้อย 8 ตัวอักษร",
   };
-  return { errorMessages, messageContent, descriptions };
+  return { errorMessages, messageContent, headings, descriptions };
 }
 
-function SocialAuth({ enabled, next }: { enabled: WebProvider[]; next: string }) {
+function SocialAuth({ enabled, en, next }: { en: boolean; enabled: WebProvider[]; next: string }) {
   const providers = [
-    { icon: Facebook, label: "Continue with Facebook", provider: "facebook" },
-    { icon: Google, label: "Continue with Google", provider: "google" },
+    {
+      icon: Facebook,
+      label: en ? "Continue with Facebook" : "เข้าสู่ระบบด้วย Facebook",
+      provider: "facebook",
+    },
+    {
+      icon: Google,
+      label: en ? "Continue with Google" : "เข้าสู่ระบบด้วย Google",
+      provider: "google",
+    },
   ] as const;
 
   return (
@@ -124,7 +139,7 @@ function SocialAuth({ enabled, next }: { enabled: WebProvider[]; next: string })
             <input name="provider" type="hidden" value={item.provider} />
             <AuthSubmitButton
               className="h-12 w-full normal-case"
-              pendingLabel="Connecting..."
+              pendingLabel={en ? "Connecting..." : "กำลังเชื่อมต่อ…"}
               variant="outline"
             >
               <span className="relative flex w-full items-center justify-center">
@@ -200,7 +215,7 @@ export default async function LoginPage({
   const query = new URLSearchParams(next.split("?")[1]);
   const en = (query.get("language") ?? query.get("newsLanguage")) === "en";
   const lang = en ? "en" : "th";
-  const { errorMessages, messageContent, descriptions } = loginCopy(en);
+  const { errorMessages, messageContent, headings, descriptions } = loginCopy(en);
   if (!hasSupabasePublicEnvironment()) {
     return (
       <main lang={lang} className="mx-auto max-w-lg px-5 py-16">
@@ -282,16 +297,10 @@ export default async function LoginPage({
     typeof params.message === "string" && Object.hasOwn(messageContent, params.message)
       ? messageContent[params.message]
       : undefined;
-  const heading =
-    mode === "signup"
-      ? "Create Your Account"
-      : mode === "resend"
-        ? "Confirm Your Email"
-        : mode === "forgot"
-          ? "Reset Your Password"
-          : mode === "reset"
-            ? "Set New Password"
-            : "Sign In To Goal";
+  const signupLabel = en ? "Create Account" : "สมัครสมาชิก";
+  const signinLabel = en ? "Sign In" : "เข้าสู่ระบบ";
+  const creating = en ? "Creating..." : "กำลังสร้างบัญชี…";
+  const signingIn = en ? "Signing in..." : "กำลังเข้าสู่ระบบ…";
   const resendLabel = en ? "Resend confirmation email" : "ส่งลิงก์ยืนยันอีเมลอีกครั้ง";
 
   return (
@@ -320,9 +329,12 @@ export default async function LoginPage({
           />
           <div className="absolute inset-x-0 bottom-0 z-10 p-8 lg:p-14">
             <p className="font-label text-xs font-bold tracking-[0.18em] text-primary uppercase">
-              Football intelligence, live
+              {en ? "Football intelligence, live" : "ติดตามฟุตบอลสด"}
             </p>
-            <h1 className="mt-3 font-headline text-7xl leading-[0.9] uppercase lg:text-8xl">
+            <h1
+              lang="en"
+              className="mt-3 font-headline text-7xl leading-[0.9] uppercase lg:text-8xl"
+            >
               Own The
               <br />
               <span className="text-primary">Pitch.</span>
@@ -330,7 +342,7 @@ export default async function LoginPage({
             <p className="mt-5 max-w-lg text-lg leading-7 text-white/75">
               {en
                 ? "Follow live scores and explore AI match analysis and tactics."
-                : "Live score, AI-powered match context และ tactical insights ในประสบการณ์เดียว"}
+                : "ติดตามผลบอลสด ดูบทวิเคราะห์การแข่งขันและแผนการเล่นด้วย AI"}
             </p>
           </div>
         </section>
@@ -339,10 +351,10 @@ export default async function LoginPage({
           <div className="w-full max-w-md">
             <div className="text-center md:text-left">
               <p className="flex items-center justify-center gap-2 font-label text-xs font-bold tracking-[0.16em] text-primary uppercase md:justify-start">
-                <ShieldCheck className="size-4" /> Goal member access
+                <ShieldCheck className="size-4" /> {en ? "Goal member access" : "สมาชิก Goal"}
               </p>
               <h2 className="mt-2 font-headline text-4xl leading-tight uppercase sm:text-5xl">
-                {heading}
+                {headings[mode]}
               </h2>
               <p className="mt-2 leading-6 text-muted-foreground">{descriptions[mode]}</p>
             </div>
@@ -350,7 +362,9 @@ export default async function LoginPage({
             {error && (
               <Alert className="mt-6" variant="destructive">
                 <LockKeyhole />
-                <AlertTitle>Authentication error</AlertTitle>
+                <AlertTitle>
+                  {en ? "Authentication error" : "เกิดข้อผิดพลาดเกี่ยวกับบัญชี"}
+                </AlertTitle>
                 <AlertDescription className="text-current">{error}</AlertDescription>
               </Alert>
             )}
@@ -365,13 +379,13 @@ export default async function LoginPage({
             {auth && (mode === "signin" || mode === "signup") && auth.providers.length > 0 && (
               <>
                 <div className="mt-8">
-                  <SocialAuth enabled={auth.providers} next={next} />
+                  <SocialAuth en={en} enabled={auth.providers} next={next} />
                 </div>
                 {emailEnabled && (
                   <div className="my-6 flex items-center gap-4">
                     <Separator className="flex-1" />
                     <span className="font-label text-[0.65rem] font-bold tracking-[0.12em] text-muted-foreground">
-                      OR
+                      {en ? "OR" : "หรือ"}
                     </span>
                     <Separator className="flex-1" />
                   </div>
@@ -401,13 +415,20 @@ export default async function LoginPage({
                 <AuthInput
                   autoComplete="email"
                   autoFocus
-                  label="Email Address"
+                  label={en ? "Email Address" : "อีเมล"}
                   name="email"
-                  placeholder="Enter your email"
+                  placeholder={en ? "Enter your email" : "กรอกอีเมล"}
                   type="email"
                 />
-                <AuthSubmitButton className="h-14 w-full text-lg" pendingLabel="Sending link...">
-                  {mode === "resend" ? resendLabel : "Send reset link"}
+                <AuthSubmitButton
+                  className="h-auto min-h-14 w-full text-base tracking-normal whitespace-normal sm:text-lg"
+                  pendingLabel={en ? "Sending link..." : "กำลังส่งลิงก์…"}
+                >
+                  {mode === "resend"
+                    ? resendLabel
+                    : en
+                      ? "Send reset link"
+                      : "ส่งลิงก์ตั้งรหัสผ่านใหม่"}
                 </AuthSubmitButton>
               </form>
             ) : mode === "reset" ? (
@@ -417,22 +438,25 @@ export default async function LoginPage({
                 <AuthInput
                   autoComplete="new-password"
                   autoFocus
-                  label="New Password"
+                  label={en ? "New Password" : "รหัสผ่านใหม่"}
                   minLength={8}
                   name="password"
-                  placeholder="At least 8 characters"
+                  placeholder={en ? "At least 8 characters" : "อย่างน้อย 8 ตัวอักษร"}
                   type="password"
                 />
                 <AuthInput
                   autoComplete="new-password"
-                  label="Confirm Password"
+                  label={en ? "Confirm Password" : "ยืนยันรหัสผ่านใหม่"}
                   minLength={8}
                   name="passwordConfirmation"
-                  placeholder="Enter your password again"
+                  placeholder={en ? "Enter your password again" : "กรอกรหัสผ่านใหม่อีกครั้ง"}
                   type="password"
                 />
-                <AuthSubmitButton className="h-14 w-full text-lg" pendingLabel="Updating...">
-                  Update password
+                <AuthSubmitButton
+                  className="h-14 w-full text-lg"
+                  pendingLabel={en ? "Updating..." : "กำลังบันทึก…"}
+                >
+                  {en ? "Update password" : "บันทึกรหัสผ่านใหม่"}
                 </AuthSubmitButton>
               </form>
             ) : (
@@ -445,18 +469,18 @@ export default async function LoginPage({
                   <AuthInput
                     autoComplete="name"
                     autoFocus
-                    label="Display Name"
+                    label={en ? "Display Name" : "ชื่อที่แสดง"}
                     name="displayName"
-                    placeholder="Your name"
+                    placeholder={en ? "Your name" : "กรอกชื่อที่ต้องการแสดง"}
                     type="text"
                   />
                 )}
                 <AuthInput
                   autoComplete="email"
                   autoFocus={mode === "signin"}
-                  label="Email Address"
+                  label={en ? "Email Address" : "อีเมล"}
                   name="email"
-                  placeholder="Enter your email"
+                  placeholder={en ? "Enter your email" : "กรอกอีเมล"}
                   type="email"
                 />
                 <div>
@@ -466,24 +490,24 @@ export default async function LoginPage({
                         className="z-10 font-label text-xs font-bold tracking-[0.08em] text-primary uppercase hover:underline"
                         href={{ pathname: "/login", query: { mode: "forgot", next } }}
                       >
-                        Forgot?
+                        {en ? "Forgot?" : "ลืมรหัสผ่าน?"}
                       </Link>
                     )}
                   </div>
                   <AuthInput
                     autoComplete={mode === "signup" ? "new-password" : "current-password"}
-                    label="Password"
+                    label={en ? "Password" : "รหัสผ่าน"}
                     minLength={mode === "signup" ? 8 : undefined}
                     name="password"
-                    placeholder="Enter your password"
+                    placeholder={en ? "Enter your password" : "กรอกรหัสผ่าน"}
                     type="password"
                   />
                 </div>
                 <AuthSubmitButton
                   className="h-14 w-full text-lg"
-                  pendingLabel={mode === "signup" ? "Creating..." : "Signing in..."}
+                  pendingLabel={mode === "signup" ? creating : signingIn}
                 >
-                  {mode === "signup" ? "Create Account" : "Sign In"}
+                  {mode === "signup" ? signupLabel : signinLabel}
                 </AuthSubmitButton>
               </form>
             )}
@@ -501,12 +525,12 @@ export default async function LoginPage({
                 {mode === "signin" ? (
                   auth?.signup && (
                     <p className="text-muted-foreground">
-                      Don&apos;t have an account?{" "}
+                      {en ? "Don't have an account?" : "ยังไม่มีบัญชีใช่ไหม"}{" "}
                       <Link
                         className="font-bold text-primary hover:underline"
                         href={{ pathname: "/login", query: { mode: "signup", next } }}
                       >
-                        Sign up
+                        {en ? "Sign up" : "สมัครสมาชิก"}
                       </Link>
                     </p>
                   )
@@ -531,7 +555,7 @@ export default async function LoginPage({
                 />{" "}
                 {en
                   ? "Sign in with Apple is available in the Goal iOS app."
-                  : "Sign in with Apple ใช้งานผ่านแอป Goal บน iOS"}
+                  : "เข้าสู่ระบบด้วย Apple ได้ในแอป Goal บน iOS"}
               </p>
             )}
             {mode === "signup" && (
