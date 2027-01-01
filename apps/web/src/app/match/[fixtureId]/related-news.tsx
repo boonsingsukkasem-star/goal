@@ -4,6 +4,7 @@ import type { RelatedNewsResponse } from "@goal-app/api-client";
 import type { NewsLanguage } from "@goal-app/contracts";
 import Link from "next/link";
 
+import { useCommunityUser } from "@/components/community/use-community-user";
 import { NewsCard } from "@/components/news/news-card";
 import { newsHref, relatedHref } from "@/components/news/news-links";
 import { ReloadNews } from "@/components/news/reload-news";
@@ -22,6 +23,7 @@ export function RelatedNews({
   result: RelatedNewsResponse | null;
 }) {
   const view = useMatchView();
+  const owner = useCommunityUser();
   const english = language === "en";
   const unavailable = result?.feedStatus === "unavailable";
   const failed = !result || unavailable;
@@ -78,7 +80,13 @@ export function RelatedNews({
       ) : (
         <div className="mt-4 grid gap-4 lg:grid-cols-2">
           {result.data.slice(0, 4).map((article) => (
-            <NewsCard article={article} fixtureId={fixtureId} matchView={view} key={article.id} />
+            <NewsCard
+              owner={owner}
+              article={article}
+              fixtureId={fixtureId}
+              matchView={view}
+              key={article.id}
+            />
           ))}
         </div>
       )}

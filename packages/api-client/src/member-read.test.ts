@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { memberRead, memberRequest, MemberChangedError } from "./member-read";
+import { ApiRequestError } from "./fetcher";
+import { isSessionError, memberRead, memberRequest, MemberChangedError } from "./member-read";
 
 afterEach(() => vi.useRealTimers());
 it("bounds an unresponsive read even while a session lookup ignores cancellation", async () => {
@@ -55,4 +56,11 @@ it("binds a member action to its owner and never falls back to another session",
   controller.abort();
   await expect(memberRequest("second", client, controller.signal)).rejects.toThrow("cancelled");
   expect(getSession).toHaveBeenCalledTimes(3);
+});
+
+it("distinguishes invalid member sessions from temporary outages and missing stories", () => {
+  expect(isSessionError(new MemberChangedError())).toBe(true);
+  for (const status of [401, 403, 404, 429, 503])
+    expect(isSessionError(new ApiRequestError("failed", status))).toBe([401, 403].includes(status));
+  expect(isSessionError(new Error("offline"))).toBe(false);
 });

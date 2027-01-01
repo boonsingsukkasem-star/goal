@@ -8,6 +8,8 @@ import { Link } from "expo-router";
 import { leagueHref, playerHref, teamHref } from "@/lib/football-links";
 import { Alert, Linking, Pressable, Text, View } from "react-native";
 
+import { memberRead, memberRequest } from "@goal-app/api-client";
+import { getSupabaseClient } from "@/lib/auth/supabase";
 import { goalApi } from "@/lib/api";
 
 type Reason = PersonalizedNewsResponse["data"][number]["reasons"][number];
@@ -18,16 +20,26 @@ const reasonLabels = {
   trending: { th: "ข่าวมาแรง", en: "Trending" },
 } satisfies Record<Reason, Record<"th" | "en", string>>;
 
+export function recordNewsOpen(articleId: string, owner: string | undefined) {
+  if (!owner) return;
+  void memberRead(undefined, async (signal) =>
+    goalApi.recordNewsEngagement(
+      articleId,
+      await memberRequest(owner, getSupabaseClient(), signal),
+    ),
+  ).catch(() => undefined);
+}
+
 export function MobileNewsCard({
   article,
   onOpen,
   reasons = [],
-  signedIn = false,
+  owner,
 }: {
   article: NewsArticle;
   onOpen?: () => void;
   reasons?: Reason[];
-  signedIn?: boolean;
+  owner?: string;
 }) {
   const en = article.language === "en";
   const rolling = isRollingNewsUrl(article.primaryUrl);
@@ -37,7 +49,7 @@ export function MobileNewsCard({
       if (parsed.protocol !== "https:" || parsed.username || parsed.password)
         throw new Error("Invalid news link");
       await Linking.openURL(url);
-      if (signedIn) void goalApi.recordNewsEngagement(article.id).catch(() => undefined);
+      recordNewsOpen(article.id, owner);
     } catch {
       Alert.alert(
         en ? "Cannot open source" : "เปิดแหล่งข่าวไม่ได้",

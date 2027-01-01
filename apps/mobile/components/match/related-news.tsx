@@ -95,7 +95,7 @@ function RelatedStories({ fixtureId, language }: { fixtureId: number; language: 
       ) : (
         page.data.map((article) => (
           <MobileNewsCard
-            signedIn={Boolean(session)}
+            owner={session?.user.id}
             article={article}
             key={article.id}
             onOpen={() =>

@@ -1,8 +1,16 @@
+import { ApiRequestError } from "./fetcher";
 import { boundedRead as memberRead } from "./bounded-read";
 
 export { memberRead };
 
 export class MemberChangedError extends Error {}
+
+export function isSessionError(error: unknown) {
+  return (
+    error instanceof MemberChangedError ||
+    (error instanceof ApiRequestError && (error.status === 401 || error.status === 403))
+  );
+}
 
 // Resolve the session once and pin its bearer token to the action. A second
 // lookup by the fetcher could otherwise pick up a different signed-in member.

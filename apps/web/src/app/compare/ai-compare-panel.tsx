@@ -10,7 +10,7 @@ import {
 import {
   ApiRequestError,
   memberRequest,
-  MemberChangedError,
+  isSessionError,
   getAiComparison,
   getFootballPlayer,
   getFootballTeam,
@@ -153,13 +153,6 @@ function itemMeta(item: ComparableItem, en: boolean) {
   ]
     .filter(Boolean)
     .join(" · ");
-}
-
-function isSessionError(error: unknown) {
-  return (
-    error instanceof MemberChangedError ||
-    (error instanceof ApiRequestError && [401, 403].includes(error.status))
-  );
 }
 
 function configureClient() {

@@ -7,6 +7,12 @@ import { Alert, Linking } from "react-native";
 import { goalApi } from "@/lib/api";
 import { MobileNewsCard } from "./news-card";
 
+const mockGetSession = jest.fn(async () => ({
+  data: { session: { user: { id: "member" }, access_token: "first" } },
+}));
+jest.mock("@/lib/auth/supabase", () => ({
+  getSupabaseClient: () => ({ auth: { getSession: mockGetSession } }),
+}));
 jest.mock("@/lib/api", () => ({
   goalApi: { recordNewsEngagement: jest.fn(async () => ({ recorded: true })) },
 }));
@@ -46,7 +52,7 @@ describe("MobileNewsCard", () => {
     const url = "https://reuters.com/sports/second";
     const screen = await render(
       <MobileNewsCard
-        signedIn
+        owner="member"
         article={{
           ...article,
           language: "en",
@@ -66,11 +72,21 @@ describe("MobileNewsCard", () => {
     expect(open).toHaveBeenLastCalledWith(article.primaryUrl);
     await waitFor(() => expect(goalApi.recordNewsEngagement).toHaveBeenCalledTimes(2));
   });
+  it("opens the citation but never credits a different member after leaving the app", async () => {
+    const open = jest.spyOn(Linking, "openURL").mockResolvedValue(true);
+    mockGetSession.mockResolvedValueOnce({
+      data: { session: { user: { id: "other" }, access_token: "second" } },
+    });
+    const screen = await render(<MobileNewsCard owner="member" article={article} />);
+    await fireEvent.press(screen.getByText("reuters.com ↗"));
+    expect(open).toHaveBeenCalledWith(article.primaryUrl);
+    expect(goalApi.recordNewsEngagement).not.toHaveBeenCalled();
+  });
   it("never logs engagement if a link cannot open or is not a safe HTTPS source", async () => {
     const alert = jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
     const open = jest.spyOn(Linking, "openURL").mockRejectedValueOnce(new Error("offline"));
     const screen = await render(
-      <MobileNewsCard signedIn article={{ ...article, primaryUrl: "file:///invalid" }} />,
+      <MobileNewsCard owner="member" article={{ ...article, primaryUrl: "file:///invalid" }} />,
     );
     await fireEvent.press(screen.getByText("reuters.com ↗"));
     await fireEvent.press(screen.getByText(/อ่านต้นฉบับ/));

@@ -20,17 +20,19 @@ function setup(completed = false, fixtureAvailable = false) {
   const runs = { ...articles, data: completed ? [{}] : [], gte: vi.fn().mockReturnThis() };
   const from = vi.fn((name: string) => (name === "news_articles" ? articles : runs));
   const rpc = vi.fn().mockResolvedValue({ status: 200, data: [], error: null });
+  const memberRpc = vi.fn().mockResolvedValue({ data: [], error: null, status: 200 });
+  const getClient = vi.fn(() => ({ rpc: memberRpc }));
   const service = new NewsService(
     {
       getClient: () => ({ from, rpc }),
     } as never,
-    { getClient: () => ({ rpc: vi.fn().mockResolvedValue({ data: [], error: null }) }) } as never,
+    { getClient } as never,
     {
       getFixtureSummariesByIds: vi.fn().mockResolvedValue(fixtureAvailable ? [{ id: 42 }] : []),
     } as never,
     { get: vi.fn().mockResolvedValue(null), set: vi.fn().mockResolvedValue(undefined) } as never,
   );
-  return { articles, from, service, rpc };
+  return { articles, from, service, rpc, memberRpc, getClient };
 }
 
 describe("NewsService", () => {
@@ -257,4 +259,34 @@ describe("NewsService", () => {
       await expect(setup().service.getRelated(id)).rejects.toBeInstanceOf(BadRequestException);
     },
   );
+});
+
+const reader = {
+  userId: "reader",
+  accessToken: "opaque",
+  email: "reader@example.com",
+  providers: [],
+  expiresAt: 2000000000,
+};
+it.each([
+  ["P0002", 404],
+  ["P0001", 429],
+  ["PGRST303", 401],
+  ["unexpected", 503],
+] as const)("maps %s on a member open without replaying the write", async (code, expected) => {
+  const { service, rpc, memberRpc, getClient } = setup();
+  memberRpc.mockResolvedValueOnce({ error: { code }, status: code === "PGRST303" ? 401 : 400 });
+  await expect(service.recordEngagement(id, reader)).rejects.toMatchObject({ status: expected });
+  expect(getClient).toHaveBeenCalledWith(reader);
+  expect(memberRpc).toHaveBeenCalledExactlyOnceWith("record_my_news_engagement", {
+    p_article_id: id,
+  });
+  expect(rpc).not.toHaveBeenCalled();
+});
+it("requests a new session if the member token expires between the guard and news ranking", async () => {
+  const { service, rpc, memberRpc } = setup();
+  memberRpc.mockResolvedValueOnce({ error: { code: "PGRST303" }, status: 401 });
+  await expect(service.getPersonalized("en", 20, reader)).rejects.toMatchObject({ status: 401 });
+  expect(memberRpc).toHaveBeenCalledTimes(1);
+  expect(rpc).not.toHaveBeenCalled();
 });

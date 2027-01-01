@@ -3,7 +3,7 @@
 import {
   ApiRequestError,
   memberRequest,
-  MemberChangedError,
+  isSessionError,
   getAiMatchAnalysis,
   requestAiMatchAnalysis,
   type AiMatchAnalysisResponse,
@@ -451,10 +451,7 @@ export function MatchWorkspace({
         setRequestedAt(updatedAt);
       },
       (requestError) => {
-        if (
-          requestError instanceof MemberChangedError ||
-          (requestError instanceof ApiRequestError && [401, 403].includes(requestError.status))
-        ) {
+        if (isSessionError(requestError)) {
           setSignedIn(false);
           setError(messages.signInMatch);
           return;

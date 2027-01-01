@@ -3,6 +3,7 @@ import { Stack, useLocalSearchParams } from "expo-router";
 import { Text } from "react-native";
 import { act, fireEvent, renderRouter, waitFor } from "expo-router/testing-library";
 
+import { ApiRequestError } from "@goal-app/api-client";
 import type { NewsArticle } from "@goal-app/contracts";
 
 import { goalApi } from "@/lib/api";
@@ -12,6 +13,7 @@ import NewsScreen from "../app/news";
 jest.mock("@/lib/api", () => ({
   goalApi: {
     listMyFootballNews: jest.fn(),
+    recordNewsEngagement: jest.fn(async () => ({ recorded: true })),
     listMatchRelatedNews: jest.fn(),
     listTrendingFootballNews: jest.fn(async () => ({
       data: [
@@ -36,6 +38,12 @@ jest.mock("@/lib/api", () => ({
   },
 }));
 let mockMember: string | null = null;
+const mockGetSession = jest.fn(async () => ({
+  data: { session: mockMember ? { user: { id: mockMember }, access_token: "first" } : null },
+}));
+jest.mock("@/lib/auth/supabase", () => ({
+  getSupabaseClient: () => ({ auth: { getSession: mockGetSession } }),
+}));
 jest.mock("@/lib/auth/auth-context", () => ({
   useAuth: () => ({ session: mockMember ? { user: { id: mockMember } } : null, loading: false }),
 }));
@@ -80,6 +88,64 @@ describe("NewsScreen", () => {
     mockMember = null;
     jest.clearAllMocks();
   });
+  it("falls back to public news when the stored session no longer matches the rendered account", async () => {
+    mockMember = "member";
+    mockGetSession.mockResolvedValueOnce({
+      data: { session: { user: { id: "another" }, access_token: "second" } },
+    });
+    jest
+      .mocked(goalApi.listFootballNews)
+      .mockResolvedValueOnce({ data: [enArticle], nextCursor: null });
+    const screen = await renderRouter(
+      { news: NewsRoute },
+      { initialUrl: "/news?tab=personalized&language=en" },
+    );
+    expect(goalApi.listMyFootballNews).not.toHaveBeenCalled();
+    expect(screen.getByText(enArticle.headline)).toBeTruthy();
+    expect(screen.getByText("Sign in")).toBeTruthy();
+    expect(goalApi.recordNewsEngagement).not.toHaveBeenCalled();
+  });
+  it("skips a missing story and records a successful deep link once under the active member", async () => {
+    mockMember = "member";
+    const first = await renderRouter(
+      { news: NewsScreen },
+      { initialUrl: "/news?articleId=" + enArticle.id },
+    );
+    expect(goalApi.recordNewsEngagement).not.toHaveBeenCalled();
+    await first.unmount();
+    jest
+      .mocked(goalApi.listFootballNews)
+      .mockResolvedValueOnce({ data: [enArticle], nextCursor: null });
+    const screen = await renderRouter(
+      { news: NewsScreen },
+      { initialUrl: "/news?articleId=" + enArticle.id },
+    );
+    expect(screen.getByText(enArticle.headline)).toBeTruthy();
+    expect(goalApi.recordNewsEngagement).toHaveBeenCalledTimes(1);
+    expect(goalApi.recordNewsEngagement).toHaveBeenCalledWith(
+      enArticle.id,
+      expect.objectContaining({ headers: { authorization: "Bearer first" } }),
+    );
+  });
+  it.each([401, 403])(
+    "offers sign-in while showing public stories after a %i response",
+    async (status) => {
+      mockMember = "member";
+      jest
+        .mocked(goalApi.listMyFootballNews)
+        .mockRejectedValueOnce(new ApiRequestError("denied", status));
+      jest
+        .mocked(goalApi.listFootballNews)
+        .mockResolvedValueOnce({ data: [enArticle], nextCursor: null });
+      const screen = await renderRouter(
+        { news: NewsRoute },
+        { initialUrl: "/news?tab=personalized&language=en" },
+      );
+      expect(screen.getByText(enArticle.headline)).toBeTruthy();
+      expect(screen.getByText("Sign in")).toBeTruthy();
+      expect(screen.queryByText("Retry recommendations")).toBeNull();
+    },
+  );
   it("shows public news alongside the guest prompt without requesting recommendations", async () => {
     jest
       .mocked(goalApi.listFootballNews)
@@ -281,7 +347,10 @@ describe("NewsScreen", () => {
     await fireEvent.press(screen.getByText(/All news/));
     expect(goalApi.listMyFootballNews).toHaveBeenCalledWith(
       { language: "en", limit: 20 },
-      expect.objectContaining({ signal: expect.anything() }),
+      expect.objectContaining({
+        signal: expect.anything(),
+        headers: { authorization: "Bearer first" },
+      }),
     );
     expect(screen.getByText("Favorite team")).toBeTruthy();
   });
@@ -304,7 +373,10 @@ describe("NewsScreen", () => {
     await fireEvent.press(screen.getByRole("tab", { name: "For you" }));
     expect(goalApi.listMyFootballNews).toHaveBeenCalledWith(
       { language: "en", limit: 20 },
-      expect.objectContaining({ signal: expect.anything() }),
+      expect.objectContaining({
+        signal: expect.anything(),
+        headers: { authorization: "Bearer first" },
+      }),
     );
     expect(screen.getByText("Favorite team")).toBeTruthy();
     expect(screen.queryByText("favorite_team")).toBeNull();

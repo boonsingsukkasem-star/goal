@@ -5,6 +5,8 @@ import {
   listMyFootballNews,
   listTrendingFootballNews,
   memberRead,
+  memberRequest,
+  isSessionError,
   type NewsArticlePage,
   type PersonalizedNewsResponse,
 } from "@goal-app/api-client";
@@ -75,6 +77,7 @@ type PersonalPage = {
   owner: string;
   data: PersonalizedNewsResponse["data"];
   error: boolean;
+  expired?: boolean;
   feedStatus?: NewsArticlePage["feedStatus"];
 };
 
@@ -115,9 +118,10 @@ export function NewsFeed({
       : {}),
   });
   const userId = useCommunityUser();
-  const signedIn = userId === undefined ? null : Boolean(userId);
+
   const [personalPage, setPersonalPage] = useState<PersonalPage | null>(null);
   const visible = visiblePersonalPage(personalPage, userId);
+  const signedIn = userId === undefined ? null : Boolean(userId) && !visible?.expired;
   // Discard the old session's cache even if the same account signs back in.
   if (personalPage && !visible) setPersonalPage(null);
   const personalized = visible?.data ?? [];
@@ -128,14 +132,18 @@ export function NewsFeed({
     if (!userId || mode !== "personalized") return;
     const controller = new AbortController();
     const { signal } = controller;
-    void memberRead(signal, (requestSignal) =>
-      listMyFootballNews({ language, limit: 50 }, { signal: requestSignal }),
+    void memberRead(signal, async (requestSignal) =>
+      listMyFootballNews(
+        { language, limit: 50 },
+        await memberRequest(userId, configureGoalBrowserApi({ optionalAuth: true }), requestSignal),
+      ),
     )
       .then(({ data, feedStatus }) => {
         if (!signal.aborted) setPersonalPage({ owner: userId, data, error: false, feedStatus });
       })
-      .catch(() => {
-        if (!signal.aborted) setPersonalPage({ owner: userId, data: [], error: true });
+      .catch((error) => {
+        if (!signal.aborted)
+          setPersonalPage({ owner: userId, data: [], error: true, expired: isSessionError(error) });
       });
     return () => controller.abort();
   }, [attempt, language, mode, userId]);
@@ -319,6 +327,7 @@ export function NewsFeed({
 
         {mode === "personalized" &&
         visible &&
+        signedIn &&
         !showingPersonalized &&
         (!personalUnavailable || page.data.length > 0) ? (
           <div
@@ -371,7 +380,7 @@ export function NewsFeed({
             article={featured.article}
             mode={mode}
             reasons={featured.reasons}
-            signedIn={Boolean(signedIn)}
+            owner={signedIn ? userId : null}
             stale={stale}
           />
         ) : (
@@ -418,7 +427,7 @@ export function NewsFeed({
                 key={article.id}
                 mode={mode}
                 reasons={reasons}
-                signedIn={Boolean(signedIn)}
+                owner={signedIn ? userId : null}
               />
             ))}
           </div>
@@ -483,7 +492,6 @@ export function NewsFeed({
             english={english}
             mode={mode}
             stale={pages.trending?.feedStatus === "stale"}
-            signedIn={Boolean(signedIn)}
           />
         )}
         <AiFeedWidget context={aiContext} english={english} />
@@ -496,13 +504,13 @@ function FeaturedStory({
   article,
   mode,
   reasons,
-  signedIn,
+  owner,
   stale,
 }: {
   article: NewsArticle;
   mode: Mode;
   reasons: string[];
-  signedIn: boolean;
+  owner: string | null | undefined;
   stale: boolean;
 }) {
   return (
@@ -525,11 +533,7 @@ function FeaturedStory({
           <Badge variant="outline">{newsCategoryLabels[article.category]}</Badge>
         </div>
         <h2 className="font-headline text-3xl leading-[1.08] tracking-[0.035em] uppercase transition-colors group-hover:text-primary sm:text-4xl md:text-[2.6rem]">
-          <Link
-            href={storyHref(article, mode)}
-            prefetch={false}
-            onClick={() => recordNewsOpen(article.id, signedIn)}
-          >
+          <Link href={storyHref(article, mode)} prefetch={false}>
             {article.headline}
           </Link>
         </h2>
@@ -548,7 +552,7 @@ function FeaturedStory({
               className="text-primary underline"
               href={source.url}
               key={source.url}
-              onClick={() => recordNewsOpen(article.id, signedIn)}
+              onClick={() => recordNewsOpen(article.id, owner)}
               rel="noopener noreferrer"
               target="_blank"
               title={source.title}
@@ -560,7 +564,7 @@ function FeaturedStory({
         <a
           className="mt-2 border-b-2 border-primary pb-1 font-headline text-2xl uppercase text-primary transition-colors hover:border-foreground hover:text-foreground"
           href={article.primaryUrl}
-          onClick={() => recordNewsOpen(article.id, signedIn)}
+          onClick={() => recordNewsOpen(article.id, owner)}
           rel="noopener noreferrer"
           target="_blank"
         >
@@ -573,13 +577,11 @@ function FeaturedStory({
 
 function TrendingTopics({
   articles,
-  signedIn,
   english,
   mode,
   stale,
 }: {
   articles: NewsArticle[];
-  signedIn: boolean;
   english: boolean;
   mode: Mode;
   stale: boolean;
@@ -604,7 +606,6 @@ function TrendingTopics({
                   className="grid grid-cols-[1fr_auto] items-center gap-3 px-2 py-4 transition-colors hover:bg-surface-elevated"
                   href={storyHref(article, mode)}
                   prefetch={false}
-                  onClick={() => recordNewsOpen(article.id, signedIn)}
                 >
                   <span className="min-w-0">
                     <span className="block font-label text-[0.6rem] tracking-[0.1em] text-muted-foreground uppercase">

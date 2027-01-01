@@ -7,6 +7,7 @@ import {
   Logger,
   NotFoundException,
   ServiceUnavailableException,
+  UnauthorizedException,
 } from "@nestjs/common";
 import {
   headlineProfilesSchema,
@@ -247,12 +248,13 @@ export class NewsService {
   }
 
   async getPersonalized(language: NewsLanguage, limit: number, principal: AuthPrincipal) {
-    const { data, error } = await this.userData
+    const { data, error, status } = await this.userData
       .getClient(principal)
       .rpc("get_my_personalized_news_ids", {
         p_language: language,
         p_limit: limit,
       });
+    if (status === 401) throw new UnauthorizedException("News session expired");
     if (error) this.unavailable();
     const ranked = (data ?? []) as DataRow[];
     const articles = await this.hydrateIds(ranked.map((row) => String(row.article_id)));
@@ -288,9 +290,12 @@ export class NewsService {
   }
 
   async recordEngagement(articleId: string, principal: AuthPrincipal) {
-    const { error } = await this.userData.getClient(principal).rpc("record_my_news_engagement", {
-      p_article_id: articleId,
-    });
+    const { error, status } = await this.userData
+      .getClient(principal)
+      .rpc("record_my_news_engagement", {
+        p_article_id: articleId,
+      });
+    if (status === 401) throw new UnauthorizedException("News session expired");
     if (error?.code === "P0002") throw new NotFoundException("News article not found");
     if (error?.code === "P0001") {
       throw new HttpException("News engagement limit exceeded", HttpStatus.TOO_MANY_REQUESTS);

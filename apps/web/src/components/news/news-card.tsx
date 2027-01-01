@@ -1,7 +1,7 @@
 "use client";
 
 import { leagueLabel } from "@goal-app/config";
-import { recordNewsEngagement } from "@goal-app/api-client";
+import { memberRead, memberRequest, recordNewsEngagement } from "@goal-app/api-client";
 import { isRollingNewsUrl, type NewsArticle, type NewsCategory } from "@goal-app/contracts";
 import {
   Brain as BrainCircuit,
@@ -9,6 +9,8 @@ import {
   OpenNewWindow as ExternalLink,
 } from "iconoir-react";
 import Link from "next/link";
+import { useEffect, useRef } from "react";
+import { useCommunityUser } from "@/components/community/use-community-user";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -33,13 +35,26 @@ export const newsCategoryLabels: Record<NewsCategory, string> = {
   transfer: "Transfer",
 };
 
-export function recordNewsOpen(articleId: string, signedIn?: boolean) {
-  if (signedIn === false) return;
-  const supabase = configureGoalBrowserApi({ optionalAuth: true });
-  void supabase?.auth
-    .getSession()
-    .then(({ data }) => (data.session ? recordNewsEngagement(articleId) : undefined))
-    .catch(() => undefined);
+export function recordNewsOpen(articleId: string, owner: string | null | undefined) {
+  if (!owner) return;
+  void memberRead(undefined, async (signal) =>
+    recordNewsEngagement(
+      articleId,
+      await memberRequest(owner, configureGoalBrowserApi({ optionalAuth: true }), signal),
+    ),
+  ).catch(() => undefined);
+}
+
+// Record the rendered story, never a prefetched link, failed navigation or later account change.
+export function OpenedStory({ article }: { article: NewsArticle }) {
+  const owner = useCommunityUser();
+  const seen = useRef<string | null>(null);
+  useEffect(() => {
+    if (owner === undefined || seen.current === article.id) return;
+    seen.current = article.id;
+    recordNewsOpen(article.id, owner);
+  }, [article.id, owner]);
+  return <NewsCard article={article} owner={owner} expanded />;
 }
 
 function formatNewsDate(value: string, language: NewsArticle["language"]) {
@@ -56,7 +71,7 @@ export function NewsCard({
   expanded = false,
   imageIndex = 1,
   reasons = [],
-  signedIn,
+  owner,
   mode,
   fixtureId,
   matchView,
@@ -65,7 +80,7 @@ export function NewsCard({
   expanded?: boolean;
   imageIndex?: number;
   reasons?: string[];
-  signedIn?: boolean;
+  owner?: string | null;
   mode?: NewsMode;
   fixtureId?: number;
   matchView?: MatchView;
@@ -88,7 +103,6 @@ export function NewsCard({
         className="block h-48 overflow-hidden"
         {...link}
         prefetch={false}
-        onClick={() => recordNewsOpen(article.id, signedIn)}
       >
         <div
           aria-hidden="true"
@@ -109,7 +123,7 @@ export function NewsCard({
           </time>
         </div>
         <h2 className="font-headline text-2xl leading-tight tracking-[0.03em] uppercase transition-colors group-hover:text-primary">
-          <Link {...link} prefetch={false} onClick={() => recordNewsOpen(article.id, signedIn)}>
+          <Link {...link} prefetch={false}>
             {article.headline}
           </Link>
         </h2>
@@ -179,7 +193,7 @@ export function NewsCard({
                   <Button asChild key={source.url} size="xs" variant="outline">
                     <a
                       href={source.url}
-                      onClick={() => recordNewsOpen(article.id, signedIn)}
+                      onClick={() => recordNewsOpen(article.id, owner)}
                       rel="noopener noreferrer"
                       target="_blank"
                       title={source.title}

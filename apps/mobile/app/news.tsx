@@ -2,20 +2,23 @@ import { authHref } from "@/lib/football-links";
 import { semanticColors } from "@goal-app/design-tokens";
 import {
   memberRead,
+  memberRequest,
+  isSessionError,
   type ListFootballNewsCategory,
   type ListFootballNewsParams,
 } from "@goal-app/api-client";
 import { Link, router, useIsFocused, useLocalSearchParams, useNavigation } from "expo-router";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-native";
 import { ScoreShell } from "@/components/score-shell";
 
 import { NewsLanguagePicker } from "@/components/news-language-picker";
 import { goalApi } from "@/lib/api";
+import { getSupabaseClient } from "@/lib/auth/supabase";
 import { useAuth } from "@/lib/auth/auth-context";
 import { footballRouteId, isArticleId, isUuid } from "@/lib/route-ids";
 import { newsWarning } from "@/lib/news-status";
-import { MobileNewsCard } from "@/lib/news-card";
+import { MobileNewsCard, recordNewsOpen } from "@/lib/news-card";
 
 import type { NewsLanguage, PersonalizedNewsResponse } from "@goal-app/contracts";
 
@@ -65,14 +68,25 @@ function NewsFeed({
   const focused = useIsFocused();
   const forYou = mode === "personalized";
   const userId = forYou ? session?.user.id : undefined;
-  const [personal, setPersonal] = useState<PersonalizedNewsResponse | "failed" | null>(null);
+  const [personal, setPersonal] = useState<PersonalizedNewsResponse | "failed" | "expired" | null>(
+    null,
+  );
   const [attempt, setAttempt] = useState(0);
   const waiting = forYou && (authLoading || (userId && !personal));
-  const page = personal && personal !== "failed" && personal.data.length ? personal : null;
+  const page = personal && typeof personal !== "string" && personal.data.length ? personal : null;
   const showPublic = !waiting && !page;
-  const personalError = personal === "failed" || personal?.feedStatus === "unavailable";
+  const expired = personal === "expired";
+  const personalError =
+    personal === "failed" || (!expired && personal?.feedStatus === "unavailable");
   const [publicItems, setItems] = useState<NewsItem[]>([]);
   const items = page?.data ?? publicItems;
+  const opened = useRef(false);
+  const displayedId = articleId ? items[0]?.article.id : undefined;
+  useEffect(() => {
+    if (!focused || authLoading || !displayedId || opened.current) return;
+    opened.current = true;
+    recordNewsOpen(displayedId, session?.user.id);
+  }, [authLoading, displayedId, focused, session?.user.id]);
   const [translationId, setTranslationId] = useState<string>();
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [cursor, setCursor] = useState<string>();
@@ -168,8 +182,11 @@ function NewsFeed({
   useEffect(() => {
     if (!userId || authLoading || !focused) return;
     const controller = new AbortController();
-    void memberRead(controller.signal, (signal) =>
-      goalApi.listMyFootballNews({ language, limit: 20 }, { signal }),
+    void memberRead(controller.signal, async (signal) =>
+      goalApi.listMyFootballNews(
+        { language, limit: 20 },
+        await memberRequest(userId, getSupabaseClient(), signal),
+      ),
     ).then(
       (result) => {
         if (controller.signal.aborted) return;
@@ -181,8 +198,8 @@ function NewsFeed({
         }
         setPersonal(result);
       },
-      () => {
-        if (!controller.signal.aborted) setPersonal("failed");
+      (error) => {
+        if (!controller.signal.aborted) setPersonal(isSessionError(error) ? "expired" : "failed");
       },
     );
     return () => controller.abort();
@@ -328,7 +345,7 @@ function NewsFeed({
             )}
           </View>
         )}
-        {forYou && showPublic && !session && (
+        {forYou && showPublic && (!session || expired) && (
           <View className="mt-6 rounded-lg border border-accent/30 bg-surface p-7">
             <Text className="font-headline-thai text-3xl text-foreground">
               {en ? "News about your teams" : "ข่าวที่ตรงกับทีมของคุณ"}
@@ -347,7 +364,7 @@ function NewsFeed({
             </Link>
           </View>
         )}
-        {forYou && showPublic && session && (
+        {forYou && showPublic && session && !expired && (
           <View className="mt-4 gap-2">
             <Text accessibilityLiveRegion="polite" className="font-body-thai text-muted">
               {personalError
@@ -422,7 +439,7 @@ function NewsFeed({
                         })
                 }
                 reasons={reasons}
-                signedIn={Boolean(session)}
+                owner={expired ? undefined : session?.user.id}
               />
             ))}
           </View>

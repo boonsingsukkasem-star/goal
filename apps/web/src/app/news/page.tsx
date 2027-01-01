@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { connection } from "next/server";
 
-import { NewsCard } from "@/components/news/news-card";
+import { OpenedStory } from "@/components/news/news-card";
 import { newsHref, newsMode, relatedHref, storyHref } from "@/components/news/news-links";
 import { ReloadNews } from "@/components/news/reload-news";
 import { StatePanel } from "@/components/shared/state-panel";
@@ -110,7 +110,7 @@ export default async function NewsPage({
           )}
         </div>
         {article ? (
-          <NewsCard article={article} expanded />
+          <OpenedStory article={article} />
         ) : (
           <StatePanel
             title={

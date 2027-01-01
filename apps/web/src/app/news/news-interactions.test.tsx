@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { ApiRequestError } from "@goal-app/api-client";
 import type { NewsArticle } from "@goal-app/contracts";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -11,6 +12,8 @@ import NewsPage from "./page";
 const api = vi.hoisted(() => ({
   read: vi.fn(),
   personal: vi.fn(),
+  getSession: vi.fn(),
+  engage: vi.fn(),
   fixtures: vi.fn(),
   analysis: vi.fn(),
   trending: vi.fn(),
@@ -19,7 +22,9 @@ const api = vi.hoisted(() => ({
 }));
 vi.mock("next/server", () => ({ connection: async () => {} }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: api.refresh }) }));
-vi.mock("@/lib/api-browser", () => ({ configureGoalBrowserApi: () => null }));
+vi.mock("@/lib/api-browser", () => ({
+  configureGoalBrowserApi: () => ({ auth: { getSession: api.getSession } }),
+}));
 vi.mock("@/components/community/use-community-user", () => ({ useCommunityUser: () => api.user }));
 vi.mock("@/lib/api", () => ({
   goalApi: () => ({
@@ -33,6 +38,7 @@ vi.mock("@goal-app/api-client", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   listFootballNews: api.read,
   listMyFootballNews: api.personal,
+  recordNewsEngagement: api.engage,
   listTrendingFootballNews: api.trending,
 }));
 
@@ -58,6 +64,12 @@ let root: Root;
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   api.user = null;
+  api.engage.mockReset().mockResolvedValue({ recorded: true });
+  api.getSession.mockReset().mockImplementation(async () => ({
+    data: {
+      session: api.user ? { user: { id: api.user }, access_token: "session-" + api.user } : null,
+    },
+  }));
   api.refresh.mockReset();
   api.read.mockReset().mockResolvedValue({ data: [], nextCursor: null });
   api.trending.mockReset().mockResolvedValue({ data: [], nextCursor: null });
@@ -451,5 +463,61 @@ it.each([
     });
     const page = await getNewsPageData("en");
     expect(page.aiContext?.keyFactor).toBeNull();
+  },
+);
+
+it("pins the For You feed and only counts an article after it opens, including direct links", async () => {
+  api.user = "alice";
+  await act(async () => root.render(<NewsFeed language="en" initialLatest={[story]} />));
+  expect(api.personal).toHaveBeenCalledWith(
+    expect.anything(),
+    expect.objectContaining({ headers: { authorization: "Bearer session-alice" } }),
+  );
+  expect(api.engage).not.toHaveBeenCalled();
+  const open = () =>
+    act(async () =>
+      root.render(await NewsPage({ searchParams: Promise.resolve({ articleId: story.id }) })),
+    );
+  api.read.mockRejectedValueOnce(new Error("offline"));
+  await open();
+  expect(api.engage).not.toHaveBeenCalled();
+  api.read.mockResolvedValue({ data: [story] });
+  await open();
+  await open();
+  expect(api.engage).toHaveBeenCalledTimes(1);
+  expect(api.engage).toHaveBeenCalledWith(
+    story.id,
+    expect.objectContaining({ headers: { authorization: "Bearer session-alice" } }),
+  );
+  api.user = "bob";
+  await open();
+  expect(api.engage).toHaveBeenCalledTimes(1);
+});
+it("keeps public stories readable without fetching or recording news as another account", async () => {
+  api.user = "alice";
+  api.getSession.mockResolvedValue({
+    data: { session: { user: { id: "bob" }, access_token: "other" } },
+  });
+  await act(async () => root.render(<NewsFeed language="en" initialLatest={[story]} />));
+  expect(api.personal).not.toHaveBeenCalled();
+  expect(document.body.textContent).toContain(story.headline);
+  expect(link("Sign in").getAttribute("href")).toContain("/login?next=");
+  api.read.mockResolvedValueOnce({ data: [story] });
+  await act(async () =>
+    root.render(await NewsPage({ searchParams: Promise.resolve({ articleId: story.id }) })),
+  );
+  expect(api.engage).not.toHaveBeenCalled();
+  expect(document.body.textContent).toContain(story.headline);
+});
+
+it.each([401, 403])(
+  "shows sign-in and public stories on %i instead of asking to retry private reads",
+  async (status) => {
+    api.user = "alice";
+    api.personal.mockRejectedValueOnce(new ApiRequestError("denied", status));
+    await act(async () => root.render(<NewsFeed language="en" initialLatest={[story]} />));
+    expect(document.body.textContent).toContain(story.headline);
+    expect(link("Sign in").getAttribute("href")).toContain("/login?next=");
+    expect(document.body.textContent).not.toContain("Could not load your news");
   },
 );
