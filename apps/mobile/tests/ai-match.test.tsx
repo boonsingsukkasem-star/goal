@@ -4,7 +4,7 @@ import {
   type FootballFixtureDetail,
 } from "@goal-app/api-client";
 import { beforeEach, afterEach, describe, expect, it, jest } from "@jest/globals";
-import { act, fireEvent, renderRouter } from "expo-router/testing-library";
+import { act, fireEvent, renderRouter, within } from "expo-router/testing-library";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { Text } from "react-native";
 
@@ -370,9 +370,23 @@ describe("AI match companion", () => {
       positionId: null,
       formationField: null,
       formationPosition: null,
-      typeId: 12,
+      typeId: i === 0 ? 12 : 11,
     }));
-    const playerRatings = lineups.map(({ teamId, playerId }) => ({
+    const playerStatistics = [
+      {
+        playerId: 511,
+        teamId: 7,
+        playerName: "Verified scorer",
+        jerseyNumber: null,
+        minutes: 58,
+        goals: 1,
+        assists: 0,
+        shotsOnTarget: 2,
+        saves: null,
+        rating: 9.2,
+      },
+    ];
+    const playerRatings = [...lineups, ...playerStatistics].map(({ teamId, playerId }) => ({
       teamId,
       playerId,
       playerName: "AI label",
@@ -380,7 +394,18 @@ describe("AI match companion", () => {
       reasons: ["Created a chance"],
     }));
     playerRatings.push({ ...playerRatings[0]!, playerId: 500, playerName: "Unknown player" });
-    fixture.mockResolvedValueOnce({ ...match(42), lineups });
+    fixture.mockResolvedValueOnce({
+      ...match(42),
+      participants: [
+        {
+          location: "home" as const,
+          team: { id: 7, name: "Home", shortCode: null, imageUrl: null, founded: null },
+          winner: null,
+        },
+      ],
+      lineups,
+      playerStatistics,
+    });
     read.mockResolvedValueOnce({
       ...empty,
       status: "completed",
@@ -402,9 +427,12 @@ describe("AI match companion", () => {
     expect(screen.getByText("AI player ratings")).toBeTruthy();
     expect(screen.getByText(/Equalizer after the break/)).toBeTruthy();
     expect(screen.getAllByText("7.5")).toHaveLength(11);
+    const ratings = within(screen.getByText("AI player ratings").parent!);
+    expect(ratings.getByRole("link", { name: "Verified scorer" })).toBeTruthy();
+    expect(ratings.queryByRole("link", { name: "Squad player 1" })).toBeNull();
     expect(screen.queryByText("Unknown player")).toBeNull();
     expect(screen.queryByText("Momentum timeline")).toBeNull();
-    await fireEvent.press(screen.getByRole("link", { name: "Squad player 11" }));
+    await fireEvent.press(ratings.getByRole("link", { name: "Squad player 11" }));
     expect(screen.getByText("310/en")).toBeTruthy();
     expect(request).not.toHaveBeenCalled();
   });

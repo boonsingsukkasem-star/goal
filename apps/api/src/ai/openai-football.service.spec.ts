@@ -30,11 +30,28 @@ describe("OpenAiFootballService", () => {
       }),
     } as unknown as ConfigService<Environment, true>;
     const service = new OpenAiFootballService(config);
+    const performance = {
+      playerId: 301,
+      teamId: 101,
+      playerName: "First scorer",
+      minutes: 70,
+      assists: null,
+      goals: 1,
+      shotsOnTarget: 2,
+      saves: null,
+    };
+    const score = {
+      playerId: 301,
+      playerName: "First scorer",
+      teamId: 101,
+      rating: 7.5,
+      reasons: ["Scored once"],
+    };
     const content = {
       confidence: 0.8,
       explanation: { decidingFactors: ["ประตูแรก"], whyResult: "จบสกอร์ได้ดีกว่า" },
       momentum: [],
-      playerRatings: [],
+      playerRatings: [score],
       summary: { headline: "เจ้าบ้านชนะ", keyMoments: ["23' goal"], short: "เกมสูสี" },
       tactical: {
         away: { formation: "4-4-2", strengths: [], style: "Compact", weaknesses: [] },
@@ -47,6 +64,8 @@ describe("OpenAiFootballService", () => {
       output_parsed: {
         ...content,
         playerRatings: [
+          { ...score, playerName: "Wrong name" },
+          { ...score, playerId: 302 },
           { playerId: 44, playerName: "Unknown", teamId: 10, rating: 6.5, reasons: ["Shot"] },
         ],
       },
@@ -68,8 +87,26 @@ describe("OpenAiFootballService", () => {
           league: { id: 8, imageUrl: null, name: "League" },
           lengthMinutes: 90,
           lineups: [],
+          playerStatistics: [
+            { ...performance, rating: 9.25, jerseyNumber: 5 },
+            {
+              ...performance,
+              playerId: 302,
+              minutes: 0,
+              goals: 0,
+              shotsOnTarget: 0,
+              rating: 7.7,
+              jerseyNumber: 6,
+            },
+          ],
           name: "Home vs Away",
-          participants: [],
+          participants: [
+            {
+              location: "home" as const,
+              team: { id: 101, name: "Home", shortCode: null, imageUrl: null, founded: null },
+              winner: null,
+            },
+          ],
           momentum: [
             {
               extraMinute: null,
@@ -98,7 +135,9 @@ describe("OpenAiFootballService", () => {
         store: false,
       }),
     );
-    expect(JSON.parse(String(parse.mock.calls[0]?.[0]?.input))).toMatchObject({
+    const prompt = JSON.parse(String(parse.mock.calls[0]?.[0]?.input));
+    expect(prompt.ratingCandidates).toEqual([performance]);
+    expect(prompt).toMatchObject({
       momentum: [{ minute: 23, teamId: 101, value: 10.92 }],
     });
   });
@@ -119,8 +158,11 @@ describe("OpenAiFootballService", () => {
           parse: vi.fn().mockResolvedValue({ id: "resp_refusal", output_parsed: null }),
         },
       };
-    await expect(service.analyzeMatch({} as never, "th")).rejects.toBeInstanceOf(
-      ServiceUnavailableException,
-    );
+    await expect(
+      service.analyzeMatch(
+        { state: { code: "NS" }, participants: [], lineups: [], events: [] } as never,
+        "th",
+      ),
+    ).rejects.toBeInstanceOf(ServiceUnavailableException);
   });
 });

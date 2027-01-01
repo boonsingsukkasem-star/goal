@@ -260,9 +260,23 @@ it("shows key moments and all verified AI ratings linked to the English profiles
     positionId: null,
     formationField: null,
     formationPosition: null,
-    typeId: 12,
+    typeId: i === 0 ? 12 : 11,
   }));
-  const playerRatings = lineups.map(({ teamId, playerId }) => ({
+  const playerStatistics = [
+    {
+      playerId: 511,
+      teamId: 7,
+      playerName: "Verified scorer",
+      jerseyNumber: null,
+      minutes: 58,
+      goals: 1,
+      assists: 0,
+      shotsOnTarget: 2,
+      saves: null,
+      rating: 9.2,
+    },
+  ];
+  const playerRatings = [...lineups, ...playerStatistics].map(({ teamId, playerId }) => ({
     teamId,
     playerId,
     playerName: "AI label",
@@ -278,7 +292,19 @@ it("shows key moments and all verified AI ratings linked to the English profiles
   await act(async () =>
     root.render(
       <MatchWorkspace
-        fixture={{ ...fixture, lineups }}
+        fixture={{
+          ...fixture,
+          participants: [
+            {
+              location: "home" as const,
+              team: { id: 7, name: "Home", shortCode: null, imageUrl: null, founded: null },
+              winner: null,
+            },
+          ],
+          lineups,
+          playerStatistics,
+          state: { code: "FT", id: 5, name: "Finished" },
+        }}
         initialAi={{ ...enDone, analysis }}
         initialTab="ai"
         language="en"
@@ -293,6 +319,10 @@ it("shows key moments and all verified AI ratings linked to the English profiles
   );
   expect(ratings.textContent).toContain("7.5");
   expect(ratings.textContent).toContain("Created a chance");
+  expect(ratings.querySelector('a[href="/player/511?language=en"]')?.textContent).toContain(
+    "Verified scorer",
+  );
+  expect(ratings.querySelector('a[href="/player/300?language=en"]')).toBeNull();
   expect(ratings.textContent).not.toContain("Unknown player");
   expect(api.request).not.toHaveBeenCalled();
 });

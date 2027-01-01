@@ -231,9 +231,13 @@ it("uses the lineup's team and canonical name, falls back to events, and exclude
   };
   const ratings = matchPlayerRatings(
     {
-      lineups: [{ teamId: 10, playerId: 1, playerName: "Player One" }],
+      participants: [{ team: { id: 10 } }, { team: { id: 20 } }],
+      state: { code: "FT" },
+      lineups: [{ teamId: 10, playerId: 1, playerName: "Player One", typeId: 11 }],
       events: [
         {
+          typeCode: "GOAL",
+          typeName: "Normal Goal",
           teamId: 10,
           playerId: 1,
           playerName: "P. One",
@@ -241,6 +245,8 @@ it("uses the lineup's team and canonical name, falls back to events, and exclude
           relatedPlayerName: "Player Two",
         },
         {
+          typeCode: "GOAL",
+          typeName: "Normal Goal",
           teamId: 20,
           playerId: 1,
           playerName: "Wrong team",
@@ -248,6 +254,8 @@ it("uses the lineup's team and canonical name, falls back to events, and exclude
           relatedPlayerName: null,
         },
         {
+          typeCode: "GOAL",
+          typeName: "Normal Goal",
           teamId: 10,
           playerId: 3,
           playerName: "Player Three",
@@ -270,5 +278,81 @@ it("uses the lineup's team and canonical name, falls back to events, and exclude
     { ...rating, playerId: 2, playerName: "Player Two" },
     { ...rating, playerId: 3, playerName: "Player Three" },
   ]);
-  expect(matchPlayerRatings({ lineups: [], events: [] }, [rating])).toEqual([]);
+  expect(
+    matchPlayerRatings({ state: { code: "FT" }, participants: [], lineups: [], events: [] }, [
+      rating,
+    ]),
+  ).toEqual([]);
+});
+
+it("requires playing evidence for reserves and stats-only players, with the right club and match state", () => {
+  const lineup = (playerId: number) => ({
+    teamId: 10,
+    playerId,
+    playerName: "Squad " + playerId,
+    typeId: 12,
+  });
+  const stats = (playerId: number) => ({
+    teamId: 10,
+    playerId,
+    playerName: "Stats " + playerId,
+    jerseyNumber: null,
+    minutes: 34,
+    goals: null,
+    assists: 0,
+    shotsOnTarget: 1,
+    saves: null,
+    rating: 8.1,
+  });
+  const event = {
+    playerId: 1,
+    playerName: "Reserve",
+    teamId: 10,
+    relatedPlayerId: null,
+    relatedPlayerName: null,
+  };
+  const fixture = {
+    state: { code: "FT" },
+    participants: [{ team: { id: 10 } }, { team: { id: 20 } }],
+    lineups: [lineup(1), lineup(2), lineup(3), lineup(4), { ...lineup(11), typeId: 11 }],
+    events: [
+      { ...event, typeCode: "YELLOWCARD", typeName: "Yellow Card" },
+      {
+        ...event,
+        typeCode: "SUBSTITUTION",
+        typeName: "Substitution 1",
+        playerId: 11,
+        relatedPlayerId: 2,
+        relatedPlayerName: "Incoming",
+      },
+      { ...event, typeCode: "GOAL", typeName: "Own Goal", playerId: 5 },
+    ],
+    playerStatistics: [
+      stats(3),
+      { ...stats(4), teamId: 20 },
+      stats(6),
+      { ...stats(7), minutes: 0, shotsOnTarget: null },
+      { ...stats(8), teamId: 99 },
+      { ...stats(9), minutes: null, saves: 1, shotsOnTarget: null },
+      stats(10),
+      { ...stats(10), teamId: 20 },
+    ],
+  };
+  const ratings = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map((playerId) => ({
+    playerId,
+    teamId: playerId === 4 ? 20 : playerId === 8 ? 99 : 10,
+    playerName: "AI",
+    rating: 7,
+    reasons: ["Play"],
+  }));
+  expect(matchPlayerRatings(fixture, ratings).map((p) => p.playerName)).toEqual([
+    "Squad 2",
+    "Squad 3",
+    "Stats 6",
+    "Stats 9",
+    "Squad 11",
+  ]);
+  for (const code of ["NS", "TBD", "PST", "CANC", "AWD", "WO"]) {
+    expect(matchPlayerRatings({ ...fixture, state: { code } }, ratings)).toEqual([]);
+  }
 });

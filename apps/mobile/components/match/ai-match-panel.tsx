@@ -18,7 +18,10 @@ import { AiFeedback } from "@/components/ai-feedback";
 import { aiTimestamp, useAiResult, useAiSubmission } from "@/lib/use-ai-result";
 
 type MatchTarget = {
-  fixture?: Pick<FootballFixtureDetail, "lineups" | "events" | "participants">;
+  fixture?: Pick<
+    FootballFixtureDetail,
+    "lineups" | "events" | "participants" | "state" | "playerStatistics"
+  >;
   fixtureId: number;
   language?: "th" | "en";
   analysisId?: string;

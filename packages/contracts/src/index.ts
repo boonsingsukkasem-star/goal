@@ -558,34 +558,108 @@ export function matchAiMomentum(
     .sort((left, right) => left.minute - right.minute);
 }
 
-// AI supplies the score and reasons. Only link players whose identity and team
-// are present in the match. A lineup takes precedence over abbreviated event names.
+type RatingFixture = {
+  participants: { team: { id: number } }[];
+  state: { code: string | null };
+  lineups: Pick<
+    FootballFixtureDetail["lineups"][number],
+    "teamId" | "playerId" | "playerName" | "typeId"
+  >[];
+  events: Pick<
+    FootballFixtureDetail["events"][number],
+    | "teamId"
+    | "playerId"
+    | "playerName"
+    | "relatedPlayerId"
+    | "relatedPlayerName"
+    | "typeCode"
+    | "typeName"
+  >[];
+  playerStatistics?: FootballFixtureDetail["playerStatistics"];
+};
+
+type RatingCandidate = Pick<
+  FootballFixtureDetail["lineups"][number],
+  "teamId" | "playerId" | "playerName"
+> &
+  Partial<
+    Pick<
+      NonNullable<FootballFixtureDetail["playerStatistics"]>[number],
+      "minutes" | "goals" | "assists" | "shotsOnTarget" | "saves"
+    >
+  >;
+
+// The same evidence gates the model input, the stored result and older cached
+// results on both clients. Never feed the provider's own rating into the model.
+export function matchRatingCandidates(fixture: RatingFixture) {
+  const players = new Map<number, RatingCandidate>();
+  const code = fixture.state.code;
+  if (["NS", "TBD", "PST", "CANC", "WO", "AWD"].includes(code ?? "")) return players;
+  const teams = new Set(fixture.participants.map((p) => p.team.id));
+  const roster = new Map<number, number>();
+  const ambiguous = new Set<number>();
+  const names = new Map<number, string>();
+  function identify(teamId: number | null, id: number | null, name: string | null) {
+    if (!teamId || !teams.has(teamId) || !id || !Number.isSafeInteger(id) || id < 1) return;
+    if (roster.has(id) && roster.get(id) !== teamId) ambiguous.add(id);
+    roster.set(id, teamId);
+    if (name?.trim() && !names.has(id)) names.set(id, name.trim());
+  }
+  for (const p of fixture.lineups) identify(p.teamId, p.playerId, p.playerName);
+  for (const p of fixture.playerStatistics ?? []) identify(p.teamId, p.playerId, p.playerName);
+  // The team credited for an own goal isn't the scorer's team. Cards may
+  // also be issued to unused substitutes, so neither proves participation.
+  const actions = fixture.events.filter(
+    (e) =>
+      e.typeCode === "SUBSTITUTION" ||
+      (e.typeCode === "GOAL" && e.typeName?.trim().toLowerCase() !== "own goal"),
+  );
+  const known = new Set(roster.keys());
+  for (const e of actions) {
+    if (e.playerId && !known.has(e.playerId)) identify(e.teamId, e.playerId, e.playerName);
+    if (e.relatedPlayerId && !known.has(e.relatedPlayerId))
+      identify(e.teamId, e.relatedPlayerId, e.relatedPlayerName);
+  }
+  function played(teamId: number | null, playerId: number | null) {
+    if (!teamId || !playerId || ambiguous.has(playerId) || roster.get(playerId) !== teamId) return;
+    const playerName = names.get(playerId);
+    if (playerName) players.set(playerId, { teamId, playerId, playerName });
+  }
+  for (const p of fixture.lineups) if (code && p.typeId === 11) played(p.teamId, p.playerId);
+  for (const e of actions) {
+    played(e.teamId, e.playerId);
+    played(e.teamId, e.relatedPlayerId);
+  }
+  for (const {
+    teamId,
+    playerId,
+    minutes,
+    goals,
+    assists,
+    shotsOnTarget,
+    saves,
+  } of fixture.playerStatistics ?? []) {
+    if (
+      [minutes, goals, assists, shotsOnTarget, saves].some((value) => value !== null && value > 0)
+    )
+      played(teamId, playerId);
+    const player = players.get(playerId);
+    if (player?.teamId === teamId)
+      players.set(playerId, { ...player, minutes, goals, assists, shotsOnTarget, saves });
+  }
+  return players;
+}
+
 export function matchPlayerRatings(
-  fixture: {
-    lineups: Pick<FootballFixtureDetail["lineups"][number], "teamId" | "playerId" | "playerName">[];
-    events: Pick<
-      FootballFixtureDetail["events"][number],
-      "teamId" | "playerId" | "playerName" | "relatedPlayerId" | "relatedPlayerName"
-    >[];
-  },
+  fixture: RatingFixture,
   ratings: AiMatchAnalysisContent["playerRatings"],
 ) {
-  const players = new Map<number, { teamId: number; name: string }>();
-  function register(teamId: number | null, id: number | null, name: string | null) {
-    if (teamId && id && Number.isSafeInteger(id) && name?.trim() && !players.has(id)) {
-      players.set(id, { teamId, name: name.trim() });
-    }
-  }
-  for (const p of fixture.lineups) register(p.teamId, p.playerId, p.playerName);
-  for (const e of fixture.events) {
-    register(e.teamId, e.playerId, e.playerName);
-    register(e.teamId, e.relatedPlayerId, e.relatedPlayerName);
-  }
+  const players = matchRatingCandidates(fixture);
   return ratings.flatMap((rating) => {
     const player = players.get(rating.playerId);
     if (!player || player.teamId !== rating.teamId) return [];
     players.delete(rating.playerId);
-    return [{ ...rating, playerName: player.name }];
+    return [{ ...rating, playerName: player.playerName }];
   });
 }
 export type AiMatchAnalysisResponse = z.infer<typeof aiMatchAnalysisResponseSchema>;
