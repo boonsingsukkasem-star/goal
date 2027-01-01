@@ -45,7 +45,17 @@ function MatchAnalysis({
   const ai = useAiResult(read);
   const post = useAiSubmission(ai.issue);
   const busy = post.submitting || ai.pending;
-  const issue = busy ? null : (post.issue ?? ai.issue);
+  const analysis = ai.result?.analysis ?? ai.lastCompleted?.analysis;
+  const missingLink =
+    target &&
+    !busy &&
+    !post.issue &&
+    !analysis &&
+    (ai.issue === "missing" ||
+      ai.result?.status === "failed" ||
+      (!ai.issue && (ai.result?.status === null || ai.result?.status === "completed")));
+  const issue = busy || missingLink ? null : (post.issue ?? ai.issue);
+  const recheck = issue === "request" || issue === "read" || issue === "timeout";
   const showLatest = () => {
     if (target) setTarget(undefined);
     else ai.refresh();
@@ -55,7 +65,14 @@ function MatchAnalysis({
       (signal) => goalApi.requestAiMatchAnalysis(fixtureId, { language }, { signal }),
       showLatest,
     );
-  const analysis = ai.result?.analysis ?? ai.lastCompleted?.analysis;
+  const checkResult = () => {
+    // A lost POST response can still mean a job exists. Read the latest result
+    // before offering a second submission, even when opened from a notification.
+    if (post.issue === "request") {
+      post.clearIssue();
+      showLatest();
+    } else ai.refresh();
+  };
   return (
     <View className="mt-4 rounded-lg border border-accent/40 bg-surface p-6">
       <Text className="font-label text-xs tracking-[2px] text-accent">✦ AI MATCH COMPANION</Text>
@@ -63,7 +80,12 @@ function MatchAnalysis({
         {en ? "Match analysis" : "อ่านเกมให้ลึกกว่าแค่สกอร์"}
       </Text>
 
-      {target && !busy && !ai.issue && ai.result?.status === null && !ai.result.analysis && (
+      {!target && !busy && !issue && !analysis && ai.result?.status === null && (
+        <Text className="mt-4 font-body-thai text-sm text-muted">
+          {en ? "No analysis in this language yet." : "ยังไม่มีบทวิเคราะห์ในภาษานี้"}
+        </Text>
+      )}
+      {missingLink && (
         <View className="mt-4 rounded-md bg-background p-4">
           <Text className="font-body-thai text-sm text-foreground">
             {en ? "This analysis is unavailable." : "ไม่พบบทวิเคราะห์ที่อ้างถึง"}
@@ -76,7 +98,7 @@ function MatchAnalysis({
         </View>
       )}
 
-      {loggedIn ? (
+      {recheck || issue === "expired" ? null : loggedIn ? (
         <Pressable
           accessibilityRole="button"
           className="mt-5 self-start bg-primary px-5 py-3 disabled:opacity-50"
@@ -121,7 +143,7 @@ function MatchAnalysis({
           </Text>
         </View>
       )}
-      <AiFeedback en={en} match issue={issue} quota={post.quota} retry={ai.refresh} />
+      <AiFeedback en={en} match issue={issue} quota={post.quota} retry={checkResult} />
       {!analysis ? (
         <View className="mt-5 rounded-md bg-background p-5">
           <Text className="text-center font-body-thai text-sm leading-6 text-muted">

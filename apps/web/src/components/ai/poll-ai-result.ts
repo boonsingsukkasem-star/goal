@@ -1,7 +1,5 @@
 type Job = { status: "queued" | "running" | "completed" | "failed" | null };
 
-export const aiUnavailable = "บริการ AI ไม่พร้อมใช้งานชั่วคราว กรุณาลองใหม่ภายหลัง";
-
 // A reservation can refer to a previously completed job. Always fetch its result
 // at least once, and never start another request while a read is in flight.
 export function pollAiResult<T extends Job>(

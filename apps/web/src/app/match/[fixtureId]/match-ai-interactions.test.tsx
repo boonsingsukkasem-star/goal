@@ -210,9 +210,28 @@ it("opens a notified English analysis directly and preserves the exact destinati
   expect(api.request).not.toHaveBeenCalled();
 });
 
+it("explains an empty analysis after switching tabs and checks the latest result after a lost response", async () => {
+  await mount(empty);
+  expect(document.body.textContent).toContain("ยังไม่มีบทวิเคราะห์ในภาษานี้");
+  expect(api.request).not.toHaveBeenCalled();
+  api.request.mockRejectedValueOnce(new TypeError("fetch failed"));
+  await submit();
+  expect(document.body.textContent).toContain("ยังยืนยันไม่ได้ว่าระบบได้รับคำขอ");
+  expect(document.body.textContent).toContain("ตรวจสอบผลอีกครั้ง");
+  await submit();
+  expect(api.request).toHaveBeenCalledOnce();
+  expect(api.read).toHaveBeenCalledOnce();
+  expect(document.body.textContent).toContain("Match insight");
+});
 it("explains an empty result in the requested language without creating a job", async () => {
   await openMatch("/match/42?tab=ai&language=en");
   expect(api.serverRead.mock.lastCall?.[1]).toEqual({ language: "en" });
+  expect(document.body.textContent).toContain("No analysis in this language yet");
+  expect(document.body.textContent).toContain("Analyze this match");
+  expect(document.querySelector('[role="tabpanel"][data-state="active"]')?.textContent).not.toMatch(
+    /[ก-๙]/,
+  );
+  await openMatch("/match/42?tab=ai");
   expect(document.body.textContent).toContain("ยังไม่มีบทวิเคราะห์ในภาษานี้");
   expect(api.request).not.toHaveBeenCalled();
 });
@@ -224,9 +243,9 @@ it.each(["missing", "not-found", "invalid"])(
       api.serverRead.mockRejectedValueOnce(new ApiRequestError("gone", 404));
     await openMatch(reason === "invalid" ? aiUrl.replace(analysisId, "bad") : aiUrl);
     if (reason === "invalid") expect(api.serverRead).not.toHaveBeenCalled();
-    expect(document.body.textContent).toContain("ไม่พบบทวิเคราะห์จากการแจ้งเตือน");
+    expect(document.body.textContent).toContain("The linked analysis was not found");
     const latest = [...document.links].find((link) =>
-      link.textContent?.includes("ดูผลวิเคราะห์ล่าสุด"),
+      link.textContent?.includes("View latest analysis"),
     );
     expect(latest?.getAttribute("href")).toBe("/match/42?tab=ai&language=en");
     api.serverRead.mockResolvedValueOnce(enDone);
@@ -283,7 +302,7 @@ it("retries a transient failure against the pinned ID, never creating a job", as
   api.serverRead.mockRejectedValueOnce(new Error("offline"));
   api.read.mockResolvedValueOnce(enDone);
   await openMatch(aiUrl);
-  expect(document.body.textContent).toContain("โหลดบทวิเคราะห์ไม่ได้");
+  expect(document.body.textContent).toContain("Could not load analysis");
   await submit();
   expect(api.read.mock.lastCall?.[1]).toEqual({ language: "en", analysisId });
   expect(api.request).not.toHaveBeenCalled();
@@ -309,7 +328,7 @@ it.each(["missing", "not-found", "failed"])(
     await act(async () => vi.advanceTimersByTimeAsync(10_000));
     expect(api.read).toHaveBeenCalledOnce();
     const latest = [...document.links].find((link) =>
-      link.textContent?.includes("ดูผลวิเคราะห์ล่าสุด"),
+      link.textContent?.includes("View latest analysis"),
     );
     expect(latest?.getAttribute("href")).toBe("/match/42?tab=ai&language=en");
     expect(api.request).not.toHaveBeenCalled();

@@ -48,7 +48,7 @@ export function useAiSubmission(resultIssue: AiIssue | null) {
   const [quota, setQuota] = useState<number | null>(null);
   useEffect(() => {
     // A provider refusal may return the reservation. Its provisional balance is no longer reliable.
-    if (resultIssue === "unavailable") setQuota(null);
+    if (resultIssue === "unavailable" || resultIssue === "failed") setQuota(null);
   }, [resultIssue]);
   useEffect(
     () => () => {
@@ -90,7 +90,7 @@ export function useAiSubmission(resultIssue: AiIssue | null) {
       }
     }
   }
-  return { submit, submitting, issue, quota };
+  return { submit, submitting, issue, quota, clearIssue: () => setIssue(null) };
 }
 
 export function useAiResult<T extends Result>(read: ((signal: AbortSignal) => Promise<T>) | null) {

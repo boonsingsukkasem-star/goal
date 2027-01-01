@@ -37,7 +37,8 @@ import Link from "next/link";
 import { footballHref } from "@/lib/football-links";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
-import { aiUnavailable, pollAiResult } from "@/components/ai/poll-ai-result";
+import { aiMessages } from "@/components/ai/ai-messages";
+import { pollAiResult } from "@/components/ai/poll-ai-result";
 import { reservationTimeout, useAiReservation } from "@/components/ai/use-ai-reservation";
 import { StatePanel } from "@/components/shared/state-panel";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -316,6 +317,8 @@ export function MatchWorkspace({
   children?: ReactNode;
   newsLanguage?: AiLanguage;
 }) {
+  const en = language === "en";
+  const messages = aiMessages[language];
   const [activeTab, setActiveTab] = useState<MatchTab>(initialTab);
   const [localAi, setLocalAi] = useState<AiMatchAnalysisResponse | null>(null);
   const [followLatest, setFollowLatest] = useState(false);
@@ -413,11 +416,11 @@ export function MatchWorkspace({
         }
         setTimedOutAt(updatedAt);
         if (cause.status === 401 || cause.status === 403) setSignedIn(false);
-        setError(cause.status === 404 ? "ไม่พบแมตช์นี้" : "กรุณาเข้าสู่ระบบใหม่ก่อนใช้ AI Tactics");
+        setError(cause.status === 404 ? messages.missingMatch : messages.signInMatch);
         return true;
       },
     );
-  }, [polling, fixture.id, updatedAt, language, pinnedId]);
+  }, [polling, fixture.id, updatedAt, language, pinnedId, messages]);
 
   function switchToLatest() {
     if (!pinned || followLatest) return;
@@ -449,24 +452,26 @@ export function MatchWorkspace({
         setRequestedAt(updatedAt);
       },
       (requestError) => {
-        if (requestError === reservationTimeout) {
+        // A connection or response parsing failure can happen after the job was reserved.
+        if (requestError === reservationTimeout || !(requestError instanceof ApiRequestError)) {
           switchToLatest();
           setTimedOutAt(updatedAt);
-          setError(reservationTimeout);
+          setError(messages.unknown);
           return;
         }
-        if (requestError instanceof ApiRequestError && requestError.status === 401)
-          setSignedIn(false);
+        if (requestError.status === 401) setSignedIn(false);
         setError(
-          requestError instanceof ApiRequestError && requestError.status === 429
-            ? "ใช้สิทธิ์ AI ครบสำหรับวันนี้แล้ว"
-            : requestError instanceof ApiRequestError && requestError.status === 401
-              ? "กรุณาเข้าสู่ระบบใหม่ก่อนใช้ AI Tactics"
-              : requestError instanceof ApiRequestError && requestError.status === 404
-                ? "ไม่พบแมตช์นี้"
-                : requestError instanceof ApiRequestError && requestError.status === 503
-                  ? aiUnavailable
-                  : "ส่งคำขอวิเคราะห์ไม่ได้ กรุณาลองอีกครั้ง",
+          requestError.status === 429
+            ? messages.quota
+            : requestError.status === 401
+              ? messages.signInMatch
+              : requestError.status === 404
+                ? messages.missingMatch
+                : requestError.status === 503
+                  ? messages.unavailable
+                  : en
+                    ? "Could not request analysis. Try again."
+                    : "ส่งคำขอวิเคราะห์ไม่ได้ กรุณาลองอีกครั้ง",
         );
       },
     );
@@ -488,13 +493,13 @@ export function MatchWorkspace({
         </TabsList>
 
         <TabsContent value="overview">
-          <OverviewPanel fixture={fixture} en={language === "en"} />
+          <OverviewPanel fixture={fixture} en={en} />
         </TabsContent>
         <TabsContent value="lineups">
-          <LineupsPanel fixture={fixture} en={language === "en"} />
+          <LineupsPanel fixture={fixture} en={en} />
         </TabsContent>
         <TabsContent value="stats">
-          <StatsPanel fixture={fixture} en={language === "en"} />
+          <StatsPanel fixture={fixture} en={en} />
         </TabsContent>
         <TabsContent value="ai">
           {missingPinned ? (
@@ -502,24 +507,30 @@ export function MatchWorkspace({
               <CircleAlert />
               <AlertDescription>
                 {ai?.status === "failed"
-                  ? "บทวิเคราะห์จากการแจ้งเตือนไม่พร้อมใช้งาน"
-                  : "ไม่พบบทวิเคราะห์จากการแจ้งเตือน"}
+                  ? en
+                    ? "The linked analysis is unavailable."
+                    : "บทวิเคราะห์จากการแจ้งเตือนไม่พร้อมใช้งาน"
+                  : en
+                    ? "The linked analysis was not found."
+                    : "ไม่พบบทวิเคราะห์จากการแจ้งเตือน"}
                 <Link className="ml-2 text-primary underline" href={latestHref} prefetch={false}>
-                  ดูผลวิเคราะห์ล่าสุด
+                  {en ? "View latest analysis" : "ดูผลวิเคราะห์ล่าสุด"}
                 </Link>
               </AlertDescription>
             </Alert>
-          ) : initialTab === "ai" &&
+          ) : activeTab === "ai" &&
             ai?.status === null &&
             !ai.analysis &&
+            !error &&
+            !timedOut &&
             !polling &&
             !requesting ? (
             <p className="mt-4 text-sm text-muted-foreground" role="status">
-              ยังไม่มีบทวิเคราะห์ในภาษานี้
+              {en ? "No analysis in this language yet." : "ยังไม่มีบทวิเคราะห์ในภาษานี้"}
             </p>
           ) : null}
           <AiTacticsPanel
-            en={language === "en"}
+            en={en}
             loginNext={matchViewHref(
               fixture.id,
               { tab: "ai", language, analysisId: pinnedId },
@@ -529,13 +540,15 @@ export function MatchWorkspace({
             error={
               error ??
               (timedOut && !requesting
-                ? "ยังไม่ได้รับผลวิเคราะห์ ตรวจสอบงานเดิมได้โดยไม่ใช้สิทธิ์เพิ่ม"
+                ? messages.delayed
                 : !ai && !polling && !missingPinned
-                  ? "โหลดบทวิเคราะห์ไม่ได้ กรุณาตรวจสอบผลอีกครั้ง"
+                  ? messages.readFailed
                   : ai?.status === "failed" && !requesting && !polling
                     ? serviceUnavailable
-                      ? aiUnavailable
-                      : "วิเคราะห์แมตช์ไม่สำเร็จ กรุณาลองอีกครั้ง"
+                      ? messages.unavailable
+                      : en
+                        ? "Match analysis failed. Try again."
+                        : "วิเคราะห์แมตช์ไม่สำเร็จ กรุณาลองอีกครั้ง"
                     : null)
             }
             fixture={fixture}
@@ -914,17 +927,28 @@ function AiTacticsPanel({
       <div className="flex flex-col gap-4 lg:col-span-8">
         {analysis ? (
           <p className="text-xs text-muted-foreground">
-            {isWorking || recheck || error ? "บทวิเคราะห์ก่อนหน้า" : "วิเคราะห์เมื่อ"}{" "}
-            <time dateTime={analysis.generatedAt}>{formatKickoff(analysis.generatedAt)}</time>
+            {isWorking || recheck || error
+              ? en
+                ? "Previous analysis"
+                : "บทวิเคราะห์ก่อนหน้า"
+              : en
+                ? "Analyzed"
+                : "วิเคราะห์เมื่อ"}{" "}
+            <time dateTime={analysis.generatedAt}>
+              {en
+                ? matchTime(analysis.generatedAt, true) + " (Bangkok)"
+                : formatKickoff(analysis.generatedAt)}
+            </time>
           </p>
         ) : null}
         {fixture.momentum.length > 0 || analysis?.momentum.length ? (
-          <MomentumChart analysis={analysis} fixture={fixture} />
+          <MomentumChart en={en} analysis={analysis} fixture={fixture} />
         ) : null}
         <TacticalStructure en={en} analysis={analysis} fixture={fixture} />
         {analysis ? <AiExplanation analysis={analysis} /> : null}
       </div>
       <AiLiveFeed
+        en={en}
         analysis={analysis}
         error={error}
         fixture={fixture}
@@ -940,9 +964,11 @@ function AiTacticsPanel({
 }
 
 function MomentumChart({
+  en,
   analysis,
   fixture,
 }: {
+  en: boolean;
   analysis: Analysis | null;
   fixture: FootballFixtureDetail;
 }) {
@@ -954,7 +980,7 @@ function MomentumChart({
     90,
   );
   const momentum = fixture.momentum.map((point) => ({
-    explanation: `โมเมนตัมเกมรุก ${point.value.toFixed(0)} / 100`,
+    explanation: `${en ? "Attacking momentum" : "โมเมนตัมเกมรุก"} ${point.value.toFixed(0)} / 100`,
     intensity: Math.min(100, Math.max(0, point.value)),
     key: `momentum-${point.id}`,
     minute: point.minute + (point.extraMinute ?? 0),
@@ -975,10 +1001,10 @@ function MomentumChart({
       <CardHeader className="flex flex-row items-center justify-between gap-4">
         <CardTitle className="flex items-center gap-2 tracking-[0.04em]">
           <Activity className="size-5 text-primary" />
-          โมเมนตัมเกมรุก
+          {en ? "Attacking momentum" : "โมเมนตัมเกมรุก"}
         </CardTitle>
         <span className="font-label text-[0.6rem] tracking-[0.08em] text-muted-foreground uppercase">
-          GOAL · คะแนนประมาณการจากสถิติ
+          GOAL · {en ? "Estimated from match statistics" : "คะแนนประมาณการจากสถิติ"}
         </span>
       </CardHeader>
       <CardContent className="p-5">
@@ -991,7 +1017,7 @@ function MomentumChart({
               <div className="relative h-52 overflow-hidden border-b border-l border-border bg-background/50">
                 <div className="absolute inset-x-0 top-1/2 border-t border-dashed border-border" />
                 <svg
-                  aria-label="กราฟโมเมนตัมการแข่งขัน"
+                  aria-label={en ? "Match momentum chart" : "กราฟโมเมนตัมการแข่งขัน"}
                   className="absolute inset-0 h-full w-full overflow-visible"
                   preserveAspectRatio="none"
                   role="img"
@@ -1023,16 +1049,28 @@ function MomentumChart({
           <StatePanel
             className="min-h-32 border-0"
             icon={Zap}
-            title="ยังไม่มีสถิติต่อเนื่องเพียงพอคำนวณโมเมนตัม"
-            description="ต้องมีสถิติอย่างน้อยสองช่วงเวลาระหว่างการแข่งขัน การอัปเดตห่างกันมากจะไม่สร้างค่าประมาณ"
+            title={
+              en
+                ? "Not enough data to estimate momentum"
+                : "ยังไม่มีสถิติต่อเนื่องเพียงพอคำนวณโมเมนตัม"
+            }
+            description={
+              en
+                ? "Momentum requires at least two match updates close together."
+                : "ต้องมีสถิติอย่างน้อยสองช่วงเวลาระหว่างการแข่งขัน การอัปเดตห่างกันมากจะไม่สร้างค่าประมาณ"
+            }
           />
         )}
         <p className="mt-3 text-xs text-muted-foreground">
-          คะแนนจากการเปลี่ยนแปลงจำนวนยิง ยิงตรงกรอบ และเตะมุม ไม่ใช่โอกาสทำประตูหรือ xG
-          จุดที่ขาดหายหมายถึงไม่มีข้อมูลเพียงพอ
+          {en
+            ? "This score tracks changes in shots, shots on target and corners. It does not measure xG or scoring probability. Gaps indicate insufficient data."
+            : "คะแนนจากการเปลี่ยนแปลงจำนวนยิง ยิงตรงกรอบ และเตะมุม ไม่ใช่โอกาสทำประตูหรือ xG จุดที่ขาดหายหมายถึงไม่มีข้อมูลเพียงพอ"}
         </p>
         {analysis?.momentum.length ? (
-          <ul className="mt-3 space-y-2 text-sm text-muted-foreground" aria-label="ข้อสังเกตจาก AI">
+          <ul
+            className="mt-3 space-y-2 text-sm text-muted-foreground"
+            aria-label={en ? "AI observations" : "ข้อสังเกตจาก AI"}
+          >
             {analysis.momentum.map((point, index) => (
               <li key={index}>
                 AI · {point.minute}′ {point.explanation}
@@ -1064,7 +1102,9 @@ function TacticalStructure({
       <CardHeader>
         <CardTitle className="tracking-[0.04em]">Tactical Structure</CardTitle>
         <p className="mt-1 text-xs text-muted-foreground">
-          แผนการเล่นและรายชื่อผู้เล่นของทั้งสองทีม
+          {en
+            ? "Formations and lineups for both teams"
+            : "แผนการเล่นและรายชื่อผู้เล่นของทั้งสองทีม"}
         </p>
       </CardHeader>
       <CardContent className="grid gap-4 p-4 sm:p-5 md:grid-cols-2">
@@ -1180,6 +1220,7 @@ function AiExplanation({ analysis }: { analysis: Analysis }) {
 }
 
 function AiLiveFeed({
+  en,
   analysis,
   error,
   fixture,
@@ -1190,6 +1231,7 @@ function AiLiveFeed({
   recheck,
   signedIn,
 }: {
+  en: boolean;
   analysis: Analysis | null;
   error: string | null;
   fixture: FootballFixtureDetail;
@@ -1200,6 +1242,7 @@ function AiLiveFeed({
   recheck: boolean;
   signedIn: boolean;
 }) {
+  const messages = aiMessages[en ? "en" : "th"];
   const items = [
     ...(analysis?.momentum.map((point) => ({
       key: `ai-${point.minute}-${point.explanation}`,
@@ -1208,11 +1251,7 @@ function AiLiveFeed({
       text: point.explanation,
     })) ?? []),
     ...fixture.events.map((event) => {
-      const { title, detail } = matchEventText(
-        event,
-        fixture.participants,
-        analysis?.language === "en",
-      );
+      const { title, detail } = matchEventText(event, fixture.participants, en);
       return {
         key: `event-${event.id}`,
         kind: "event" as const,
@@ -1280,17 +1319,31 @@ function AiLiveFeed({
               icon={Zap}
               title={
                 isWorking
-                  ? "กำลังจัดทำบทวิเคราะห์"
+                  ? en
+                    ? "Preparing analysis"
+                    : "กำลังจัดทำบทวิเคราะห์"
                   : analysis
-                    ? "รอข้อมูลเหตุการณ์เพิ่มเติม"
-                    : "บทวิเคราะห์ AI สำหรับแมตช์นี้"
+                    ? en
+                      ? "Waiting for more match events"
+                      : "รอข้อมูลเหตุการณ์เพิ่มเติม"
+                    : en
+                      ? "AI match analysis"
+                      : "บทวิเคราะห์ AI สำหรับแมตช์นี้"
               }
               description={
                 isWorking
-                  ? "ผลวิเคราะห์จะแสดงเมื่อประมวลผลเสร็จ"
+                  ? en
+                    ? "The analysis will appear here when it is ready."
+                    : "ผลวิเคราะห์จะแสดงเมื่อประมวลผลเสร็จ"
                   : analysis
-                    ? "เหตุการณ์จะอัปเดตเมื่อมีรายงานจากการแข่งขัน"
-                    : "กดวิเคราะห์แมตช์นี้เพื่อขอบทวิเคราะห์จากข้อมูลที่มี หรือเข้าสู่ระบบเพื่อเริ่มใช้งาน"
+                    ? en
+                      ? "Match events will appear here as they are reported."
+                      : "เหตุการณ์จะอัปเดตเมื่อมีรายงานจากการแข่งขัน"
+                    : en
+                      ? signedIn
+                        ? "Request an analysis based on available match data."
+                        : "Sign in to request an analysis based on available match data."
+                      : "กดวิเคราะห์แมตช์นี้เพื่อขอบทวิเคราะห์จากข้อมูลที่มี หรือเข้าสู่ระบบเพื่อเริ่มใช้งาน"
               }
             />
           )}
@@ -1307,33 +1360,39 @@ function AiLiveFeed({
           <Button className="w-full rounded-none" disabled={isWorking} onClick={onRequest}>
             {isWorking ? (
               <>
-                <Spinner /> AI กำลังวิเคราะห์…
+                <Spinner /> {en ? "Analyzing…" : "AI กำลังวิเคราะห์…"}
               </>
             ) : (
               <>
                 <RefreshCw />{" "}
                 {recheck
-                  ? "ตรวจสอบผลอีกครั้ง"
+                  ? messages.recheck
                   : analysis
-                    ? "อัปเดต AI Analysis"
-                    : "วิเคราะห์แมตช์นี้"}
+                    ? en
+                      ? "Update analysis"
+                      : "อัปเดต AI Analysis"
+                    : en
+                      ? "Analyze this match"
+                      : "วิเคราะห์แมตช์นี้"}
               </>
             )}
           </Button>
         ) : (
           <Button asChild className="w-full rounded-none">
             <Link href={`/login?next=${encodeURIComponent(loginNext)}`}>
-              <Sparkles /> เข้าสู่ระบบเพื่อใช้ AI Tactics
+              <Sparkles /> {en ? "Sign in to use AI Tactics" : "เข้าสู่ระบบเพื่อใช้ AI Tactics"}
             </Link>
           </Button>
         )}
         {signedIn && quota != null ? (
           <p role="status" className="mt-3 text-center text-xs text-muted-foreground">
-            สิทธิ์ AI คงเหลือ {quota} ครั้ง ณ เวลาส่งคำขอ
+            {messages.remaining(quota)}
           </p>
         ) : null}
         <p className="mt-3 text-center text-[0.65rem] leading-5 text-muted-foreground">
-          AI ใช้เฉพาะข้อมูล Match API ที่ตรวจสอบได้และอาจคลาดเคลื่อน
+          {en
+            ? "AI uses verified match data and can make mistakes."
+            : "AI ใช้เฉพาะข้อมูล Match API ที่ตรวจสอบได้และอาจคลาดเคลื่อน"}
         </p>
       </div>
     </Card>

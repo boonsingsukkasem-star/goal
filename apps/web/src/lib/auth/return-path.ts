@@ -17,9 +17,7 @@ export function authReturnPath(input: unknown): string {
   if (input.startsWith("/compare?")) {
     const draft = comparisonRoute(Object.fromEntries(new URLSearchParams(input.slice(9))));
     // Exact round-trip also rejects duplicate keys, fragments and unexpected parameters.
-    return draft && (draft.leftId || draft.rightId) && comparisonHref(draft) === input
-      ? input
-      : "/account";
+    return draft && comparisonHref(draft) === input ? input : "/account";
   }
   const match = profile.exec(input);
   if (!match || !Number.isSafeInteger(Number(match[2]))) return "/account";

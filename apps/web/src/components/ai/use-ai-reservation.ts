@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-export const reservationTimeout = "ยังยืนยันไม่ได้ว่าระบบได้รับคำขอ กรุณาตรวจสอบอีกครั้งในภายหลัง";
+export const reservationTimeout = Symbol("AI reservation timeout");
 
 export function useAiReservation() {
   const active = useRef<AbortController | null>(null);

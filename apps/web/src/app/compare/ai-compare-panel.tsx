@@ -2,6 +2,7 @@
 
 import {
   catalogEmptyMessage,
+  catalogNotice,
   defaultTimeZone,
   recentMatchScore,
   teamContext,
@@ -34,7 +35,8 @@ import Link from "next/link";
 import { footballHref } from "@/lib/football-links";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 
-import { aiUnavailable, pollAiResult } from "@/components/ai/poll-ai-result";
+import { aiMessages } from "@/components/ai/ai-messages";
+import { pollAiResult } from "@/components/ai/poll-ai-result";
 import { reservationTimeout, useAiReservation } from "@/components/ai/use-ai-reservation";
 import { FootballEntityAvatar } from "@/components/football/entity-avatar";
 import { SearchCombobox } from "@/components/shared/search-combobox";
@@ -136,15 +138,15 @@ export function recentTeamFixtures(fixtures: FootballTeamProfile["fixtures"]) {
     .slice(0, 5);
 }
 
-function itemMeta(item: ComparableItem) {
+function itemMeta(item: ComparableItem, en: boolean) {
   if (item.entityType === "player") {
     return item.dateOfBirth
-      ? `เกิด ${new Date(item.dateOfBirth).toLocaleDateString("th-TH")}`
+      ? `${en ? "Born" : "เกิด"} ${new Date(item.dateOfBirth).toLocaleDateString(en ? "en-GB" : "th-TH", { timeZone: "UTC" })}`
       : "Player";
   }
   return [
-    teamContext(item, false),
-    item.shortCode ?? (item.founded ? `ก่อตั้ง ${item.founded}` : "Team"),
+    teamContext(item, en),
+    item.shortCode ?? (item.founded ? `${en ? "Founded" : "ก่อตั้ง"} ${item.founded}` : "Team"),
   ]
     .filter(Boolean)
     .join(" · ");
@@ -176,6 +178,8 @@ export function AiComparePanel({
     [initialItems],
   );
   const [language, setLanguage] = useState<OutputLanguage>(initialDraft?.language ?? "th");
+  const en = language === "en";
+  const messages = aiMessages[language];
   const [entityType, setEntityType] = useState<EntityType>(initialDraft?.entityType ?? "player");
   const [left, setLeft] = useState<ComparableItem | null>(() =>
     profileOption(initialDraft?.left ?? null),
@@ -214,7 +218,6 @@ export function AiComparePanel({
         if (!session) saveComparison();
         if (owner || (!session && _event !== "INITIAL_SESSION")) {
           setWaiting({});
-          setLanguage("th");
           if (session) saveComparison();
           current.left?.abort();
           current.right?.abort();
@@ -299,7 +302,11 @@ export function AiComparePanel({
           saveComparison();
           setComparison(null);
           setQuota(null);
-          setError("ผลเปรียบเทียบไม่ตรงกับรายการที่เลือก กรุณาเลือกใหม่");
+          setError(
+            en
+              ? "This result does not match your selections. Choose the profiles again."
+              : "ผลเปรียบเทียบไม่ตรงกับรายการที่เลือก กรุณาเลือกใหม่",
+          );
           return;
         }
         if (!selection) {
@@ -315,8 +322,10 @@ export function AiComparePanel({
           setQuota(null);
           setError(
             value.failureReason === "service_unavailable"
-              ? aiUnavailable
-              : "AI ไม่สามารถสร้างผลเปรียบเทียบจากข้อมูลชุดนี้ได้ กรุณาลองอีกครั้ง",
+              ? messages.unavailable
+              : en
+                ? "AI could not compare these profiles. Try again."
+                : "AI ไม่สามารถสร้างผลเปรียบเทียบจากข้อมูลชุดนี้ได้ กรุณาลองอีกครั้ง",
           );
         }
       },
@@ -324,7 +333,9 @@ export function AiComparePanel({
         if (version !== selectionVersion.current) return;
         setTimedOut(true);
         setQuota(null);
-        setError("ยังไม่ได้รับผลเปรียบเทียบ ตรวจสอบงานเดิมได้โดยไม่ใช้สิทธิ์เพิ่ม");
+        setError(
+          en ? messages.delayed : "ยังไม่ได้รับผลเปรียบเทียบ ตรวจสอบงานเดิมได้โดยไม่ใช้สิทธิ์เพิ่ม",
+        );
       },
       (cause) => {
         if (version !== selectionVersion.current) return true;
@@ -337,13 +348,26 @@ export function AiComparePanel({
         if (cause.status === 401) setUserId(null);
         setError(
           cause.status === 401
-            ? "กรุณาเข้าสู่ระบบใหม่ก่อนใช้ AI Comparison"
-            : "ไม่พบผลเปรียบเทียบสำหรับบัญชีนี้ กรุณาเริ่มเปรียบเทียบอีกครั้ง",
+            ? messages.signInCompare
+            : en
+              ? "Comparison not found for this account. Start a new comparison."
+              : "ไม่พบผลเปรียบเทียบสำหรับบัญชีนี้ กรุณาเริ่มเปรียบเทียบอีกครั้ง",
         );
         return true;
       },
     );
-  }, [comparisonId, timedOut, userId, left, right, entityType, language, loadProfile]);
+  }, [
+    comparisonId,
+    timedOut,
+    userId,
+    left,
+    right,
+    entityType,
+    language,
+    loadProfile,
+    en,
+    messages,
+  ]);
 
   useEffect(() => {
     // A URL selection supersedes any pending login draft from an earlier build.
@@ -435,15 +459,19 @@ export function AiComparePanel({
       return;
     }
     if (!left || !right) {
-      setError(`กรุณาเลือก${entityType === "player" ? "นักเตะ" : "ทีม"}ทั้งสองฝั่ง`);
+      setError(
+        en
+          ? "Select both profiles."
+          : `กรุณาเลือก${entityType === "player" ? "นักเตะ" : "ทีม"}ทั้งสองฝั่ง`,
+      );
       return;
     }
     if (left.id === right.id) {
-      setError("ต้องเลือกข้อมูลสองฝั่งที่ต่างกัน");
+      setError(en ? "Choose two different profiles." : "ต้องเลือกข้อมูลสองฝั่งที่ต่างกัน");
       return;
     }
     if (!userId) {
-      setError("กรุณาเข้าสู่ระบบก่อนใช้ AI Comparison");
+      setError(en ? "Sign in to use AI Compare." : "กรุณาเข้าสู่ระบบก่อนใช้ AI Comparison");
       return;
     }
 
@@ -476,7 +504,7 @@ export function AiComparePanel({
       },
       (requestError) => {
         if (requestError === reservationTimeout) {
-          setError(reservationTimeout);
+          setError(messages.unknown);
           return;
         }
         if (
@@ -489,14 +517,18 @@ export function AiComparePanel({
         if (requestError instanceof ApiRequestError && requestError.status === 401) setUserId(null);
         setError(
           requestError instanceof ApiRequestError && requestError.status === 429
-            ? "ใช้สิทธิ์ AI ครบสำหรับวันนี้แล้ว"
+            ? messages.quota
             : requestError instanceof ApiRequestError && requestError.status === 401
-              ? "กรุณาเข้าสู่ระบบใหม่ก่อนใช้ AI Comparison"
+              ? messages.signInCompare
               : requestError instanceof ApiRequestError && requestError.status === 404
-                ? "ไม่พบโปรไฟล์ที่เลือก กรุณาเลือกข้อมูลใหม่"
+                ? en
+                  ? "Profile not found. Choose another profile."
+                  : "ไม่พบโปรไฟล์ที่เลือก กรุณาเลือกข้อมูลใหม่"
                 : requestError instanceof ApiRequestError && requestError.status === 503
-                  ? aiUnavailable
-                  : "ส่งคำขอเปรียบเทียบไม่ได้ กรุณาตรวจสอบข้อมูลแล้วลองอีกครั้ง",
+                  ? messages.unavailable
+                  : en
+                    ? "Could not submit the comparison. Check your selections and try again."
+                    : "ส่งคำขอเปรียบเทียบไม่ได้ กรุณาตรวจสอบข้อมูลแล้วลองอีกครั้ง",
         );
       },
     );
@@ -505,7 +537,7 @@ export function AiComparePanel({
   const leftId = left?.id ?? waiting.left;
   const rightId = right?.id ?? waiting.right;
   const loginPath =
-    leftId || rightId
+    leftId || rightId || en || entityType === "team"
       ? "/login?next=" +
         encodeURIComponent(comparisonHref({ entityType, leftId, rightId, language }))
       : "/login?next=/compare";
@@ -521,7 +553,7 @@ export function AiComparePanel({
   const isWorking = requesting || (comparisonId !== null && !timedOut);
 
   return (
-    <main className="min-h-screen bg-[#0d0e12]">
+    <main lang={language} className="min-h-screen bg-[#0d0e12]">
       <section className="border-b border-border bg-[#0d0e12]/95">
         <div className="mx-auto flex w-full max-w-[1440px] flex-col gap-6 px-4 py-6 md:px-8 lg:flex-row lg:items-end lg:justify-between">
           <div>
@@ -537,6 +569,7 @@ export function AiComparePanel({
             <p className="sr-only">Player vs Player · Team vs Team</p>
           </div>
           <AiVerdict
+            en={en}
             leftName={left ? itemName(left) : null}
             previousAt={isWorking || error ? comparison?.updatedAt : undefined}
             result={result}
@@ -555,7 +588,7 @@ export function AiComparePanel({
             Compare mode:
           </span>
           <ToggleGroup
-            aria-label="ประเภทการเปรียบเทียบ"
+            aria-label={en ? "Comparison type" : "ประเภทการเปรียบเทียบ"}
             onValueChange={(value) => value && changeEntityType(value as EntityType)}
             type="single"
             value={entityType}
@@ -565,9 +598,11 @@ export function AiComparePanel({
             <ToggleGroupItem value="team">Team vs Team</ToggleGroupItem>
           </ToggleGroup>
           <div className="flex flex-wrap items-center gap-3 sm:ml-auto">
-            <span className="text-sm text-muted-foreground">ภาษาบทวิเคราะห์</span>
+            <span className="text-sm text-muted-foreground">
+              {en ? "Analysis language" : "ภาษาบทวิเคราะห์"}
+            </span>
             <ToggleGroup
-              aria-label="ภาษาบทวิเคราะห์"
+              aria-label={en ? "Analysis language" : "ภาษาบทวิเคราะห์"}
               onValueChange={(value) => {
                 if ((value === "en" || value === "th") && value !== language) {
                   resetRequest();
@@ -590,7 +625,7 @@ export function AiComparePanel({
 
         <section className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-[1fr_4rem_1fr]">
           <ComparisonSide
-            en={language === "en"}
+            en={en}
             entityType={entityType}
             excludedId={rightId ?? null}
             {...initialCatalog}
@@ -608,7 +643,7 @@ export function AiComparePanel({
           </div>
 
           <ComparisonSide
-            en={language === "en"}
+            en={en}
             entityType={entityType}
             excludedId={leftId ?? null}
             {...initialCatalog}
@@ -621,7 +656,9 @@ export function AiComparePanel({
         <div className="flex flex-col items-stretch justify-center gap-3 sm:flex-row sm:items-center">
           {!signedIn ? (
             <Button asChild className="rounded-none" size="lg">
-              <Link href={loginPath}>เข้าสู่ระบบเพื่อใช้ AI Compare</Link>
+              <Link href={loginPath}>
+                {en ? "Sign in to use AI Compare" : "เข้าสู่ระบบเพื่อใช้ AI Compare"}
+              </Link>
             </Button>
           ) : (
             <Button
@@ -632,20 +669,26 @@ export function AiComparePanel({
             >
               <ArrowRightLeft />
               {isWorking
-                ? "AI กำลังเปรียบเทียบ…"
+                ? en
+                  ? "Comparing…"
+                  : "AI กำลังเปรียบเทียบ…"
                 : timedOut
-                  ? "ตรวจสอบผลอีกครั้ง"
-                  : "เริ่ม AI Comparison"}
+                  ? messages.recheck
+                  : en
+                    ? "Start comparison"
+                    : "เริ่ม AI Comparison"}
             </Button>
           )}
           {signedIn && quota != null ? (
             <span role="status" className="text-center text-xs text-muted-foreground">
-              สิทธิ์ AI คงเหลือ {quota} ครั้ง ณ เวลาส่งคำขอ
+              {messages.remaining(quota)}
             </span>
           ) : null}
           {left && right ? (
             <span className="text-center font-label text-[0.65rem] tracking-[0.08em] text-muted-foreground uppercase">
-              ใช้โปรไฟล์ล่าสุดจาก API-Football และบริบทการแข่งขันที่ Goal ตรวจสอบแล้ว
+              {en
+                ? "Based on API-Football profiles and verified match data."
+                : "ใช้โปรไฟล์ล่าสุดจาก API-Football และบริบทการแข่งขันที่ Goal ตรวจสอบแล้ว"}
             </span>
           ) : null}
         </div>
@@ -657,11 +700,11 @@ export function AiComparePanel({
           </Alert>
         ) : null}
 
-        <ComparisonDimensions result={result} />
+        <ComparisonDimensions en={en} result={result} />
 
         <section className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           <RecentContext
-            en={language === "en"}
+            en={en}
             item={left}
             profile={leftProfile}
             side="A"
@@ -669,7 +712,7 @@ export function AiComparePanel({
             onRetry={() => retryProfile("left", left)}
           />
           <RecentContext
-            en={language === "en"}
+            en={en}
             item={right}
             profile={rightProfile}
             side="B"
@@ -690,23 +733,31 @@ export function AiComparePanel({
 }
 
 function AiVerdict({
+  en,
   leftName,
   previousAt,
   result,
   rightName,
   signedIn,
 }: {
+  en: boolean;
   leftName: string | null;
   previousAt?: string;
   result: NonNullable<AiComparisonResponse["result"]> | null;
   rightName: string | null;
   signedIn: boolean;
 }) {
-  let message = "เลือกข้อมูลสองฝั่ง แล้วให้ AI เปรียบเทียบจากโปรไฟล์และการแข่งขันที่ตรวจสอบได้";
+  let message = en
+    ? "Select two teams or players to compare their profiles and recent matches."
+    : "เลือกข้อมูลสองฝั่ง แล้วให้ AI เปรียบเทียบจากโปรไฟล์และการแข่งขันที่ตรวจสอบได้";
   if (leftName && rightName && !signedIn) {
-    message = `พร้อมเปรียบเทียบ ${leftName} กับ ${rightName} หลังเข้าสู่ระบบ`;
+    message = en
+      ? `Sign in to compare ${leftName} and ${rightName}.`
+      : `พร้อมเปรียบเทียบ ${leftName} กับ ${rightName} หลังเข้าสู่ระบบ`;
   } else if (leftName && rightName) {
-    message = `พร้อมวิเคราะห์ ${leftName} เทียบกับ ${rightName}`;
+    message = en
+      ? `Ready to compare ${leftName} and ${rightName}.`
+      : `พร้อมวิเคราะห์ ${leftName} เทียบกับ ${rightName}`;
   }
   if (result) message = result.verdict;
 
@@ -727,9 +778,9 @@ function AiVerdict({
           ) : null}
           {result && previousAt ? (
             <p className="mt-1 text-xs text-muted-foreground">
-              ผลเปรียบเทียบก่อนหน้า{" "}
+              {en ? "Previous comparison" : "ผลเปรียบเทียบก่อนหน้า"}{" "}
               <time dateTime={previousAt}>
-                {new Date(previousAt).toLocaleString("th-TH", {
+                {new Date(previousAt).toLocaleString(en ? "en-GB" : "th-TH", {
                   dateStyle: "medium",
                   timeStyle: "short",
                   timeZone: "Asia/Bangkok",
@@ -768,6 +819,7 @@ function ComparisonSide(props: ComparisonSideProps) {
 }
 
 function EntitySearch({
+  en,
   entityType,
   excludedId,
   initialHasMore,
@@ -904,12 +956,12 @@ function EntitySearch({
   return (
     <div className="relative z-20">
       <SearchCombobox
-        aria-label={`ค้นหา ${entityLabel} ${label}`}
+        aria-label={`${en ? "Search" : "ค้นหา"} ${entityLabel} ${label}`}
         autoComplete="off"
         className="h-16 border-0 border-b-2 border-border bg-surface-elevated focus-within:ring-0"
-        emptyContent={catalogEmptyMessage(normalized)}
+        emptyContent={catalogEmptyMessage(normalized, en)}
         getItemKey={(candidate) => `${candidate.entityType}-${candidate.id}`}
-        getItemValue={(candidate) => `${itemName(candidate)} ${itemMeta(candidate)}`}
+        getItemValue={(candidate) => `${itemName(candidate)} ${itemMeta(candidate, en)}`}
         hasMore={hasMore && !failedPage}
         footer={
           failedPage !== null && !loading ? (
@@ -917,9 +969,9 @@ function EntitySearch({
               className="flex items-center justify-between gap-2 border-t border-border p-3 text-sm"
               role="alert"
             >
-              โหลดข้อมูลฟุตบอลไม่สำเร็จ
+              {en ? "Could not load football data" : "โหลดข้อมูลฟุตบอลไม่สำเร็จ"}
               <Button
-                aria-label={`ลองโหลดตัวเลือก ${label} อีกครั้ง`}
+                aria-label={en ? `Retry options ${label}` : `ลองโหลดตัวเลือก ${label} อีกครั้ง`}
                 type="button"
                 size="sm"
                 variant="outline"
@@ -932,12 +984,12 @@ function EntitySearch({
                   }
                 }}
               >
-                ลองใหม่
+                {en ? "Retry" : "ลองใหม่"}
               </Button>
             </div>
           ) : message && !loading ? (
             <p className="border-t border-border p-3 text-sm text-muted-foreground" role="status">
-              {message}
+              {catalogNotice(message, en)}
             </p>
           ) : undefined
         }
@@ -998,8 +1050,12 @@ function EntitySearch({
         open={open}
         placeholder={
           entityType === "team"
-            ? "ค้นหาทีม เช่น แมนยู หรือ Man Utd"
-            : "ค้นหานักเตะ เช่น เมสซี่ หรือ Messi"
+            ? en
+              ? "Search teams, e.g. Man Utd"
+              : "ค้นหาทีม เช่น แมนยู หรือ Man Utd"
+            : en
+              ? "Search players, e.g. Messi"
+              : "ค้นหานักเตะ เช่น เมสซี่ หรือ Messi"
         }
         renderItem={(candidate) => (
           <>
@@ -1009,18 +1065,22 @@ function EntitySearch({
                 {itemName(candidate)}
               </span>
               <span className="block font-label text-[0.6rem] tracking-[0.08em] text-muted-foreground uppercase">
-                {itemMeta(candidate)} · ID {candidate.id}
+                {itemMeta(candidate, en)} · ID {candidate.id}
               </span>
             </span>
           </>
         )}
         statusContent={
           query.trim().length === 1 ? (
-            "พิมพ์อย่างน้อย 2 ตัวอักษร"
+            en ? (
+              "Enter at least 2 characters"
+            ) : (
+              "พิมพ์อย่างน้อย 2 ตัวอักษร"
+            )
           ) : loading ? (
             <span className="font-label text-xs text-primary uppercase">Searching…</span>
           ) : failedPage === 1 ? (
-            <span>ไม่สามารถแสดงตัวเลือกได้</span>
+            <span>{en ? "Options unavailable" : "ไม่สามารถแสดงตัวเลือกได้"}</span>
           ) : undefined
         }
         value={query}
@@ -1067,11 +1127,13 @@ function EntityProfileCard({
           </p>
           {item ? (
             <div className="mt-3 flex flex-wrap gap-2">
-              <Badge variant="outline">{itemMeta(item)}</Badge>
+              <Badge variant="outline">{itemMeta(item, en)}</Badge>
               <Badge variant="outline">ID {item.id}</Badge>
             </div>
           ) : (
-            <p className="mt-3 text-sm text-muted-foreground">ค้นหาและเลือกจากข้อมูลล่าสุด</p>
+            <p className="mt-3 text-sm text-muted-foreground">
+              {en ? "Search the latest profiles" : "ค้นหาและเลือกจากข้อมูลล่าสุด"}
+            </p>
           )}
         </div>
       </CardContent>
@@ -1092,8 +1154,10 @@ function EntityAvatar({ item, small = false }: { item: ComparableItem; small?: b
 }
 
 function ComparisonDimensions({
+  en,
   result,
 }: {
+  en: boolean;
   result: NonNullable<AiComparisonResponse["result"]> | null;
 }) {
   return (
@@ -1143,8 +1207,9 @@ function ComparisonDimensions({
                 Select two profiles to compare
               </p>
               <p className="mt-2 text-sm text-muted-foreground">
-                ผลลัพธ์จะแสดงเฉพาะมิติที่ AI สรุปได้จากข้อมูลจริง ไม่สร้างคะแนน Pace หรือ xG
-                เพิ่มเอง
+                {en
+                  ? "The comparison uses available match data. Missing metrics such as xG are left out."
+                  : "ผลลัพธ์จะแสดงเฉพาะมิติที่ AI สรุปได้จากข้อมูลจริง ไม่สร้างคะแนน Pace หรือ xG เพิ่มเอง"}
               </p>
             </div>
           </div>
@@ -1203,31 +1268,39 @@ function RecentContext({
       <CardContent>
         {!item && !restoring ? (
           <p className="py-8 text-center text-sm text-muted-foreground">
-            เลือกข้อมูลเพื่อดูประวัติล่าสุด
+            {en ? "Choose a profile to see recent matches" : "เลือกข้อมูลเพื่อดูประวัติล่าสุด"}
           </p>
         ) : !profile ? (
           <p className="py-8 text-center text-sm text-muted-foreground" role="status">
-            กำลังโหลดโปรไฟล์…
+            {en ? "Loading profile…" : "กำลังโหลดโปรไฟล์…"}
           </p>
         ) : profile === "error" || valid?.fixturesIncomplete ? (
           <div
             role={profile === "error" ? "alert" : "status"}
             className="flex items-center justify-between gap-3 text-sm"
           >
-            {profile === "error" ? "โหลดโปรไฟล์ไม่สำเร็จ" : "โหลดข้อมูลการแข่งขันได้ไม่ครบ"}
+            {profile === "error"
+              ? en
+                ? "Could not load profile"
+                : "โหลดโปรไฟล์ไม่สำเร็จ"
+              : en
+                ? "Some match data is unavailable"
+                : "โหลดข้อมูลการแข่งขันได้ไม่ครบ"}
             <Button
-              aria-label={`ลองโหลดโปรไฟล์ ${side} อีกครั้ง`}
+              aria-label={en ? `Retry profile ${side}` : `ลองโหลดโปรไฟล์ ${side} อีกครั้ง`}
               disabled={valid?.refreshing}
               type="button"
               variant="outline"
               size="sm"
               onClick={onRetry}
             >
-              {valid?.refreshing ? "กำลังโหลด…" : "ลองใหม่"}
+              {valid?.refreshing ? (en ? "Loading…" : "กำลังโหลด…") : en ? "Retry" : "ลองใหม่"}
             </Button>
           </div>
         ) : !recent.length ? (
-          <p className="py-8 text-center text-sm text-muted-foreground">ยังไม่มีการแข่งขันล่าสุด</p>
+          <p className="py-8 text-center text-sm text-muted-foreground">
+            {en ? "No recent matches" : "ยังไม่มีการแข่งขันล่าสุด"}
+          </p>
         ) : null}
         {recent.length > 0 && (
           <div className="divide-y divide-border font-label text-xs">

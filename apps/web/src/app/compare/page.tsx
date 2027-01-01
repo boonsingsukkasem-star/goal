@@ -4,7 +4,7 @@ import { connection } from "next/server";
 import { goalApi } from "@/lib/api";
 
 import { AiComparePanel } from "./ai-compare-panel";
-import { comparisonRoute } from "./comparison-link";
+import { comparisonRoute, type ComparisonRoute } from "./comparison-link";
 
 export const metadata: Metadata = {
   description: "เปรียบเทียบนักเตะหรือทีมฟุตบอลด้วยข้อมูลจริง พร้อมข้อสรุปที่อธิบายได้จาก AI",
@@ -17,7 +17,10 @@ export default async function ComparePage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   await connection();
-  const draft = comparisonRoute(await searchParams);
+  const params = await searchParams;
+  const draft: ComparisonRoute | null =
+    comparisonRoute(params) ??
+    (params.language === "en" ? { entityType: "player", language: "en" } : null);
   if (draft) {
     const api = goalApi();
     const read = async (id?: number) => {

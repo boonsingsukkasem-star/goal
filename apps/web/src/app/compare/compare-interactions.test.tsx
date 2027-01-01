@@ -128,6 +128,61 @@ describe("comparison interactions", () => {
     team: { id, name: "Club " + id, imageUrl: null, founded: null, shortCode: null },
     fixtures: [],
   });
+  it("keeps the empty English team picker through email login and localizes profile search", async () => {
+    api.auth.mockImplementationOnce((listener) => {
+      listener("INITIAL_SESSION", null);
+      return { data: { subscription: { unsubscribe: vi.fn() } } };
+    });
+    await openLink({ language: "en" });
+    expect(document.querySelector("main")?.lang).toBe("en");
+    const team = [...document.querySelectorAll("button")].find(
+      (b) => b.textContent === "Team vs Team",
+    )!;
+    await act(async () => team.click());
+    const login = new URL(document.querySelector<HTMLAnchorElement>('a[href^="/login?"]')!.href);
+    const next = authReturnPath(login.searchParams.get("next"));
+    expect(next).toBe("/compare?entityType=team&language=en");
+    await openLink(Object.fromEntries(new URL(next, location.origin).searchParams));
+    const input = document.querySelector<HTMLInputElement>('input[aria-label="Search Team A"]')!;
+    expect(input.placeholder).toContain("Search teams");
+    api.list.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce({
+      data: [{ ...teamProfile(21).team, entityType: "team", founded: 1912 }],
+      hasMore: false,
+      page: 1,
+      source: "saved",
+      message: "กำลังแสดงข้อมูลที่บันทึกไว้",
+    });
+    await act(async () => input.focus());
+    await act(async () => vi.advanceTimersByTimeAsync(310));
+    expect(document.body.textContent).toContain("Could not load football data");
+    await act(async () =>
+      document.querySelector<HTMLButtonElement>('[aria-label="Retry options A"]')!.click(),
+    );
+    await act(async () => vi.advanceTimersByTimeAsync(310));
+    expect(document.body.textContent).toContain("Founded 1912");
+    expect(document.body.textContent).toContain("Showing saved results");
+    expect(api.request).not.toHaveBeenCalled();
+  });
+  it("explains a missing profile, quota and service failures in English without automatic resubmission", async () => {
+    api.profile
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockImplementation(async (id: number) => teamProfile(id));
+    await openLink({ entityType: "team", leftId: "19", rightId: "22", language: "en" });
+    expect(document.body.textContent).toContain("Could not load profile");
+    await act(async () =>
+      document.querySelector<HTMLButtonElement>('[aria-label="Retry profile A"]')!.click(),
+    );
+    expect(document.body.textContent).toContain("No recent matches");
+    api.request
+      .mockRejectedValueOnce(new ApiRequestError("offline", 503))
+      .mockRejectedValueOnce(new ApiRequestError("quota", 429));
+    await submit();
+    expect(document.body.textContent).toContain("AI is temporarily unavailable");
+    await submit();
+    expect(document.body.textContent).toContain("daily AI limit");
+    expect(document.querySelector("main")?.textContent?.replace("ไทย", "")).not.toMatch(/[ก-๙]/);
+    expect(api.request).toHaveBeenCalledTimes(2);
+  });
   it("opens both match profiles before login and keeps their language through email sign-in", async () => {
     api.auth.mockImplementationOnce((listener) => {
       listener("INITIAL_SESSION", null);
@@ -135,6 +190,8 @@ describe("comparison interactions", () => {
     });
     api.profile.mockImplementation(async (id: number) => teamProfile(id));
     await openLink({ entityType: "team", leftId: "19", rightId: "22", language: "en" });
+    expect(document.body.textContent).toContain("Sign in to use AI Compare");
+    expect(document.body.textContent).toContain("Sign in to compare Club 19 and Club 22");
     expect(api.profile).toHaveBeenCalledTimes(2);
     expect(api.list).not.toHaveBeenCalled();
     expect(document.querySelector('a[href="/team/19?language=en"]')?.textContent).toContain(
@@ -170,6 +227,8 @@ describe("comparison interactions", () => {
       language: "en",
     });
     expect(document.body.textContent).toContain("Private verdict");
+    expect(document.body.textContent).toContain("AI requests remaining at submission");
+    expect(document.body.textContent?.replace("ไทย", "")).not.toMatch(/[ก-๙]/);
   });
   it("does not report an empty history when only upcoming games loaded, and retries one side", async () => {
     const fixture = {

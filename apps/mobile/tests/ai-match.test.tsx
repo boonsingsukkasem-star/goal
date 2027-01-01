@@ -309,6 +309,7 @@ describe("AI match companion", () => {
     await act(async () => router.setParams({ tab: "ai", language: "en" }));
     expect(headings()).toEqual(["✦ AI MATCH COMPANION", "Key events"]);
     expect(screen.getByText("Analyze this match")).toBeTruthy();
+    expect(screen.getByText("No analysis in this language yet.")).toBeTruthy();
     expect(read.mock.calls.map((args) => args[1])).toEqual([
       { language: "th" },
       { language: "en" },
@@ -364,6 +365,52 @@ describe("AI match companion", () => {
     expect(screen.getByText("Previous analysis")).toBeTruthy();
     expect(screen.queryByText(/ไม่พบบทวิเคราะห์ที่อ้างถึง/)).toBeNull();
     expect(request).not.toHaveBeenCalled();
+  });
+  it.each(["missing", "failed"] as const)(
+    "offers the latest analysis for a %s notification without spending quota",
+    async (kind) => {
+      if (kind === "missing") read.mockRejectedValueOnce(new ApiRequestError("gone", 404));
+      else read.mockResolvedValueOnce({ ...empty, status: "failed" });
+      const screen = await renderRouter(matchRoutes, {
+        initialUrl: `/match/42?tab=ai&language=en&analysisId=${analysisId}`,
+      });
+      expect(screen.queryByText("Match no longer available.")).toBeNull();
+      expect(screen.queryByText(/Try a new request/)).toBeNull();
+      await fireEvent.press(screen.getByText("View latest analysis"));
+      expect(read.mock.lastCall?.[1]).toEqual({ language: "en" });
+      expect(screen.getByText("No analysis in this language yet.").props.className).toContain(
+        "text-muted",
+      );
+      expect(request).not.toHaveBeenCalled();
+    },
+  );
+  it("checks the latest result after a lost reservation response instead of creating a second job", async () => {
+    read
+      .mockResolvedValueOnce({
+        ...empty,
+        status: "completed",
+        analysis: { ...previous, language: "en" },
+      })
+      .mockResolvedValueOnce({
+        ...empty,
+        status: "completed",
+        analysis: {
+          ...previous,
+          language: "en",
+          summary: { ...previous.summary, headline: "Recovered analysis" },
+        },
+      });
+    request.mockRejectedValueOnce(new Error("disconnected"));
+    const screen = await renderRouter(matchRoutes, {
+      initialUrl: `/match/42?tab=ai&language=en&analysisId=${analysisId}`,
+    });
+    await fireEvent.press(screen.getByText("Update analysis"));
+    expect(screen.queryByText("Update analysis")).toBeNull();
+    await fireEvent.press(screen.getByText(/Check again/));
+    expect(read.mock.lastCall?.[1]).toEqual({ language: "en" });
+    expect(screen.getByText("Recovered analysis")).toBeTruthy();
+    expect(screen.queryByText(/Could not confirm/)).toBeNull();
+    expect(request).toHaveBeenCalledTimes(1);
   });
   it("rechecks the same English result without posting when a deep link GET fails", async () => {
     read.mockRejectedValueOnce(new Error("offline"));
@@ -459,6 +506,10 @@ describe("AI match companion", () => {
     });
     expect(signal?.aborted).toBe(true);
     expect(screen.getByText(/ยืนยันคำขอวิเคราะห์ไม่ได้/)).toBeTruthy();
+    expect(screen.queryByText("วิเคราะห์เกมนี้")).toBeNull();
+    await fireEvent.press(screen.getByText(/ตรวจสอบผลอีกครั้ง/));
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(screen.getByText("ยังไม่มีบทวิเคราะห์ในภาษานี้")).toBeTruthy();
     expect(request).toHaveBeenCalledTimes(1);
     await fireEvent.press(screen.getByText("วิเคราะห์เกมนี้"));
     expect(request).toHaveBeenCalledTimes(2);

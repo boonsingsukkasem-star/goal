@@ -38,9 +38,13 @@ export function AiFeedback({
       : "วิเคราะห์ไม่สำเร็จ ลองส่งคำขอใหม่อีกครั้ง",
     timeout: en ? "Analysis is taking longer than usual." : "การวิเคราะห์ใช้เวลานานกว่าปกติ",
     read: en ? "Could not load the result." : "โหลดผลวิเคราะห์ไม่ได้ชั่วคราว",
-    request: en
-      ? "Could not confirm your request. Please try again."
-      : "ยืนยันคำขอวิเคราะห์ไม่ได้ กรุณาลองอีกครั้ง",
+    request: match
+      ? en
+        ? "Could not confirm your request."
+        : "ยืนยันคำขอวิเคราะห์ไม่ได้"
+      : en
+        ? "Could not confirm your request. Please try again."
+        : "ยืนยันคำขอวิเคราะห์ไม่ได้ กรุณาลองอีกครั้ง",
   };
   if (issue === "expired")
     return (
@@ -58,7 +62,7 @@ export function AiFeedback({
         </Text>
       )}
       {issue &&
-        (issue === "timeout" || issue === "read" ? (
+        (issue === "timeout" || issue === "read" || (match && issue === "request") ? (
           <Pressable accessibilityRole="button" onPress={retry}>
             <Text className="mt-4 font-body-thai text-primary">
               {messages[issue]}
