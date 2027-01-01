@@ -142,6 +142,24 @@ describe("OpenAiFootballService", () => {
     });
   });
 
+  it.each(["player", "team"] as const)(
+    "anchors %s comparisons to the original request date even on a delayed worker",
+    async (entityType) => {
+      const service = new OpenAiFootballService({ get: () => undefined } as never);
+      const parse = vi.fn().mockResolvedValue({ output_parsed: null });
+      Object.assign(service, { client: { responses: { parse } } });
+      const asOf = "2027-01-01T04:20:50.000Z";
+      const left = { recentFixtures: [{ startsAt: "2026-12-19T12:30:00.000Z", stateCode: "FT" }] };
+      await expect(service.compareEntities(entityType, left, {}, "th", asOf)).rejects.toThrow(
+        "no structured result",
+      );
+      const request = parse.mock.calls[0]![0];
+      expect(JSON.parse(request.input)).toEqual({ entityType, left, right: {}, asOf });
+      expect(request.instructions).toContain("asOf");
+      expect(request.instructions).toContain("FT, AET and PEN");
+    },
+  );
+
   it("fails closed when the provider omits a parsed structured result", async () => {
     const config = {
       get: vi.fn((key: keyof Environment) => {

@@ -35,7 +35,7 @@ import { AI_MATCH_PROMPT_VERSION } from "./match-prompt";
 import { OpenAiFootballService } from "./openai-football.service";
 
 export const AI_MAX_DELIVERIES = 8;
-export const AI_COMPARE_PROMPT_VERSION = "entity-compare-v2";
+export const AI_COMPARE_PROMPT_VERSION = "entity-compare-v3";
 type DataRow = Record<string, unknown>;
 
 // Public match reads and private comparisons never expose provider or account details.
@@ -76,6 +76,7 @@ const comparisonPlayer = footballPlayerProfileSchema.extend({
   recentFixtures: z.array(
     footballPlayerProfileSchema.shape.recentFixtures.element
       .extend({
+        stateCode: z.string().nullable().optional(),
         statistics: comparisonStats.optional(),
       })
       .transform(({ statistics, ...fixture }) => {
@@ -337,23 +338,29 @@ export class AiAnalysisService {
     // sheet is not necessarily an appearance, and missing metrics are not zero.
     const { data, error } = await this.supabase
       .getClient()
-      .from("football_fixture_player_statistics")
-      .select("fixture_id,team_id,player_id,statistics")
-      .in("player_id", [leftId, rightId])
-      .in("fixture_id", fixtureIds);
+      // Keep the fixture even if a player appears only in lineups or events.
+      .from("football_fixtures")
+      .select(
+        "id,state_code,players:football_fixture_player_statistics(team_id,player_id,statistics)",
+      )
+      .in("players.player_id", [leftId, rightId])
+      .in("id", fixtureIds);
     if (error) throw new ServiceUnavailableException("Player comparison statistics unavailable");
     return profiles.map((profile) =>
       comparisonPlayer.parse({
         ...profile,
         recentFixtures: profile.recentFixtures.map((fixture) => {
-          const row = data?.find(
-            (item) =>
-              item.fixture_id === fixture.fixtureId &&
-              item.team_id === fixture.teamId &&
-              item.player_id === profile.player.id,
+          const game = data?.find((item) => item.id === fixture.fixtureId);
+          const row = game?.players.find(
+            (item: { team_id: number; player_id: number }) =>
+              item.team_id === fixture.teamId && item.player_id === profile.player.id,
           );
           const stats = comparisonStats.safeParse(row?.statistics?.[0]);
-          return stats.success ? { ...fixture, statistics: stats.data } : fixture;
+          return {
+            ...fixture,
+            stateCode: game?.state_code ?? null,
+            ...(stats.success && { statistics: stats.data }),
+          };
         }),
       }),
     );
@@ -417,6 +424,7 @@ export class AiAnalysisService {
       schema.parse(claim.left_snapshot),
       schema.parse(claim.right_snapshot),
       job.language,
+      job.requestedAt,
     );
   }
 

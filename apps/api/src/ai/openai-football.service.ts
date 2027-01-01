@@ -83,6 +83,7 @@ export class OpenAiFootballService {
     left: unknown,
     right: unknown,
     language: AiLanguage,
+    asOf: string,
   ): Promise<{
     content: AiCompareContent;
     inputTokens: number;
@@ -91,10 +92,11 @@ export class OpenAiFootballService {
   }> {
     if (!this.client) throw new ServiceUnavailableException("AI comparison is not configured");
     const response = await this.client.responses.parse({
-      input: JSON.stringify({ entityType, left, right }),
+      input: JSON.stringify({ entityType, left, right, asOf }),
       instructions: [
         "You are GOAL's evidence-grounded football comparison analyst.",
         "Use only the canonical profile and fixture facts in the input; never invent statistics.",
+        "Use asOf as the reference time in UTC. Player recentFixtures are historical or in progress. Never call them future matches. FT, AET and PEN in stateCode or state.code indicate finished matches. If status is missing, distinguish past kickoff from unconfirmed completion. Team fixtures may include scheduled matches.",
         "A lineup entry alone does not prove minutes played. Treat missing or null figures as unknown, not zero. Distinguish live or future fixtures from final results.",
         "Exclude unused substitutes from appearances and performance averages. A confirmed substitute may play less than a minute. Do not infer an appearance from an unknown role with no playing evidence.",
         "Compare the left entity with the right entity across useful football dimensions.",

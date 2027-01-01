@@ -177,7 +177,14 @@ describe("AI comparisons", () => {
       },
     ];
     const stats = { select: vi.fn().mockReturnThis(), in: vi.fn() };
-    stats.in.mockReturnValueOnce(stats).mockResolvedValueOnce({ data: rows, error: null });
+    stats.in.mockReturnValueOnce(stats).mockResolvedValueOnce({
+      data: [
+        { id: 70, state_code: "FT", players: rows.filter((row) => row.fixture_id === 70) },
+        { id: 69, state_code: "AET", players: rows.filter((row) => row.fixture_id === 69) },
+        { id: 68, state_code: "2H", players: rows.filter((row) => row.fixture_id === 68) },
+      ],
+      error: null,
+    });
     const rpc = vi.fn().mockResolvedValue({
       data: [{ comparison_id: comparisonId, comparison_status: "queued", quota_remaining: 3 }],
       error: null,
@@ -200,6 +207,11 @@ describe("AI comparisons", () => {
     const response = await service.requestComparison(input, principal);
     expect(response).toEqual({ comparisonId, status: "queued", quotaRemaining: 3 });
     const reservation = rpc.mock.calls[0]![1];
+    expect(reservation.p_prompt_version).toBe("entity-compare-v3");
+    expect(
+      reservation.p_left_snapshot.recentFixtures.map((f: { stateCode: string }) => f.stateCode),
+    ).toEqual(["FT", "AET", "2H"]);
+    expect(reservation.p_right_snapshot.recentFixtures[1].stateCode).toBe("AET");
     expect(reservation.p_left_snapshot.recentFixtures[1]).not.toHaveProperty("statistics");
     expect(reservation.p_left_snapshot.recentFixtures[2].statistics).toMatchObject({
       games: { minutes: 0, rating: null },
@@ -239,7 +251,7 @@ describe("AI comparisons", () => {
         generationId: "generation",
         sourceFingerprint: "fingerprint",
         schemaVersion: 1,
-        requestedAt: new Date().toISOString(),
+        requestedAt: "2027-01-01T04:20:50.000Z",
         correlationId: "correlation",
       },
       { deliveryCount: 1, messageId: "message" },
@@ -249,6 +261,7 @@ describe("AI comparisons", () => {
       reservation.p_left_snapshot,
       reservation.p_right_snapshot,
       "th",
+      "2027-01-01T04:20:50.000Z",
     );
     expect(rpc).toHaveBeenCalledWith(
       "finish_ai_job_v2",
