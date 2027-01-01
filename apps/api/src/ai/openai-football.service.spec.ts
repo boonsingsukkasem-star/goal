@@ -92,6 +92,7 @@ describe("OpenAiFootballService", () => {
     ).resolves.toMatchObject({ content, inputTokens: 120, outputTokens: 80 });
     expect(parse).toHaveBeenCalledWith(
       expect.objectContaining({
+        instructions: expect.stringContaining("momentum.intensity is an integer from 0 to 100"),
         model: "gpt-5.6-sol",
         reasoning: { effort: "low" },
         store: false,

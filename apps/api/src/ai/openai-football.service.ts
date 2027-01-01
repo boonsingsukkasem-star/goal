@@ -50,6 +50,8 @@ export class OpenAiFootballService {
         "If evidence is sparse, lower confidence and explicitly say what cannot be concluded.",
         `Write all reader-facing text in ${language === "th" ? "Thai" : "English"}.`,
         "Momentum must cite event timing and may explain the supplied GOAL attacking-activity trend (a heuristic, not a probability); ratings must be explainable from listed events and lineup data.",
+        "momentum.intensity is an integer from 0 to 100 for the named team's attacking intensity at the cited minute. Use 0 for no pressure, 50 for moderate pressure and 100 for exceptional sustained pressure. It is an AI assessment, separate from player ratings and measured GOAL activity.",
+        "Use only a participant team ID or null for a neutral observation. Omit unsupported observations and return an empty momentum array if no timed evidence is present.",
         "Never invent xG or turn attacking-activity scores into goal probabilities. If xG is absent, explain only the supplied shots, events and other statistics.",
         "Return exactly the requested structured output.",
       ].join(" "),

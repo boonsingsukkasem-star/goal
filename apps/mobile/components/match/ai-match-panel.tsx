@@ -1,4 +1,8 @@
-import { matchPlayerRatings, type FootballFixtureDetail } from "@goal-app/contracts";
+import {
+  matchAiMomentum,
+  matchPlayerRatings,
+  type FootballFixtureDetail,
+} from "@goal-app/contracts";
 import { authHref, playerHref } from "@/lib/football-links";
 import { semanticColors } from "@goal-app/design-tokens";
 import { Link } from "expo-router";
@@ -12,7 +16,7 @@ import { AiFeedback } from "@/components/ai-feedback";
 import { aiTimestamp, useAiResult, useAiSubmission } from "@/lib/use-ai-result";
 
 type MatchTarget = {
-  fixture?: Pick<FootballFixtureDetail, "lineups" | "events">;
+  fixture?: Pick<FootballFixtureDetail, "lineups" | "events" | "participants">;
   fixtureId: number;
   language?: "th" | "en";
   analysisId?: string;
@@ -54,6 +58,7 @@ function MatchAnalysis({
   const post = useAiSubmission(ai.issue);
   const busy = post.submitting || ai.pending;
   const analysis = ai.result?.analysis ?? ai.lastCompleted?.analysis;
+  const observations = matchAiMomentum(fixture?.participants ?? [], analysis?.momentum ?? []);
   const ratings = fixture && analysis ? matchPlayerRatings(fixture, analysis.playerRatings) : [];
   const missingLink =
     target &&
@@ -231,25 +236,30 @@ function MatchAnalysis({
               </Text>
             ))}
           </View>
-          {analysis.momentum.length > 0 && (
+          {observations.length > 0 && (
             <View className="rounded-md border border-border p-5">
               <Text className="font-headline-thai text-2xl text-foreground">
                 {en ? "Momentum timeline" : "โมเมนตัมของเกม"}
               </Text>
-              {analysis.momentum.map((point) => (
-                <View className="mt-4 flex-row gap-3" key={`${point.minute}-${point.explanation}`}>
-                  <Text className="w-10 font-label text-accent">{point.minute}&apos;</Text>
-                  <View className="flex-1">
+              <Text className="mt-1 font-body-thai text-xs leading-5 text-muted">
+                {en
+                  ? "AI intensity out of 100, separate from xG."
+                  : "ความเข้มข้นของเกมจาก AI เต็ม 100 คะแนน แยกจากค่า xG"}
+              </Text>
+              {observations.map((point) => (
+                <View className="mt-4 gap-2" key={point.key}>
+                  <Text className="font-body-thai text-sm text-accent">{point.label}</Text>
+                  {point.intensity !== null && (
                     <View className="h-1.5 rounded-full bg-background">
                       <View
                         className="h-1.5 rounded-full bg-accent"
                         style={{ width: `${point.intensity}%` }}
                       />
                     </View>
-                    <Text className="mt-2 font-body-thai text-xs leading-5 text-muted">
-                      {point.explanation}
-                    </Text>
-                  </View>
+                  )}
+                  <Text className="font-body-thai text-xs leading-5 text-muted">
+                    {point.explanation}
+                  </Text>
                 </View>
               ))}
             </View>

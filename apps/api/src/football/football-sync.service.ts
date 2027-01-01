@@ -4,6 +4,7 @@ import { Inject, Injectable, Logger, ServiceUnavailableException } from "@nestjs
 import { ConfigService } from "@nestjs/config";
 import type { QueueJobData } from "@goal-app/jobs";
 
+import { AI_MATCH_PROMPT_VERSION } from "../ai/match-prompt";
 import { SupabaseAdminService } from "../auth/supabase-admin.service";
 import type { Environment } from "../config/environment";
 import { AiOutboxService } from "../platform/queue/ai-outbox.service";
@@ -874,7 +875,7 @@ export class FootballSyncService {
         p_fixture_id: fixtureId,
         p_input_snapshot: snapshot,
         p_language: "th",
-        p_prompt_version: "match-companion-v1",
+        p_prompt_version: AI_MATCH_PROMPT_VERSION,
         p_trigger_key: triggerKey,
       });
       if (result.error?.code === "P0003" && attempt === 0) continue;

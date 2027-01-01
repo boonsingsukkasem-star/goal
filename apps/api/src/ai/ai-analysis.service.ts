@@ -31,10 +31,10 @@ import { FootballReadService } from "../football/football-read.service";
 import { AiOutboxService } from "../platform/queue/ai-outbox.service";
 import { NotificationsService } from "../notifications/notifications.service";
 import { sanitizeAiJobError } from "./ai-job-error";
+import { AI_MATCH_PROMPT_VERSION } from "./match-prompt";
 import { OpenAiFootballService } from "./openai-football.service";
 
 export const AI_MAX_DELIVERIES = 8;
-export const AI_MATCH_PROMPT_VERSION = "match-companion-v1";
 export const AI_COMPARE_PROMPT_VERSION = "entity-compare-v1";
 type DataRow = Record<string, unknown>;
 

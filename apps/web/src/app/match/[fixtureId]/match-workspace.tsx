@@ -15,13 +15,14 @@ import {
   hasConfirmedKickoff,
   matchEventText,
   matchMinute,
+  matchStatistics,
   matchStateName,
   matchTime,
   savedScoreLabel,
   shootoutLabel,
   leagueLabel,
 } from "@goal-app/config";
-import { matchPlayerRatings, type AiLanguage } from "@goal-app/contracts";
+import { matchAiMomentum, matchPlayerRatings, type AiLanguage } from "@goal-app/contracts";
 import {
   Activity,
   Brain as BrainCircuit,
@@ -80,17 +81,6 @@ function findFormation(fixture: FootballFixtureDetail, teamId?: number) {
   return fixture.formations.find((formation) => formation.teamId === teamId)?.formation ?? "–";
 }
 
-function findExpectedGoals(fixture: FootballFixtureDetail, teamId?: number) {
-  if (!teamId) return null;
-  const statistic = fixture.statistics.find((item) => {
-    const identity = `${item.typeCode ?? ""} ${item.typeName ?? ""}`
-      .replaceAll("_", " ")
-      .toLowerCase();
-    return item.teamId === teamId && /(^|\s)xg($|\s)|expected goals/.test(identity);
-  });
-  return statistic?.value ?? null;
-}
-
 function formatStatus(fixture: FootballFixtureDetail, en: boolean) {
   if (fixture.scoreObservedAt) return matchStateName(null, en);
   if (
@@ -127,8 +117,9 @@ export function MatchHero({
 }) {
   const { away, home } = getTeams(fixture);
   const penalties = shootoutLabel(fixture, en);
-  const homeXg = findExpectedGoals(fixture, home?.id);
-  const awayXg = findExpectedGoals(fixture, away?.id);
+  const xg = matchStatistics(fixture.statistics).get("xG")?.values;
+  const homeXg = home ? (xg?.get(home.id) ?? null) : null;
+  const awayXg = away ? (xg?.get(away.id) ?? null) : null;
 
   return (
     <Card className="goal-ai-mesh relative overflow-hidden shadow-[2px_2px_0_0_#000]">
@@ -837,16 +828,7 @@ function LineupsPanel({ fixture, en }: { fixture: FootballFixtureDetail; en: boo
 
 function StatsPanel({ fixture, en }: { fixture: FootballFixtureDetail; en: boolean }) {
   const { away, home } = getTeams(fixture);
-  const groups = new Map<string, { label: string; values: Map<number, number | string | null> }>();
-  for (const statistic of fixture.statistics) {
-    const key = statistic.typeCode ?? String(statistic.typeId);
-    const group = groups.get(key) ?? {
-      label: statistic.typeName ?? statistic.typeCode ?? `Statistic ${statistic.typeId}`,
-      values: new Map(),
-    };
-    group.values.set(statistic.teamId, statistic.value);
-    groups.set(key, group);
-  }
+  const groups = matchStatistics(fixture.statistics);
 
   return (
     <Card className="my-6">
@@ -973,14 +955,19 @@ function MomentumChart({
   fixture: FootballFixtureDetail;
 }) {
   const { away, home } = getTeams(fixture);
+  const observations = matchAiMomentum(fixture.participants, analysis?.momentum ?? []);
+  const verified = fixture.momentum.filter(
+    (point) => point.teamId === home?.id || point.teamId === away?.id,
+  );
+  if (!verified.length && !observations.length) return null;
   const duration = Math.max(
     fixture.lengthMinutes ?? 90,
     fixture.elapsed ?? 0,
-    ...fixture.momentum.map((point) => point.minute + (point.extraMinute ?? 0)),
+    ...verified.map((point) => point.minute + (point.extraMinute ?? 0)),
     90,
   );
-  const momentum = fixture.momentum.map((point) => ({
-    explanation: `${en ? "Attacking momentum" : "โมเมนตัมเกมรุก"} ${point.value.toFixed(0)} / 100`,
+  const momentum = verified.map((point) => ({
+    label: `${matchMinute(point.minute, point.extraMinute)} · ${point.teamId === home?.id ? home.name : away?.name} · ${point.value.toFixed(0)}/100`,
     intensity: Math.min(100, Math.max(0, point.value)),
     key: `momentum-${point.id}`,
     minute: point.minute + (point.extraMinute ?? 0),
@@ -1004,7 +991,7 @@ function MomentumChart({
           {en ? "Attacking momentum" : "โมเมนตัมเกมรุก"}
         </CardTitle>
         <span className="font-label text-[0.6rem] tracking-[0.08em] text-muted-foreground uppercase">
-          GOAL · {en ? "Estimated from match statistics" : "คะแนนประมาณการจากสถิติ"}
+          {points.length > 0 ? (en ? "GOAL · Match statistics" : "GOAL · สถิติการแข่งขัน") : "AI"}
         </span>
       </CardHeader>
       <CardContent className="p-5">
@@ -1031,7 +1018,9 @@ function MomentumChart({
                       key={point.key}
                       r="7"
                       vectorEffect="non-scaling-stroke"
-                    />
+                    >
+                      <title>{point.label}</title>
+                    </circle>
                   ))}
                 </svg>
               </div>
@@ -1044,39 +1033,32 @@ function MomentumChart({
               <span>HT</span>
               <span>{duration}&apos;</span>
             </div>
+            <p className="mt-3 text-xs text-muted-foreground">
+              {en
+                ? "This score tracks changes in shots, shots on target and corners. It does not measure xG or scoring probability. Gaps indicate insufficient data."
+                : "คะแนนจากการเปลี่ยนแปลงจำนวนยิง ยิงตรงกรอบ และเตะมุม ไม่ใช่โอกาสทำประตูหรือ xG จุดที่ขาดหายหมายถึงไม่มีข้อมูลเพียงพอ"}
+            </p>
           </div>
-        ) : (
-          <StatePanel
-            className="min-h-32 border-0"
-            icon={Zap}
-            title={
-              en
-                ? "Not enough data to estimate momentum"
-                : "ยังไม่มีสถิติต่อเนื่องเพียงพอคำนวณโมเมนตัม"
-            }
-            description={
-              en
-                ? "Momentum requires at least two match updates close together."
-                : "ต้องมีสถิติอย่างน้อยสองช่วงเวลาระหว่างการแข่งขัน การอัปเดตห่างกันมากจะไม่สร้างค่าประมาณ"
-            }
-          />
-        )}
-        <p className="mt-3 text-xs text-muted-foreground">
-          {en
-            ? "This score tracks changes in shots, shots on target and corners. It does not measure xG or scoring probability. Gaps indicate insufficient data."
-            : "คะแนนจากการเปลี่ยนแปลงจำนวนยิง ยิงตรงกรอบ และเตะมุม ไม่ใช่โอกาสทำประตูหรือ xG จุดที่ขาดหายหมายถึงไม่มีข้อมูลเพียงพอ"}
-        </p>
-        {analysis?.momentum.length ? (
-          <ul
-            className="mt-3 space-y-2 text-sm text-muted-foreground"
-            aria-label={en ? "AI observations" : "ข้อสังเกตจาก AI"}
-          >
-            {analysis.momentum.map((point, index) => (
-              <li key={index}>
-                AI · {point.minute}′ {point.explanation}
-              </li>
-            ))}
-          </ul>
+        ) : null}
+        {observations.length ? (
+          <>
+            <p className="mt-3 text-xs text-muted-foreground">
+              {en
+                ? "AI intensity out of 100, separate from xG."
+                : "ความเข้มข้นของเกมจาก AI เต็ม 100 คะแนน แยกจากค่า xG"}
+            </p>
+            <ul
+              className="mt-3 space-y-2 text-sm text-muted-foreground"
+              aria-label={en ? "AI observations" : "ข้อสังเกตจาก AI"}
+            >
+              {observations.map((point) => (
+                <li key={point.key}>
+                  <span className="block font-medium text-primary">AI · {point.label}</span>
+                  {point.explanation}
+                </li>
+              ))}
+            </ul>
+          </>
         ) : null}
       </CardContent>
     </Card>
@@ -1292,12 +1274,13 @@ function AiLiveFeed({
 }) {
   const messages = aiMessages[en ? "en" : "th"];
   const items = [
-    ...(analysis?.momentum.map((point) => ({
-      key: `ai-${point.minute}-${point.explanation}`,
+    ...matchAiMomentum(fixture.participants, analysis?.momentum ?? []).map((point) => ({
+      key: point.key,
+      label: point.label,
       kind: "ai" as const,
       minute: point.minute,
       text: point.explanation,
-    })) ?? []),
+    })),
     ...fixture.events.map((event) => {
       const { title, detail } = matchEventText(event, fixture.participants, en);
       return {
@@ -1346,7 +1329,7 @@ function AiLiveFeed({
                   {item.kind === "ai" ? (
                     <>
                       <p className="font-label text-[0.6rem] tracking-[0.1em] text-primary uppercase">
-                        {item.minute}&apos; · Momentum shift
+                        AI · {item.label}
                       </p>
                       <p className="mt-2 text-sm leading-6">{item.text}</p>
                     </>

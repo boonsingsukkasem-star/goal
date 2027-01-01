@@ -317,6 +317,34 @@ describe("AI match companion", () => {
     expect(screen.queryByText(/ไม่พบบทวิเคราะห์ที่อ้างถึง/)).toBeNull();
     expect(request).not.toHaveBeenCalled();
   });
+  it("shows AI momentum scores only for verified teams in minute order", async () => {
+    const team = { id: 19, name: "United", imageUrl: null, shortCode: null, founded: null };
+    const participants = [
+      { location: "away" as const, team: { ...team, id: 22, name: "City" }, winner: null },
+      { location: "home" as const, team, winner: null },
+    ];
+    const momentum = [
+      { minute: 75, intensity: 84, teamId: 22, explanation: "Late surge" },
+      { minute: 10, intensity: 0, teamId: 19, explanation: "Slow start" },
+      { minute: 50, intensity: 98, teamId: 444, explanation: "Unconfirmed side" },
+      { minute: 51, intensity: 44, teamId: null, explanation: "Midfield reset" },
+    ];
+    fixture.mockResolvedValueOnce({ ...match(42), participants });
+    read.mockResolvedValueOnce({
+      ...empty,
+      status: "completed",
+      analysis: { ...previous, language: "en", momentum },
+    });
+    const screen = await renderRouter(matchRoutes, { initialUrl: "/match/42?tab=ai&language=en" });
+    expect(screen.getByText("10′ · United · 0/100")).toBeTruthy();
+    expect(screen.getByText("75′ · City · 84/100")).toBeTruthy();
+    expect(screen.getByText("Unconfirmed side")).toBeTruthy();
+    expect(screen.getByText("Midfield reset")).toBeTruthy();
+    expect(screen.queryByText(/98\/100|44\/100/)).toBeNull();
+    const output = JSON.stringify(screen.toJSON());
+    expect(output.indexOf("Slow start")).toBeLessThan(output.indexOf("Late surge"));
+    expect(request).not.toHaveBeenCalled();
+  });
   it("links every verified AI rating to the player in the match language", async () => {
     const lineups = Array.from({ length: 11 }, (_, i) => ({
       teamId: 7,

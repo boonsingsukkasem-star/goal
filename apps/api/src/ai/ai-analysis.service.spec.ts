@@ -263,6 +263,7 @@ describe("AiAnalysisService reservations", () => {
       expect.objectContaining({
         p_expected_source_updated_at: "2026-08-16T04:00:00.000Z",
         p_fixture_id: 42,
+        p_prompt_version: "match-companion-v2",
         p_input_snapshot: { id: 42 },
       }),
     );

@@ -646,6 +646,34 @@ export function matchEventText(
   return { title, detail };
 }
 
+type MatchStatistic = {
+  typeCode: string | null;
+  typeName: string | null;
+  typeId: number;
+  teamId: number;
+  value: number | string | null;
+};
+
+// Exact aliases only. "Expected goals against" and "Expected goals on target"
+// are separate metrics and cannot substitute for a team's xG.
+export function matchStatistics(rows: readonly MatchStatistic[]) {
+  const groups = new Map<string, { label: string; values: Map<number, number | string | null> }>();
+  for (const row of rows) {
+    const xg = [row.typeCode, row.typeName].some((name) =>
+      /^(xg|expected[ _-]+goals)$/i.test(name?.trim() ?? ""),
+    );
+    const key = xg ? "xG" : (row.typeCode ?? String(row.typeId));
+    const group = groups.get(key) ?? {
+      label: xg ? "xG" : (row.typeName ?? row.typeCode ?? `Statistic ${row.typeId}`),
+      values: new Map<number, number | string | null>(),
+    };
+    const value = typeof row.value === "string" ? row.value.trim() || null : row.value;
+    if (value !== null || !group.values.has(row.teamId)) group.values.set(row.teamId, value);
+    groups.set(key, group);
+  }
+  return groups;
+}
+
 export function matchMinute(minute: number | null, extra: number | null) {
   return minute == null ? "–" : String(minute) + (extra ? "+" + extra : "") + "′";
 }

@@ -5,6 +5,7 @@ import {
   eventCheckLabel,
   matchEventText,
   matchMinute,
+  matchStatistics,
 } from "@goal-app/config";
 import { Link } from "expo-router";
 import { Text, View } from "react-native";
@@ -66,7 +67,7 @@ export function MatchData({
   const formation = new Map(fixture.formations.map((item) => [item.teamId, item.formation]));
   const teamName = new Map(fixture.participants.map(({ team }) => [team.id, team.name]));
   const momentum = fixture.momentum
-    .slice()
+    .filter((point) => teamName.has(point.teamId))
     .sort(
       (left, right) =>
         right.minute - left.minute ||
@@ -74,20 +75,7 @@ export function MatchData({
         right.id - left.id,
     )
     .slice(0, 12);
-  const stats = new Map<string, { label: string; values: Map<number, number | string | null> }>();
-  for (const item of fixture.statistics) {
-    const key = item.typeCode ?? String(item.typeId);
-    const group = stats.get(key) ?? {
-      label:
-        /^(expected[ _]goals|xg)$/i.test(item.typeCode ?? "") ||
-        /^(expected[ _]goals|xg)$/i.test(item.typeName ?? "")
-          ? "xG"
-          : (item.typeName ?? item.typeCode ?? `Statistic ${item.typeId}`),
-      values: new Map(),
-    };
-    group.values.set(item.teamId, item.value);
-    stats.set(key, group);
-  }
+  const stats = matchStatistics(fixture.statistics);
   const lineups = (
     <View className="mt-4 border border-border bg-surface p-4">
       <Text
@@ -288,8 +276,8 @@ export function MatchData({
           </Text>
           <Text className="mt-1 font-body-thai text-xs text-muted">
             {en
-              ? "Latest momentum based on recorded match data."
-              : "โมเมนตัมล่าสุดจากข้อมูลการแข่งขันจริง"}
+              ? "Based on changes in shots, shots on target and corners. This score is separate from xG."
+              : "คำนวณจากการเปลี่ยนแปลงจำนวนยิง ยิงตรงกรอบ และเตะมุม แยกจากค่า xG"}
           </Text>
           <View className="mt-4 gap-2">
             {momentum.map((point) => (
@@ -301,9 +289,11 @@ export function MatchData({
                   {matchMinute(point.minute, point.extraMinute)}
                 </Text>
                 <Text className="flex-1 font-body-thai text-sm text-foreground">
-                  {teamName.get(point.teamId) ?? `Team ${point.teamId}`}
+                  {teamName.get(point.teamId)}
                 </Text>
-                <Text className="font-headline text-xl text-primary">{point.value.toFixed(2)}</Text>
+                <Text className="font-headline text-xl text-primary">
+                  {point.value.toFixed(0)}/100
+                </Text>
               </View>
             ))}
           </View>

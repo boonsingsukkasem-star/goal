@@ -52,6 +52,34 @@ function Player() {
 }
 const routes = { index: Details, "player/[playerId]": Player };
 describe("match data", () => {
+  it("groups both xG aliases while separating other metrics and identifying momentum", async () => {
+    const team = { id: 19, name: "United", imageUrl: null, shortCode: null, founded: null };
+    const participants = [
+      { location: "away" as const, team: { ...team, id: 22, name: "City" }, winner: null },
+      { location: "home" as const, team, winner: null },
+    ];
+    const statistics = [
+      {
+        teamId: 19,
+        typeId: 4,
+        typeCode: "EXPECTED_GOALS_AGAINST",
+        typeName: "Expected goals against",
+        value: "1.09",
+      },
+      { teamId: 22, typeId: 2, typeCode: "XG", typeName: "xG", value: "1.80" },
+      { teamId: 19, typeId: 3, typeCode: "EXPECTED_GOALS", typeName: "Expected Goals", value: 0 },
+    ];
+    const point = { id: 1, teamId: 22, minute: 45, extraMinute: 1, periodId: 1, value: 62 };
+    const momentum = [point, { ...point, id: 2, teamId: 333, value: 77 }];
+    const detail = { ...fixture, participants, statistics, momentum };
+    const screen = await renderRouter({ index: () => <MatchData en fixture={detail} /> });
+    expect(screen.getByText("xG")).toBeTruthy();
+    expect(screen.getByText("1.80")).toBeTruthy();
+    expect(screen.getByText("0")).toBeTruthy();
+    expect(screen.getByText("Expected goals against")).toBeTruthy();
+    expect(screen.getByText("62/100")).toBeTruthy();
+    expect(screen.queryByText("Team 333")).toBeNull();
+  });
   it("dates the event snapshot separately from the updated score in English", async () => {
     const screen = await renderRouter({
       ...routes,

@@ -210,6 +210,40 @@ it("opens a notified English analysis directly and preserves the exact destinati
   expect(api.request).not.toHaveBeenCalled();
 });
 
+it("shows AI momentum in time order with verified teams and no fabricated scores", async () => {
+  const team = { id: 19, name: "United", imageUrl: null, shortCode: null, founded: null };
+  const participants = [
+    { location: "away" as const, team: { ...team, id: 22, name: "City" }, winner: null },
+    { location: "home" as const, team, winner: null },
+  ];
+  const momentum = [
+    { minute: 75, intensity: 84, teamId: 22, explanation: "Late surge" },
+    { minute: 10, intensity: 0, teamId: 19, explanation: "Slow start" },
+    { minute: 50, intensity: 98, teamId: 444, explanation: "Unconfirmed side" },
+    { minute: 51, intensity: 44, teamId: null, explanation: "Midfield reset" },
+  ];
+  await act(async () =>
+    root.render(
+      <MatchWorkspace
+        fixture={{ ...fixture, participants }}
+        initialAi={{ ...enDone, analysis: { ...enDone.analysis, momentum } }}
+        initialTab="ai"
+        language="en"
+      />,
+    ),
+  );
+  const observations = document.querySelector('[aria-label="AI observations"]')!;
+  const rows = Array.from(observations.querySelectorAll("li"), (row) => row.textContent);
+  expect(rows[0]).toContain("10′ · United · 0/100");
+  expect(rows[1]).toContain("Unconfirmed side");
+  expect(rows[2]).toContain("Midfield reset");
+  expect(rows[3]).toContain("75′ · City · 84/100");
+  expect(document.body.textContent).not.toMatch(
+    /98\/100|44\/100|Not enough data to estimate momentum/,
+  );
+  expect(document.body.textContent?.match(/City · 84\/100/g)).toHaveLength(2);
+  expect(api.request).not.toHaveBeenCalled();
+});
 it("shows key moments and all verified AI ratings linked to the English profiles", async () => {
   const lineups = Array.from({ length: 11 }, (_, i) => ({
     teamId: 7,

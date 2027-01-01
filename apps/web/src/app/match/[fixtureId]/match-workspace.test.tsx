@@ -115,6 +115,39 @@ describe("match presentation", () => {
     );
     expect(html).toMatch(/data-state="active"[^>]*id="[^"]*-trigger-lineups"/);
   });
+  it("separates xG against and labels measured momentum with its real participant", () => {
+    const team = { id: 19, name: "United", imageUrl: null, shortCode: null, founded: null };
+    const participants = [
+      { location: "away" as const, team: { ...team, id: 22, name: "City" }, winner: null },
+      { location: "home" as const, team, winner: null },
+    ];
+    const statistics = [
+      {
+        teamId: 19,
+        typeId: 4,
+        typeCode: "EXPECTED_GOALS_AGAINST",
+        typeName: "Expected goals against",
+        value: "1.09",
+      },
+      { teamId: 22, typeId: 2, typeCode: "XG", typeName: "xG", value: "1.80" },
+      { teamId: 19, typeId: 3, typeCode: "EXPECTED_GOALS", typeName: "Expected Goals", value: 0 },
+    ];
+    const point = { id: 1, teamId: 22, minute: 45, extraMinute: 1, periodId: 1, value: 62 };
+    const momentum = [point, { ...point, id: 2, teamId: 333, value: 77 }];
+    const detail = { ...fixture, participants, statistics, momentum };
+    const html = renderToStaticMarkup(createElement(MatchHero, { fixture: detail, en: true }));
+    expect(html).toContain("xG · 0 - 1.80 · API-Football");
+    const chart = renderToStaticMarkup(
+      createElement(MatchWorkspace, {
+        fixture: detail,
+        language: "en",
+        initialAi: null,
+        initialTab: "ai",
+      }),
+    );
+    expect(chart).toContain("45+1′ · City · 62/100");
+    expect(chart.match(/<circle [^>]*vector-effect="non-scaling-stroke"/g)).toHaveLength(1);
+  });
   it("distinguishes a deferred detail check from missing provider xG", () => {
     const limited = {
       ...fixture,

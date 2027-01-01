@@ -514,6 +514,27 @@ export type AiLanguage = z.infer<typeof aiLanguageSchema>;
 export type AiMatchAnalysis = z.infer<typeof aiMatchAnalysisSchema>;
 export type AiMatchAnalysisContent = z.infer<typeof aiMatchAnalysisContentSchema>;
 
+// AI observations can describe a neutral phase or reference an unrelated team.
+// Keep the explanation, but only attach a score to a verified match participant.
+export function matchAiMomentum(
+  participants: ReadonlyArray<{ team: { id: number; name: string } }>,
+  points: AiMatchAnalysisContent["momentum"],
+) {
+  return points
+    .map(({ minute, teamId, intensity, explanation }, index) => {
+      const name = participants.find(({ team }) => team.id === teamId)?.team.name.trim();
+      const scored = name && Number.isInteger(intensity) && intensity >= 0 && intensity <= 100;
+      return {
+        key: `ai-${minute}-${index}`,
+        minute,
+        label: scored ? `${minute}′ · ${name} · ${intensity}/100` : `${minute}′`,
+        intensity: scored ? intensity : null,
+        explanation,
+      };
+    })
+    .sort((left, right) => left.minute - right.minute);
+}
+
 // AI supplies the score and reasons. Only link players whose identity and team
 // are present in the match. A lineup takes precedence over abbreviated event names.
 export function matchPlayerRatings(
