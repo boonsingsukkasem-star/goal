@@ -2,6 +2,36 @@ import { boundedRead as memberRead } from "./bounded-read";
 
 export { memberRead };
 
+export class MemberChangedError extends Error {}
+
+// Resolve the session once and pin its bearer token to the action. A second
+// lookup by the fetcher could otherwise pick up a different signed-in member.
+export async function memberRequest(
+  owner: string | null | undefined,
+  client: {
+    auth: {
+      getSession(): Promise<{
+        data: { session: { user: { id: string }; access_token: string } | null };
+        error: unknown;
+      }>;
+    };
+  } | null,
+  signal?: AbortSignal,
+) {
+  if (!client || !owner) throw new MemberChangedError("No active member");
+  const {
+    data: { session },
+    error,
+  } = await memberRead(signal, () => client.auth.getSession());
+  if (error) throw error;
+  if (!session?.access_token || session.user.id !== owner)
+    throw new MemberChangedError("Member changed");
+  return {
+    headers: { authorization: `Bearer ${session.access_token}` },
+    ...(signal && { signal }),
+  };
+}
+
 export const communitySections = [
   "favorites",
   "follows",

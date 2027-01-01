@@ -5,6 +5,8 @@ import {
   communitySections,
   loadMemberSection,
   memberRead,
+  memberRequest,
+  MemberChangedError,
   type CommunitySection,
   confirmNotificationRead,
   feedAfterRemoval,
@@ -48,6 +50,7 @@ import { Field, FieldContent, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
+import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { useCommunityUser } from "@/components/community/use-community-user";
 
 const preferenceLabels: Array<[keyof NotificationPreferences, string]> = [
@@ -83,7 +86,7 @@ function communitySection() {
 export function CommunityDashboard() {
   const userId = useCommunityUser();
   if (userId === undefined) return <Loading />;
-  if (userId) return <PersonalDashboard key={userId} />;
+  if (userId) return <PersonalDashboard key={userId} userId={userId} />;
   return <GuestDashboard />;
 }
 
@@ -117,7 +120,8 @@ const sectionLabels: Record<CommunitySection, string> = {
   preferences: "การตั้งค่าแจ้งเตือน",
   history: "ประวัติการแจ้งเตือน",
 };
-function PersonalDashboard() {
+function PersonalDashboard({ userId }: { userId: string }) {
+  const ownerRequest = () => memberRequest(userId, createSupabaseBrowserClient());
   const [favorites, setFavorites] = useState<FavoritesResponse["data"]>([]);
   const [follows, setFollows] = useState<MatchFollowsResponse["data"]>([]);
   const [feed, setFeed] = useState<PersonalizedFeedResponse["data"]>([]);
@@ -263,8 +267,14 @@ function PersonalDashboard() {
     setMessage(null);
     try {
       await action();
-    } catch {
-      setMessage({ text: failure, error: true });
+    } catch (error) {
+      setMessage({
+        text:
+          error instanceof MemberChangedError
+            ? "บัญชีที่ใช้งานเปลี่ยนไป กรุณาโหลดหน้าใหม่"
+            : failure,
+        error: true,
+      });
     } finally {
       setBusy(false);
     }
@@ -275,7 +285,7 @@ function PersonalDashboard() {
     options: { notificationsEnabled?: boolean; liveAlertsDuringQuietHours?: boolean },
   ) {
     return run(async () => {
-      const { follow: saved } = await followMatch(follow.fixtureId, options);
+      const { follow: saved } = await followMatch(follow.fixtureId, options, await ownerRequest());
       if (!saved) throw new Error("Missing follow");
       followVersion.current++;
       settle("follows", false);
@@ -308,7 +318,7 @@ function PersonalDashboard() {
       return;
     }
     await run(async () => {
-      setSavedPreferences(await updateNotificationPreferences(changes));
+      setSavedPreferences(await updateNotificationPreferences(changes, await ownerRequest()));
       saveVersion.current++;
       settle("preferences", false);
       setEdits({});
@@ -319,7 +329,7 @@ function PersonalDashboard() {
   async function markRead(item: NotificationHistoryResponse["data"][number]) {
     if (item.readAt) return;
     try {
-      const saved = await markMyNotificationRead(item.id);
+      const saved = await markMyNotificationRead(item.id, await ownerRequest());
       setHistory((current) => confirmNotificationRead(current, saved.id, saved.readAt));
       setMessage((current) => (current?.text === "บันทึกสถานะการอ่านไม่สำเร็จ" ? null : current));
     } catch {
@@ -426,7 +436,11 @@ function PersonalDashboard() {
                   label={favoriteLabel(favorite, false)}
                   onRemove={() =>
                     void run(async () => {
-                      await removeMyFavorite(favorite.entityType, favorite.entityId);
+                      await removeMyFavorite(
+                        favorite.entityType,
+                        favorite.entityId,
+                        await ownerRequest(),
+                      );
                       setFavorites((rows) =>
                         rows.filter(
                           (row) =>
@@ -469,7 +483,7 @@ function PersonalDashboard() {
                       disabled={busy}
                       onClick={() =>
                         void run(async () => {
-                          await unfollowMatch(follow.fixtureId);
+                          await unfollowMatch(follow.fixtureId, await ownerRequest());
                           setFollows((rows) =>
                             rows.filter((row) => row.fixtureId !== follow.fixtureId),
                           );

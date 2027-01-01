@@ -9,6 +9,15 @@ import { canCheer } from "@goal-app/config";
 import { MatchCommunityPanel } from "./match-community-panel";
 import { MatchViewContext } from "./match-view";
 
+vi.mock("@/lib/supabase/client", () => ({
+  createSupabaseBrowserClient: () => ({
+    auth: {
+      getSession: async () => ({
+        data: { session: { user: { id: "fan" }, access_token: "fan-token" } },
+      }),
+    },
+  }),
+}));
 const api = vi.hoisted(() => ({
   user: vi.fn<() => string | null>(() => null),
   follow: vi.fn(),
@@ -38,7 +47,11 @@ describe("MatchCommunityPanel", () => {
           .find((button) => button.textContent === "Follow match")!
           .click(),
       );
-      expect(api.follow).toHaveBeenCalledExactlyOnceWith(42, {});
+      expect(api.follow).toHaveBeenCalledExactlyOnceWith(
+        42,
+        {},
+        { headers: { authorization: "Bearer fan-token" } },
+      );
       expect(host.textContent).toContain("Following ✓");
     } finally {
       act(() => root.unmount());

@@ -2,6 +2,7 @@
 
 import {
   ApiRequestError,
+  memberRequest,
   addMyFavorite,
   listMyFavorites,
   removeMyFavorite,
@@ -10,6 +11,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 
 import type { CatalogFilters } from "@/app/explore/catalog-route";
+import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { footballHref } from "@/lib/football-links";
 import { Button } from "@/components/ui/button";
 import { useCommunityUser } from "./use-community-user";
@@ -48,6 +50,7 @@ export function FavoriteButton({
   return (
     <FavoriteToggle
       key={`${userId}:${entityType}:${entityId}`}
+      userId={userId}
       en={en}
       entityId={entityId}
       entityType={entityType}
@@ -56,10 +59,12 @@ export function FavoriteButton({
 }
 
 function FavoriteToggle({
+  userId,
   en,
   entityId,
   entityType,
 }: {
+  userId: string;
   en: boolean;
   entityId: number;
   entityType: "league" | "player" | "team";
@@ -114,9 +119,10 @@ function FavoriteToggle({
     setFailed(false);
     setFull(false);
     try {
+      const options = await memberRequest(userId, createSupabaseBrowserClient());
       const result = active
-        ? await removeMyFavorite(entityType, entityId)
-        : await addMyFavorite(entityType, entityId);
+        ? await removeMyFavorite(entityType, entityId, options)
+        : await addMyFavorite(entityType, entityId, options);
       setActive(result.active);
     } catch (error) {
       if (error instanceof ApiRequestError && error.code === "FAVORITES_FULL") setFull(true);

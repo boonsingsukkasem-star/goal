@@ -152,6 +152,33 @@ describe("Account identity", () => {
     expect(api.follows.mock.lastCall?.[0].headers.authorization).toBe("Bearer first");
     expect(api.read).toHaveBeenCalledTimes(1);
   });
+  it("keeps the profile language when opening favorites or followed matches", async () => {
+    const fixture = {
+      id: 42,
+      name: "City vs United",
+      participants: [],
+      league: { name: "League" },
+      state: { code: "FT" },
+      isLive: false,
+      homeScore: 0,
+      awayScore: 1,
+    };
+    api.follows.mockResolvedValueOnce({ data: [{ fixtureId: 42, fixture }] });
+    api.favorites.mockResolvedValueOnce({
+      data: ["league", "team", "player"].map((entityType) => ({
+        entityId: 21,
+        entityType,
+        name: "Test " + entityType,
+      })),
+    });
+    await renderAccount("en-US");
+    for (const path of ["league/21", "team/21", "player/21", "match/42"]) {
+      expect(container.querySelector('a[href="/' + path + '?language=en"]')).toBeTruthy();
+    }
+    expect(container.querySelector('[aria-label="Unfollow Test team"]')).toBeTruthy();
+    expect(container.querySelector("main")?.lang).toBe("en");
+    expect(container.textContent).not.toMatch(/[ก-๙]/);
+  });
   it("localizes the profile image label and does not load an unsafe provider URL", async () => {
     const load = vi.spyOn(HTMLImageElement.prototype, "src", "set");
     try {
@@ -324,6 +351,9 @@ describe("Following search", () => {
       const footer = document.querySelector<HTMLAnchorElement>('a[href^="/explore?"]');
       expect(footer?.textContent).toContain(link);
       expect(new URL(footer!.href).searchParams.get("q")).toBe("River & City");
+      expect(new URL(footer!.href).searchParams.get("language")).toBe(
+        locale === "en-US" ? "en" : null,
+      );
       expect(footer?.parentElement?.textContent).toContain(saved);
       expect(footer?.parentElement?.textContent).toContain(missing);
     },
@@ -380,15 +410,42 @@ describe("Following search", () => {
     await renderAccount("en");
     await search("River");
     expect(document.body.textContent).toContain("Search failed");
-    expect(document.querySelector('a[href="/explore?q=River"]')).toBeTruthy();
+    expect(document.querySelector('a[href="/explore?language=en&q=River"]')).toBeTruthy();
     await search("United");
     expect(document.body.textContent).not.toContain("Search failed");
     expect(document.querySelector('[role="option"]')?.textContent).toContain("United");
-    expect(document.querySelector('a[href="/explore?q=River"]')).toBeNull();
+    expect(document.querySelector('a[href="/explore?language=en&q=River"]')).toBeNull();
   });
 });
 
 describe("Account alerts", () => {
+  it.each([
+    ["start", "22:00"],
+    ["end", "07:00"],
+  ])("keeps cleared %s time editable after disabling quiet hours", async (field, original) => {
+    await renderAccount("en-US");
+    const input = container.querySelector<HTMLInputElement>("#quiet-hours-" + field)!;
+    async function setTime(value: string) {
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+          input,
+          value,
+        );
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    }
+    await setTime("");
+    await click(switchFor("Quiet Hours"));
+    expect(input.disabled).toBe(false);
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+    expect(container.textContent).toContain("Enter both times");
+    expect(button("Save preferences").disabled).toBe(true);
+    await setTime(original);
+    await click(button("Save preferences"));
+    expect(api.save).toHaveBeenCalledWith({ quietHoursEnabled: false }, expect.anything());
+    expect(container.textContent).toContain("Notification preferences saved");
+    expect(container.textContent).not.toContain("Enter both times");
+  });
   it("keeps edits through a failed save and sends only changed settings on retry", async () => {
     api.save.mockRejectedValueOnce(new Error("offline"));
     await renderAccount();

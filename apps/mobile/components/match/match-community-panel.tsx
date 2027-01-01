@@ -1,5 +1,5 @@
 import { authHref } from "@/lib/football-links";
-import { ApiRequestError, type FanHeatmapResponse } from "@goal-app/api-client";
+import { ApiRequestError, memberRequest, type FanHeatmapResponse } from "@goal-app/api-client";
 import { canCheer, nextCheerBoundary } from "@goal-app/config";
 import { Link, useIsFocused } from "expo-router";
 import { useEffect, useRef, useState } from "react";
@@ -150,8 +150,8 @@ function FanPanel({
     const heartbeat = setInterval(() => {
       if (!canCheer(startsAt, Date.now())) return;
       const version = revision.current;
-      void goalApi
-        .cheerForMatchTeam(fixtureId, { teamId: selectedTeam }, { signal })
+      void memberRequest(userId, getSupabaseClient(), signal)
+        .then((options) => goalApi.cheerForMatchTeam(fixtureId, { teamId: selectedTeam }, options))
         .then((next) => {
           if (signal.aborted || version !== revision.current) return;
           revision.current += 1;
@@ -186,9 +186,10 @@ function FanPanel({
     setBusy(true);
     setMessage(null);
     try {
+      const options = await memberRequest(userId, getSupabaseClient());
       const result = following
-        ? await goalApi.unfollowMatch(fixtureId)
-        : await goalApi.followMatch(fixtureId, {});
+        ? await goalApi.unfollowMatch(fixtureId, options)
+        : await goalApi.followMatch(fixtureId, {}, options);
       if (version !== followVersion.current) return;
       setFollowing(result.active);
       if (!result.active || !result.follow?.notificationsEnabled) return;
@@ -255,7 +256,11 @@ function FanPanel({
     setCheering(true);
     setMessage(null);
     try {
-      const next = await goalApi.cheerForMatchTeam(fixtureId, { teamId });
+      const next = await goalApi.cheerForMatchTeam(
+        fixtureId,
+        { teamId },
+        await memberRequest(userId, getSupabaseClient()),
+      );
       if (version !== revision.current) return;
       revision.current += 1;
       setHeatmap(next);

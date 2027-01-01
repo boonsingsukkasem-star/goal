@@ -2,6 +2,7 @@
 
 import {
   ApiRequestError,
+  memberRequest,
   cheerForMatchTeam,
   followMatch,
   getMatchFanHeatmap,
@@ -18,6 +19,7 @@ import { useCommunityUser } from "@/components/community/use-community-user";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
+import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { configureGoalBrowserApi } from "@/lib/api-browser";
 import { matchViewHref } from "../match-ai-link";
 import { useMatchView } from "./match-view";
@@ -44,7 +46,7 @@ export function MatchCommunityPanel({
       fixtureId={fixtureId}
       loginNext={target.includes("?") ? encodeURIComponent(target) : target}
       teams={teams}
-      signedIn={Boolean(userId)}
+      userId={userId}
     />
   );
 }
@@ -54,13 +56,13 @@ function FanPanel({
   loginNext,
   startsAt,
   teams,
-  signedIn,
+  userId,
 }: {
   fixtureId: number;
   loginNext: string;
   startsAt: string;
   teams: Team[];
-  signedIn: boolean;
+  userId: string | null | undefined;
 }) {
   const [heatmap, setHeatmap] = useState<FanHeatmapResponse | null>(null);
   const [heatmapError, setHeatmapError] = useState(false);
@@ -93,7 +95,7 @@ function FanPanel({
   }, [startsAt]);
 
   useEffect(() => {
-    if (!signedIn) return;
+    if (!userId) return;
     const controller = new AbortController();
     const { signal } = controller;
     void listMyMatchFollows({ signal })
@@ -104,7 +106,7 @@ function FanPanel({
         if (!signal.aborted) setFollowError(true);
       });
     return () => controller.abort();
-  }, [fixtureId, signedIn, followAttempt]);
+  }, [fixtureId, userId, followAttempt]);
 
   useEffect(() => {
     if (!open) return;
@@ -154,13 +156,14 @@ function FanPanel({
   }, [fixtureId, open]);
 
   useEffect(() => {
-    if (!open || !selectedTeam || !signedIn) return;
+    if (!open || !selectedTeam || !userId) return;
     const controller = new AbortController();
     const { signal } = controller;
     const heartbeat = window.setInterval(() => {
       if (document.hidden || !canCheer(startsAt, Date.now())) return;
       const version = revision.current;
-      void cheerForMatchTeam(fixtureId, { teamId: selectedTeam }, { signal })
+      void memberRequest(userId, createSupabaseBrowserClient(), signal)
+        .then((options) => cheerForMatchTeam(fixtureId, { teamId: selectedTeam }, options))
         .then((data) => {
           if (signal.aborted || version !== revision.current) return;
           setHeatmap(data);
@@ -177,7 +180,7 @@ function FanPanel({
       controller.abort();
       window.clearInterval(heartbeat);
     };
-  }, [fixtureId, open, selectedTeam, signedIn, startsAt]);
+  }, [fixtureId, open, selectedTeam, userId, startsAt]);
 
   const toggleFollow = async () => {
     setFull(false);
@@ -190,7 +193,10 @@ function FanPanel({
     setBusy(true);
     setMessage(null);
     try {
-      const result = following ? await unfollowMatch(fixtureId) : await followMatch(fixtureId, {});
+      const options = await memberRequest(userId, createSupabaseBrowserClient());
+      const result = following
+        ? await unfollowMatch(fixtureId, options)
+        : await followMatch(fixtureId, {}, options);
       setFollowing(result.active);
     } catch (error) {
       if (error instanceof ApiRequestError && error.code === "MATCH_FOLLOWS_FULL") setFull(true);
@@ -201,12 +207,16 @@ function FanPanel({
   };
 
   const cheer = async (teamId: number) => {
-    if (busy || !signedIn || !open) return;
+    if (busy || !userId || !open) return;
     setBusy(true);
     setMessage(null);
     revision.current += 1;
     try {
-      const data = await cheerForMatchTeam(fixtureId, { teamId });
+      const data = await cheerForMatchTeam(
+        fixtureId,
+        { teamId },
+        await memberRequest(userId, createSupabaseBrowserClient()),
+      );
       revision.current += 1;
       setHeatmap(data);
       setHeatmapError(false);
@@ -227,7 +237,7 @@ function FanPanel({
           </p>
           <h2 className="mt-1 font-headline text-3xl font-bold">Fan Heatmap</h2>
         </div>
-        {signedIn ? (
+        {userId ? (
           <Button
             disabled={busy || (following === null && !followError)}
             onClick={toggleFollow}
@@ -264,7 +274,7 @@ function FanPanel({
           return (
             <Button
               className="h-auto w-full flex-col items-stretch overflow-hidden border-border bg-background p-0 text-left font-body normal-case tracking-normal"
-              disabled={!signedIn || !open || busy}
+              disabled={!userId || !open || busy}
               aria-pressed={open && selectedTeam === team.id}
               key={team.id}
               onClick={() => cheer(team.id)}

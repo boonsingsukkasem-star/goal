@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { CommunityDashboard } from "./community-dashboard";
 
 const api = vi.hoisted(() => ({
+  session: vi.fn(),
   user: vi.fn<() => string | null>(() => "fan"),
   read: vi.fn(),
   save: vi.fn(),
@@ -19,6 +20,10 @@ const api = vi.hoisted(() => ({
   listFollows: vi.fn(),
   follow: vi.fn(),
 }));
+vi.mock("@/lib/supabase/client", () => ({
+  createSupabaseBrowserClient: () => ({ auth: { getSession: api.session } }),
+}));
+const ownerRequest = { headers: { authorization: "Bearer fan-token" } };
 vi.mock("@/components/community/use-community-user", () => ({ useCommunityUser: api.user }));
 vi.mock("@goal-app/api-client", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -53,6 +58,9 @@ const saved: NotificationPreferences = {
 };
 let root: Root;
 beforeEach(() => {
+  api.session
+    .mockReset()
+    .mockResolvedValue({ data: { session: { user: { id: "fan" }, access_token: "fan-token" } } });
   api.user.mockReset().mockReturnValue("fan");
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   api.feed.mockReset().mockResolvedValue({ data: [] });
@@ -323,7 +331,7 @@ it.each([
     expect(link.getAttribute("href")).toBe(href);
     link.addEventListener("click", (event) => event.preventDefault());
     await act(async () => link.click());
-    expect(api.markRead).toHaveBeenCalledExactlyOnceWith(id);
+    expect(api.markRead).toHaveBeenCalledExactlyOnceWith(id, ownerRequest);
   },
 );
 it.each([
@@ -379,7 +387,7 @@ it("marks an inbox item only after confirmation and lets a failed request be ret
   await act(async () => button("ทำเครื่องหมายว่าอ่านแล้ว").click());
   expect(document.body.textContent).toContain("บันทึกสถานะการอ่านไม่สำเร็จ");
   await act(async () => button("ทำเครื่องหมายว่าอ่านแล้ว").click());
-  expect(api.markRead).toHaveBeenLastCalledWith(id);
+  expect(api.markRead).toHaveBeenLastCalledWith(id, ownerRequest);
   expect(button("ทำเครื่องหมายว่าอ่านแล้ว")).toBeUndefined();
   expect(document.body.textContent).toContain("อ่านแล้ว");
 });
@@ -469,11 +477,25 @@ it("patches one match switch and adopts the other switch changed by a second dev
       .find((el) => el.textContent?.includes(label))!
       .querySelector("button")!;
   await act(async () => toggle("แจ้งเตือนแมตช์นี้").click());
-  expect(api.follow).toHaveBeenCalledExactlyOnceWith(42, { notificationsEnabled: false });
+  expect(api.follow).toHaveBeenCalledExactlyOnceWith(
+    42,
+    { notificationsEnabled: false },
+    ownerRequest,
+  );
   expect(toggle("แจ้งช่วงถ่ายทอดสด").getAttribute("aria-checked")).toBe("true");
   expect(toggle("แจ้งช่วงถ่ายทอดสด").disabled).toBe(true);
 });
 
+it("does not apply a pending preferences edit to the next account", async () => {
+  await act(async () => root.render(<CommunityDashboard />));
+  await act(async () => field("pref-goal").click());
+  api.session.mockResolvedValueOnce({
+    data: { session: { user: { id: "other" }, access_token: "other-token" } },
+  });
+  await act(async () => button("บันทึก").click());
+  expect(api.save).not.toHaveBeenCalled();
+  expect(document.body.textContent).toContain("บัญชีที่ใช้งานเปลี่ยนไป");
+});
 it("sends only edited values including false, trims timezone, and adopts the saved response", async () => {
   api.save.mockResolvedValueOnce({
     ...saved,
@@ -485,7 +507,10 @@ it("sends only edited values including false, trims timezone, and adopts the sav
   await act(async () => field("pref-goal").click());
   await timezone("  Asia/Tokyo  ");
   await act(async () => button("บันทึก").click());
-  expect(api.save).toHaveBeenCalledExactlyOnceWith({ goal: false, timezone: "Asia/Tokyo" });
+  expect(api.save).toHaveBeenCalledExactlyOnceWith(
+    { goal: false, timezone: "Asia/Tokyo" },
+    ownerRequest,
+  );
   expect(field("pref-newsBreaking").getAttribute("aria-checked")).toBe("true");
   expect(button("บันทึก").disabled).toBe(true);
 });
@@ -519,7 +544,7 @@ it("keeps edits after failed saves and partial reloads while merging fresh untou
   expect(field("pref-redCard").getAttribute("aria-checked")).toBe("false");
   expect((field("timezone") as HTMLInputElement).value).toBe("Europe/London");
   await act(async () => button("บันทึก").click());
-  expect(api.save.mock.lastCall).toEqual([{ goal: false }]);
+  expect(api.save.mock.lastCall).toEqual([{ goal: false }, ownerRequest]);
 });
 
 it("forgets reverted and externally acknowledged edits before the next refresh", async () => {
@@ -569,14 +594,14 @@ it("retains confirmed removals and unrelated feed reasons on partial reload fail
   await act(async () => root.render(<CommunityDashboard />));
   expect(document.body.textContent).not.toContain("City vs United");
   await act(async () => button("Unfollow").click());
-  expect(api.unfollow).toHaveBeenCalledExactlyOnceWith(23);
+  expect(api.unfollow).toHaveBeenCalledExactlyOnceWith(23, ownerRequest);
   expect(button("Unfollow")).toBeUndefined();
   expect(document.body.textContent).toContain("ทีมโปรด");
   expect(document.body.textContent).not.toContain("ทีมโปรด · แมตช์ที่ติดตาม");
   await act(async () =>
     document.querySelector<HTMLButtonElement>('[aria-label="เลิกติดตาม United"]')!.click(),
   );
-  expect(api.remove).toHaveBeenCalledExactlyOnceWith("team", 24);
+  expect(api.remove).toHaveBeenCalledExactlyOnceWith("team", 24, ownerRequest);
   expect(document.querySelector('a[href="/team/24"]')).toBeNull();
   expect(document.querySelector('a[href="/match/23"]')).toBeNull();
   expect(button("ลองใหม่")).toBeDefined();
@@ -601,7 +626,7 @@ it("keeps the two Arsenal destinations distinct and lets users remove a missing 
   const remove = document.querySelector<HTMLButtonElement>('button[aria-label*="#3"]')!;
   expect(remove.getAttribute("aria-label")).toContain("ไม่มีโปรไฟล์");
   await act(async () => remove.click());
-  expect(api.remove).toHaveBeenCalledExactlyOnceWith("team", 3);
+  expect(api.remove).toHaveBeenCalledExactlyOnceWith("team", 3, ownerRequest);
   expect(document.querySelector('a[href="/team/2"]')).not.toBeNull();
 });
 
@@ -630,7 +655,7 @@ it("keeps the inbox and settings usable when one request stalls, and ignores the
   expect(document.body.textContent).not.toContain("ยังไม่มีทีม นักเตะ");
   await act(async () => field("pref-goal").click());
   await act(async () => button("บันทึก").click());
-  expect(api.save).toHaveBeenCalledWith({ goal: false });
+  expect(api.save).toHaveBeenCalledWith({ goal: false }, ownerRequest);
   const signal = api.favorites.mock.lastCall?.[0].signal;
   await act(async () => vi.advanceTimersByTimeAsync(20_001));
   expect(signal.aborted).toBe(true);

@@ -12,6 +12,8 @@ import {
   type UpdateProfileDto,
   listMyFavorites,
   memberRead,
+  memberRequest,
+  MemberChangedError,
   loadMemberSection,
   listMyMatchFollows,
   watchVisibleData,
@@ -45,6 +47,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useId, useMemo, useState } from "react";
 
+import { footballHref } from "@/lib/football-links";
 import { allTypes, catalogQuery } from "@/app/explore/catalog-route";
 import { AuthSubmitButton } from "@/components/auth/auth-submit-button";
 import { FavoriteChip } from "@/components/community/favorite-chip";
@@ -94,20 +97,63 @@ type BooleanPreferenceKey = {
 }[keyof NotificationPreferences];
 
 const alertGroups: Array<{
-  description: string;
+  description: [string, string];
   key: BooleanPreferenceKey;
   label: string;
 }> = [
-  { description: "เตือนก่อนการแข่งขันเริ่ม", key: "kickoffReminder", label: "Match Start" },
-  { description: "ประตูสำคัญจากแมตช์ที่ติดตาม", key: "goal", label: "Goals" },
-  { description: "การไล่ออกจากสนาม", key: "redCard", label: "Red Cards" },
-  { description: "ผลช่วงพักครึ่งและหลังจบเกม", key: "halftimeFulltime", label: "Half / Full Time" },
-  { description: "รายชื่อผู้เล่นตัวจริง", key: "lineup", label: "Lineups" },
-  { description: "การเปลี่ยนตัวระหว่างเกม", key: "substitution", label: "Substitutions" },
-  { description: "ใบเหลืองจากแมตช์ที่ติดตาม", key: "yellowCard", label: "Yellow Cards" },
-  { description: "AI อธิบายบริบทของเกม", key: "aiContext", label: "AI Context" },
-  { description: "ข่าวด่วนของทีมและนักเตะที่ติดตาม", key: "newsBreaking", label: "Breaking News" },
-  { description: "ข่าวฟุตบอลที่กำลังมาแรง", key: "trendingNews", label: "Trending News" },
+  {
+    description: ["เตือนก่อนการแข่งขันเริ่ม", "Remind me 15 minutes before kickoff"],
+    key: "kickoffReminder",
+    label: "Match Start",
+  },
+  {
+    description: ["ประตูสำคัญจากแมตช์ที่ติดตาม", "Goals and score corrections in followed matches"],
+    key: "goal",
+    label: "Goals",
+  },
+  {
+    description: ["การไล่ออกจากสนาม", "Red cards in followed matches"],
+    key: "redCard",
+    label: "Red Cards",
+  },
+  {
+    description: ["ผลช่วงพักครึ่งและหลังจบเกม", "Half-time scores and final results"],
+    key: "halftimeFulltime",
+    label: "Half / Full Time",
+  },
+  {
+    description: ["รายชื่อผู้เล่นตัวจริง", "Starting lineups when announced"],
+    key: "lineup",
+    label: "Lineups",
+  },
+  {
+    description: ["การเปลี่ยนตัวระหว่างเกม", "Substitutions during play"],
+    key: "substitution",
+    label: "Substitutions",
+  },
+  {
+    description: ["ใบเหลืองจากแมตช์ที่ติดตาม", "Yellow cards in followed matches"],
+    key: "yellowCard",
+    label: "Yellow Cards",
+  },
+  {
+    description: ["AI อธิบายบริบทของเกม", "AI insights on key match events"],
+    key: "aiContext",
+    label: "AI Context",
+  },
+  {
+    description: [
+      "ข่าวด่วนของทีมและนักเตะที่ติดตาม",
+      "Breaking news about followed teams and players",
+    ],
+    key: "newsBreaking",
+    label: "Breaking News",
+  },
+  {
+    description: ["ข่าวฟุตบอลที่กำลังมาแรง", "Trending football stories"],
+    key: "trendingNews",
+    label: "Trending News",
+  },
 ];
 
 type AccountUser = {
@@ -274,12 +320,17 @@ export function AccountDashboard({
   const favoritesDisabled = pending.favorites || failed.favorites || busyKey !== null;
   const followsDisabled = pending.follows || failed.follows || busyKey !== null;
   const loadFailed = failed.favorites || failed.follows || failed.preferences;
+  const incompleteHours = !preferences.quietHoursStart || !preferences.quietHoursEnd;
+  const timeDisabled =
+    preferencesDisabled ||
+    (!preferences.quietHoursEnabled &&
+      draft.quietHoursStart === undefined &&
+      draft.quietHoursEnd === undefined);
   const canSave =
     !preferencesDisabled &&
     Object.keys(changes).length > 0 &&
     preferences.timezone.trim() &&
-    preferences.quietHoursStart &&
-    preferences.quietHoursEnd;
+    !incompleteHours;
 
   useEffect(() => {
     const supabase = configureGoalBrowserApi({ optionalAuth: true });
@@ -310,16 +361,12 @@ export function AccountDashboard({
   }, [router, sessionChanged]);
 
   const accountRequest = useCallback(async () => {
-    const {
-      data: { session },
-      error,
-    } = await configureGoalBrowserApi().auth.getSession();
-    if (error) throw error;
-    if (session?.user.id !== user.id) {
-      setSessionChanged(true);
-      throw new Error("Account changed");
+    try {
+      return await memberRequest(user.id, configureGoalBrowserApi());
+    } catch (error) {
+      if (error instanceof MemberChangedError) setSessionChanged(true);
+      throw error;
     }
-    return { headers: { authorization: `Bearer ${session.access_token}` } };
   }, [user.id]);
 
   useEffect(() => {
@@ -440,6 +487,7 @@ export function AccountDashboard({
     key: K,
     value: NotificationPreferences[K],
   ) => {
+    setMessage(null);
     setDraft((current) => {
       const next = { ...current, [key]: value };
       if (value === savedPreferences[key]) delete next[key];
@@ -462,7 +510,9 @@ export function AccountDashboard({
       setCatalog(null);
       setSearchOpen(false);
       setMessage({
-        text: `ติดตาม ${catalogName(item)} · ${footballCatalogDetail(item, english)} แล้ว`,
+        text: english
+          ? `Following ${catalogName(item)} · ${footballCatalogDetail(item, true)}`
+          : `ติดตาม ${catalogName(item)} · ${footballCatalogDetail(item, english)} แล้ว`,
         error: false,
       });
     } catch (error) {
@@ -474,7 +524,11 @@ export function AccountDashboard({
             : "รายการโปรดครบ 100 รายการแล้ว ลบรายการเดิมก่อนเพิ่มใหม่",
           error: true,
         });
-      } else setMessage({ text: "เพิ่มรายการติดตามไม่สำเร็จ", error: true });
+      } else
+        setMessage({
+          text: english ? "Could not add this favorite." : "เพิ่มรายการติดตามไม่สำเร็จ",
+          error: true,
+        });
     } finally {
       setBusyKey(null);
     }
@@ -492,9 +546,17 @@ export function AccountDashboard({
           (item) => item.entityId !== favorite.entityId || item.entityType !== favorite.entityType,
         ),
       );
-      setMessage({ text: `เลิกติดตาม ${favoriteLabel(favorite, english)} แล้ว`, error: false });
+      setMessage({
+        text: english
+          ? `Unfollowed ${favoriteLabel(favorite, true)}`
+          : `เลิกติดตาม ${favoriteLabel(favorite, english)} แล้ว`,
+        error: false,
+      });
     } catch {
-      setMessage({ text: "ลบรายการติดตามไม่สำเร็จ", error: true });
+      setMessage({
+        text: english ? "Could not remove this favorite." : "ลบรายการติดตามไม่สำเร็จ",
+        error: true,
+      });
     } finally {
       setBusyKey(null);
     }
@@ -507,9 +569,15 @@ export function AccountDashboard({
     try {
       await unfollowMatch(fixtureId, await accountRequest());
       setFollows((current) => current.filter((follow) => follow.fixtureId !== fixtureId));
-      setMessage({ text: `ยกเลิกติดตาม Match #${fixtureId} แล้ว`, error: false });
+      setMessage({
+        text: english ? `Unfollowed match #${fixtureId}` : `ยกเลิกติดตาม Match #${fixtureId} แล้ว`,
+        error: false,
+      });
     } catch {
-      setMessage({ text: "ยกเลิกติดตามแมตช์ไม่สำเร็จ", error: true });
+      setMessage({
+        text: english ? "Could not unfollow this match." : "ยกเลิกติดตามแมตช์ไม่สำเร็จ",
+        error: true,
+      });
     } finally {
       setBusyKey(null);
     }
@@ -583,7 +651,7 @@ export function AccountDashboard({
     try {
       new Intl.DateTimeFormat("th-TH", { timeZone: preferences.timezone.trim() });
     } catch {
-      setMessage({ text: "กรุณาระบุเขตเวลาที่ถูกต้อง เช่น Asia/Bangkok", error: true });
+      setMessage({ text: accountErrors.get("timezone")![english ? 1 : 0], error: true });
       return;
     }
     setBusyKey("preferences");
@@ -592,9 +660,17 @@ export function AccountDashboard({
       const saved = await updateNotificationPreferences(changes, await accountRequest());
       setSavedPreferences(saved);
       setDraft({});
-      setMessage({ text: "บันทึกการแจ้งเตือนแล้ว", error: false });
+      setMessage({
+        text: english ? "Notification preferences saved" : "บันทึกการแจ้งเตือนแล้ว",
+        error: false,
+      });
     } catch {
-      setMessage({ text: "บันทึกการแจ้งเตือนไม่สำเร็จ", error: true });
+      setMessage({
+        text: english
+          ? "Could not save notification preferences. Please try again."
+          : "บันทึกการแจ้งเตือนไม่สำเร็จ",
+        error: true,
+      });
     } finally {
       setBusyKey(null);
     }
@@ -602,10 +678,14 @@ export function AccountDashboard({
 
   if (sessionChanged)
     return (
-      <main className="mx-auto max-w-lg px-5 py-16">
-        <p role="status">บัญชีที่ใช้งานเปลี่ยนไป กรุณาตรวจสอบบัญชีอีกครั้ง</p>
+      <main lang={english ? "en" : "th"} className="mx-auto max-w-lg px-5 py-16">
+        <p role="status">
+          {english
+            ? "The active account changed. Reload to check your account."
+            : "บัญชีที่ใช้งานเปลี่ยนไป กรุณาตรวจสอบบัญชีอีกครั้ง"}
+        </p>
         <Button onClick={() => window.location.reload()} className="mt-4">
-          โหลดบัญชีใหม่
+          {english ? "Reload account" : "โหลดบัญชีใหม่"}
         </Button>
       </main>
     );
@@ -615,7 +695,10 @@ export function AccountDashboard({
   const memberYear = new Date(user.createdAt).getFullYear();
 
   return (
-    <main className="mx-auto min-h-[calc(100vh-4.75rem)] w-full max-w-[1440px] px-4 py-8 md:px-8 md:py-10">
+    <main
+      lang={english ? "en" : "th"}
+      className="mx-auto min-h-[calc(100vh-4.75rem)] w-full max-w-[1440px] px-4 py-8 md:px-8 md:py-10"
+    >
       <section className="flex flex-col items-center gap-6 border-b border-border pb-8 text-center sm:flex-row sm:items-start sm:text-left">
         <div className="relative shrink-0">
           <FootballEntityAvatar
@@ -697,9 +780,9 @@ export function AccountDashboard({
       {!profileAvailable && (
         <Alert className="mt-5" variant="destructive">
           <AlertDescription className="flex flex-wrap items-center gap-3 text-current">
-            โหลดโปรไฟล์ไม่สำเร็จ
+            {english ? "Could not load your profile." : "โหลดโปรไฟล์ไม่สำเร็จ"}
             <Button onClick={() => router.refresh()} size="sm" variant="outline">
-              ลองใหม่
+              {english ? "Retry" : "ลองใหม่"}
             </Button>
           </AlertDescription>
         </Alert>
@@ -707,17 +790,20 @@ export function AccountDashboard({
 
       {loading ? (
         <p className="mt-5 flex items-center gap-2 text-sm text-muted-foreground" role="status">
-          <Spinner /> กำลังโหลดข้อมูลการติดตามและการแจ้งเตือน…
+          <Spinner />{" "}
+          {english
+            ? "Loading favorites, followed matches and notifications…"
+            : "กำลังโหลดข้อมูลการติดตามและการแจ้งเตือน…"}
         </p>
       ) : (
         loadFailed && (
           <Alert className="mt-5" variant="destructive">
             <AlertDescription className="flex flex-wrap items-center gap-3 text-current">
-              โหลดข้อมูลไม่สำเร็จ{" "}
+              {english ? "Could not load" : "โหลดข้อมูลไม่สำเร็จ"}{" "}
               {[
-                failed.favorites && "รายการโปรด",
-                failed.follows && "แมตช์ที่ติดตาม",
-                failed.preferences && "การแจ้งเตือน",
+                failed.favorites && (english ? "Favorites" : "รายการโปรด"),
+                failed.follows && (english ? "Followed matches" : "แมตช์ที่ติดตาม"),
+                failed.preferences && (english ? "Notifications" : "การแจ้งเตือน"),
               ]
                 .filter(Boolean)
                 .join(" · ")}
@@ -730,7 +816,7 @@ export function AccountDashboard({
                 size="sm"
                 variant="outline"
               >
-                ลองใหม่
+                {english ? "Retry" : "ลองใหม่"}
               </Button>
             </AlertDescription>
           </Alert>
@@ -844,7 +930,7 @@ export function AccountDashboard({
                         )}
                         <Link
                           className="inline-block text-primary hover:underline"
-                          href={`/explore${catalogQuery(query, allTypes)}`}
+                          href={`/explore${catalogQuery(query, allTypes, english)}`}
                           prefetch={false}
                         >
                           {english ? "See all results in Explore" : "ดูผลทั้งหมดใน Explore"}
@@ -940,11 +1026,12 @@ export function AccountDashboard({
                     <div className="mt-3 flex min-h-9 flex-wrap gap-2">
                       {groupedFavorites[type].map((favorite) => (
                         <FavoriteChip
+                          en={english}
                           busy={favoritesDisabled}
                           href={
                             favorite.unavailable
                               ? undefined
-                              : `/${favorite.entityType}/${favorite.entityId}`
+                              : footballHref(favorite.entityType, favorite.entityId, english)
                           }
                           key={`${favorite.entityType}-${favorite.entityId}`}
                           label={favoriteLabel(favorite, english)}
@@ -955,7 +1042,7 @@ export function AccountDashboard({
                         !failed.favorites &&
                         groupedFavorites[type].length === 0 && (
                           <p className="py-2 text-sm text-muted-foreground">
-                            ยังไม่มีรายการที่ติดตาม
+                            {english ? "No favorites yet." : "ยังไม่มีรายการที่ติดตาม"}
                           </p>
                         )}
                     </div>
@@ -978,11 +1065,15 @@ export function AccountDashboard({
             <CardContent className="space-y-2">
               {scoreFailed && hasFollows && (
                 <p className="text-sm text-muted-foreground" role="status">
-                  อัปเดตสกอร์ไม่ได้ กำลังแสดงข้อมูลที่บันทึกไว้และจะลองใหม่อัตโนมัติ
+                  {english
+                    ? "Showing saved scores. Live updates will retry automatically."
+                    : "อัปเดตสกอร์ไม่ได้ กำลังแสดงข้อมูลที่บันทึกไว้และจะลองใหม่อัตโนมัติ"}
                 </p>
               )}
               {!pending.follows && !failed.follows && follows.length === 0 ? (
-                <p className="text-sm text-muted-foreground">ยังไม่มีแมตช์ที่ติดตาม</p>
+                <p className="text-sm text-muted-foreground">
+                  {english ? "No followed matches yet." : "ยังไม่มีแมตช์ที่ติดตาม"}
+                </p>
               ) : (
                 follows.map((follow) => (
                   <FollowedMatchRow
@@ -998,6 +1089,7 @@ export function AccountDashboard({
                         Unfollow
                       </Button>
                     }
+                    en={english}
                     offline={scoreFailed || failed.follows}
                     fixture={follow.fixture}
                     key={follow.fixtureId}
@@ -1057,19 +1149,23 @@ export function AccountDashboard({
             </CardHeader>
             <CardContent>
               <p className="text-sm leading-6 text-muted-foreground">
-                เซสชันจะถูกเพิกถอนทันที และข้อมูลส่วนบุคคลจะถูกลบตามนโยบายภายใน 7 วัน
+                {english
+                  ? "Your sessions will end immediately. Personal data will be deleted within 7 days under our privacy policy."
+                  : "เซสชันจะถูกเพิกถอนทันที และข้อมูลส่วนบุคคลจะถูกลบตามนโยบายภายใน 7 วัน"}
               </p>
               <form action={deleteAccount} className="mt-4 grid gap-3 sm:grid-cols-[1fr_auto]">
                 <input name="owner" type="hidden" value={user.id} />
                 <Field>
                   <FieldLabel className="sr-only" htmlFor="delete-account-confirmation">
-                    พิมพ์ DELETE เพื่อยืนยันการลบบัญชี
+                    {english
+                      ? "Type DELETE to confirm account deletion."
+                      : "พิมพ์ DELETE เพื่อยืนยันการลบบัญชี"}
                   </FieldLabel>
                   <Input
                     className="border-destructive/50 focus-visible:border-destructive focus-visible:ring-destructive/30"
                     id="delete-account-confirmation"
                     name="confirmation"
-                    placeholder="พิมพ์ DELETE เพื่อยืนยัน"
+                    placeholder={english ? "Type DELETE to confirm" : "พิมพ์ DELETE เพื่อยืนยัน"}
                     required
                   />
                 </Field>
@@ -1091,7 +1187,7 @@ export function AccountDashboard({
               {alertGroups.map((preference) => (
                 <ToggleRow
                   checked={Boolean(preferences[preference.key])}
-                  description={preference.description}
+                  description={preference.description[english ? 1 : 0]}
                   disabled={preferencesDisabled}
                   key={preference.key}
                   label={preference.label}
@@ -1126,7 +1222,11 @@ export function AccountDashboard({
               </div>
               <ToggleRow
                 checked={preferences.quietHoursEnabled}
-                description="พักการแจ้งเตือนตามช่วงเวลาที่กำหนด"
+                description={
+                  english
+                    ? "Pause notifications during the selected hours."
+                    : "พักการแจ้งเตือนตามช่วงเวลาที่กำหนด"
+                }
                 disabled={preferencesDisabled}
                 label="Quiet Hours"
                 onCheckedChange={(checked) => changePreference("quietHoursEnabled", checked)}
@@ -1140,7 +1240,9 @@ export function AccountDashboard({
                     From
                   </FieldLabel>
                   <Input
-                    disabled={preferencesDisabled || !preferences.quietHoursEnabled}
+                    disabled={timeDisabled}
+                    aria-invalid={!preferences.quietHoursStart}
+                    aria-describedby={incompleteHours ? "quiet-hours-error" : undefined}
                     id="quiet-hours-start"
                     onChange={(event) => {
                       changePreference("quietHoursStart", event.target.value);
@@ -1157,7 +1259,9 @@ export function AccountDashboard({
                     To
                   </FieldLabel>
                   <Input
-                    disabled={preferencesDisabled || !preferences.quietHoursEnabled}
+                    disabled={timeDisabled}
+                    aria-invalid={!preferences.quietHoursEnd}
+                    aria-describedby={incompleteHours ? "quiet-hours-error" : undefined}
                     id="quiet-hours-end"
                     onChange={(event) => {
                       changePreference("quietHoursEnd", event.target.value);
@@ -1167,6 +1271,13 @@ export function AccountDashboard({
                   />
                 </Field>
               </div>
+              {incompleteHours && (
+                <p id="quiet-hours-error" role="alert" className="text-sm text-destructive">
+                  {english
+                    ? "Enter both times before saving."
+                    : "กรอกเวลาเริ่มและสิ้นสุดให้ครบก่อนบันทึก"}
+                </p>
+              )}
               <Field>
                 <FieldLabel
                   className="text-[0.65rem] text-muted-foreground"
@@ -1187,9 +1298,13 @@ export function AccountDashboard({
               </Field>
               <ToggleRow
                 checked={preferences.allowLiveDuringQuietHours}
-                description="ให้ประตูและใบแดงผ่าน Quiet Hours"
+                description={
+                  english
+                    ? "Allow live alerts for followed matches during quiet hours."
+                    : "รับแจ้งเตือนสดของแมตช์ที่ติดตามในช่วงงดรบกวน"
+                }
                 disabled={preferencesDisabled}
-                label="Critical live alerts"
+                label={english ? "Live alerts during quiet hours" : "แจ้งเตือนสดช่วงงดรบกวน"}
                 onCheckedChange={(checked) =>
                   changePreference("allowLiveDuringQuietHours", checked)
                 }

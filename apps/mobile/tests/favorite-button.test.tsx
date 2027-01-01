@@ -8,6 +8,15 @@ import { FavoriteButton } from "@/components/favorite-button";
 import { goalApi } from "@/lib/api";
 
 let mockSession = { user: { id: "a" } };
+jest.mock("@/lib/auth/supabase", () => ({
+  getSupabaseClient: () => ({
+    auth: {
+      getSession: async () => ({
+        data: { session: { ...mockSession, access_token: "member-token" } },
+      }),
+    },
+  }),
+}));
 jest.mock("@/lib/auth/auth-context", () => ({
   useAuth: () => ({ loading: false, session: mockSession }),
 }));
@@ -79,7 +88,9 @@ it("ignores a stale refocus read while saving and uses the confirmed server stat
   await act(async () => finish());
   expect(list).toHaveBeenCalledTimes(1);
   await fireEvent.press(screen.getByText("★ In favorites"));
-  expect(goalApi.removeMyFavorite).toHaveBeenCalledWith("team", 19);
+  expect(goalApi.removeMyFavorite).toHaveBeenCalledWith("team", 19, {
+    headers: { authorization: "Bearer member-token" },
+  });
   expect(screen.getByText("☆ Add to favorites")).toBeTruthy();
 });
 

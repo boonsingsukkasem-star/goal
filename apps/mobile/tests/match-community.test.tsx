@@ -11,7 +11,16 @@ import { registerPushAfterFollow } from "@/lib/notifications/register";
 jest.mock("@/lib/auth/auth-context", () => ({
   useAuth: () => ({ session: { user: { id: "member" } } }),
 }));
-jest.mock("@/lib/auth/supabase", () => ({ getSupabaseClient: () => null }));
+jest.mock("@/lib/auth/supabase", () => ({
+  getSupabaseClient: () => ({
+    auth: {
+      getSession: async () => ({
+        data: { session: { user: { id: "member" }, access_token: "member-token" } },
+      }),
+    },
+    channel: () => ({ on: () => ({ subscribe: () => null }) }),
+  }),
+}));
 jest.mock("@/lib/notifications/register", () => ({ registerPushAfterFollow: jest.fn() }));
 jest.mock("@/lib/api", () => ({
   goalApi: {
@@ -98,7 +107,11 @@ describe("match fan presence", () => {
       if (enabled) jest.mocked(registerPushAfterFollow).mockResolvedValueOnce(status);
       const screen = await renderMatch(25);
       await fireEvent.press(screen.getByText("FOLLOW"));
-      expect(goalApi.followMatch).toHaveBeenCalledWith(42, {});
+      expect(goalApi.followMatch).toHaveBeenCalledWith(
+        42,
+        {},
+        { headers: { authorization: "Bearer member-token" } },
+      );
       expect(screen.getByText("FOLLOWING ✓")).toBeTruthy();
       if (enabled) {
         expect(registerPushAfterFollow).toHaveBeenCalledWith("member");

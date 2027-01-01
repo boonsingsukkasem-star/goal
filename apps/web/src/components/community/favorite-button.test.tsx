@@ -5,6 +5,14 @@ import { it, expect, vi } from "vitest";
 import { ApiRequestError } from "@goal-app/api-client";
 import { FavoriteButton } from "./favorite-button";
 
+const getSession = vi.hoisted(() =>
+  vi.fn(async () => ({
+    data: { session: { user: { id: "member" }, access_token: "member-token" } },
+  })),
+);
+vi.mock("@/lib/supabase/client", () => ({
+  createSupabaseBrowserClient: () => ({ auth: { getSession } }),
+}));
 const add = vi.hoisted(() => vi.fn());
 const user = vi.hoisted(() => vi.fn<() => string | null>(() => "member"));
 vi.mock("./use-community-user", () => ({ useCommunityUser: user }));
@@ -43,6 +51,9 @@ it("distinguishes a full favorites list from a retryable rate limit", async () =
     const button = host.querySelector("button")!;
     await act(async () => button.click());
     expect(button.getAttribute("aria-pressed")).toBe("false");
+    expect(add).toHaveBeenCalledWith("team", 22, {
+      headers: { authorization: "Bearer member-token" },
+    });
     expect(host.textContent).toContain("100 รายการ");
     expect(host.querySelector('a[href="/community"]')).toBeTruthy();
     await act(async () => button.click());

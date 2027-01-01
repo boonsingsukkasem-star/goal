@@ -5,6 +5,8 @@ import {
   communitySections,
   loadMemberSection,
   memberRead,
+  memberRequest,
+  MemberChangedError,
   confirmNotificationRead,
   feedAfterRemoval,
   feedReasonLabels,
@@ -42,6 +44,7 @@ import { leagueHref, matchHref, playerHref, teamHref } from "@/lib/football-link
 import { ScoreShell } from "@/components/score-shell";
 
 import { goalApi } from "@/lib/api";
+import { getSupabaseClient } from "@/lib/auth/supabase";
 import { useAuth } from "@/lib/auth/auth-context";
 import { useNotificationReads } from "@/lib/notifications/notification-lifecycle";
 import { communitySection, notificationDestination } from "@/lib/route-ids";
@@ -175,6 +178,7 @@ function CommunityDashboard({
   userId: string;
   en: boolean;
 }) {
+  const ownerRequest = () => memberRequest(userId, getSupabaseClient());
   const [favorites, setFavorites] = useState<FavoritesResponse["data"]>([]);
   const [follows, setFollows] = useState<MatchFollowsResponse["data"]>([]);
   const [feed, setFeed] = useState<PersonalizedFeedResponse["data"]>([]);
@@ -354,7 +358,16 @@ function CommunityDashboard({
         removalVersion.current += 1;
         setRetry((value) => value + 1);
       }
-    } catch {
+    } catch (error) {
+      if (error instanceof MemberChangedError) {
+        Alert.alert(
+          en ? "Account changed" : "บัญชีที่ใช้งานเปลี่ยนไป",
+          en
+            ? "Reopen Community to check the signed-in account."
+            : "เปิดหน้าชุมชนอีกครั้งเพื่อตรวจสอบบัญชี",
+        );
+        return;
+      }
       Alert.alert(
         en ? "Action failed" : "ทำรายการไม่สำเร็จ",
         en ? "Please try again." : "กรุณาลองใหม่อีกครั้ง",
@@ -369,7 +382,11 @@ function CommunityDashboard({
     changes: { notificationsEnabled?: boolean; liveAlertsDuringQuietHours?: boolean },
   ) {
     void perform(async () => {
-      const { follow: savedFollow } = await goalApi.followMatch(follow.fixtureId, changes);
+      const { follow: savedFollow } = await goalApi.followMatch(
+        follow.fixtureId,
+        changes,
+        await ownerRequest(),
+      );
       if (!savedFollow) throw new Error("Missing follow");
       followVersion.current += 1;
       settle("follows", false);
@@ -435,7 +452,7 @@ function CommunityDashboard({
     }
     setBusy(true);
     try {
-      const updated = await goalApi.updateNotificationPreferences(patch);
+      const updated = await goalApi.updateNotificationPreferences(patch, await ownerRequest());
       saveVersion.current += 1;
       setSaved(updated);
       setDraft({});
@@ -446,7 +463,16 @@ function CommunityDashboard({
           ? "Your new settings will apply to future notifications."
           : "การแจ้งเตือนใหม่จะใช้ค่าล่าสุดของคุณ",
       );
-    } catch {
+    } catch (error) {
+      if (error instanceof MemberChangedError) {
+        Alert.alert(
+          en ? "Account changed" : "บัญชีที่ใช้งานเปลี่ยนไป",
+          en
+            ? "Reopen Community to check the signed-in account."
+            : "เปิดหน้าชุมชนอีกครั้งเพื่อตรวจสอบบัญชี",
+        );
+        return;
+      }
       Alert.alert(
         en ? "Could not save preferences" : "บันทึกไม่ได้",
         en ? "Please try again." : "กรุณาลองใหม่อีกครั้ง",
@@ -575,6 +601,7 @@ function CommunityDashboard({
                               await goalApi.removeMyFavorite(
                                 favorite.entityType,
                                 favorite.entityId,
+                                await ownerRequest(),
                               );
                               setFavorites((rows) =>
                                 rows.filter(
@@ -629,7 +656,7 @@ function CommunityDashboard({
                           disabled={busy}
                           onPress={() =>
                             void perform(async () => {
-                              await goalApi.unfollowMatch(follow.fixtureId);
+                              await goalApi.unfollowMatch(follow.fixtureId, await ownerRequest());
                               setFollows((rows) =>
                                 rows.filter((row) => row.fixtureId !== follow.fixtureId),
                               );

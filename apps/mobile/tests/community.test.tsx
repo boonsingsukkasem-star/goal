@@ -23,6 +23,13 @@ jest.mock("expo-notifications", () => ({
     };
   },
 }));
+const mockGetSession = jest.fn(async () => ({
+  data: { session: { user: { id: "member" }, access_token: "member-token" } },
+}));
+jest.mock("@/lib/auth/supabase", () => ({
+  getSupabaseClient: () => ({ auth: { getSession: mockGetSession } }),
+}));
+const ownerRequest = { headers: { authorization: "Bearer member-token" } };
 let mockGuest = false;
 jest.mock("@/lib/auth/auth-context", () => ({
   useAuth: () => ({ session: mockGuest ? null : { user: { id: "member" } }, loading: false }),
@@ -193,7 +200,7 @@ describe("CommunityScreen", () => {
     expect(screen.getAllByText("United vs City")).toHaveLength(3);
     expect(screen.getByText("ทีมโปรด · แมตช์ที่ติดตาม")).toBeTruthy();
     await fireEvent.press(screen.getByText("UNFOLLOW"));
-    expect(goalApi.unfollowMatch).toHaveBeenCalledWith(23);
+    expect(goalApi.unfollowMatch).toHaveBeenCalledWith(23, ownerRequest);
     expect(screen.queryByLabelText("แจ้งเตือนแมตช์ 23")).toBeNull();
     expect(screen.getByText("ทีมโปรด")).toBeTruthy();
     expect(screen.getByText("แมตช์ที่ติดตาม")).toBeTruthy();
@@ -305,9 +312,19 @@ describe("CommunityScreen", () => {
     expect(screen.getByText(/Sent to notification service/)).toBeTruthy();
     await fireEvent(screen.getByLabelText("Goals"), "valueChange", false);
     await fireEvent.press(screen.getByText("SAVE PREFERENCES"));
-    expect(save).toHaveBeenCalledWith({ goal: false });
+    expect(save).toHaveBeenCalledWith({ goal: false }, ownerRequest);
     await fireEvent.press(screen.getByText("View lineups →"));
     expect(screen.getByText("23/lineups/en/")).toBeTruthy();
+  });
+  it("refuses a preference save after a different account signs in", async () => {
+    const screen = await renderRouter(routes);
+    await fireEvent(screen.getByLabelText("ประตู"), "valueChange", false);
+    mockGetSession.mockResolvedValueOnce({
+      data: { session: { user: { id: "other" }, access_token: "other-token" } },
+    });
+    await fireEvent.press(screen.getByText("SAVE PREFERENCES"));
+    expect(save).not.toHaveBeenCalled();
+    expect(Alert.alert).toHaveBeenCalledWith("บัญชีที่ใช้งานเปลี่ยนไป", expect.any(String));
   });
   it("allows correction of invalid times even after quiet hours are turned off", async () => {
     const screen = await renderRouter(routes);
@@ -317,7 +334,7 @@ describe("CommunityScreen", () => {
     expect(save).not.toHaveBeenCalled();
     await fireEvent.changeText(screen.getByLabelText(/เริ่มงดรบกวน/), "22:00");
     await fireEvent.press(screen.getByText("SAVE PREFERENCES"));
-    expect(save).toHaveBeenCalledWith({ quietHoursEnabled: false });
+    expect(save).toHaveBeenCalledWith({ quietHoursEnabled: false }, ownerRequest);
   });
   it("distinguishes same-name leagues and removes only the unavailable profile", async () => {
     const entries = ["England", "Wales"].map((country, i) => ({
@@ -337,7 +354,7 @@ describe("CommunityScreen", () => {
     expect(screen.getByText("Premier League · England")).toBeTruthy();
     expect(screen.getByText("Premier League · Wales")).toBeTruthy();
     await fireEvent.press(screen.getByLabelText(/Remove .*#24.*unavailable/i));
-    expect(goalApi.removeMyFavorite).toHaveBeenCalledWith("team", 24);
+    expect(goalApi.removeMyFavorite).toHaveBeenCalledWith("team", 24, ownerRequest);
     expect(screen.queryByText(/#24/)).toBeNull();
     expect(screen.getByText("Premier League · Wales")).toBeTruthy();
   });
@@ -611,7 +628,7 @@ describe("CommunityScreen", () => {
     expect(screen.queryByText(/Add favorites or follow/)).toBeNull();
     await fireEvent(screen.getByLabelText("Goals"), "valueChange", false);
     await fireEvent.press(screen.getByText("SAVE PREFERENCES"));
-    expect(save).toHaveBeenCalledWith({ goal: false });
+    expect(save).toHaveBeenCalledWith({ goal: false }, ownerRequest);
     const signal = feed.mock.lastCall?.[1]?.signal;
     await screen.unmount();
     expect(signal?.aborted).toBe(true);
@@ -742,7 +759,7 @@ describe("CommunityScreen", () => {
       timezone: "Asia/Tokyo",
     });
     await submit();
-    expect(save).toHaveBeenCalledWith({ goal: false, timezone: "Asia/Tokyo" });
+    expect(save).toHaveBeenCalledWith({ goal: false, timezone: "Asia/Tokyo" }, ownerRequest);
     expect(screen.getByLabelText("ใบแดง").props.value).toBe(false);
     expect(screen.getByLabelText(/เขตเวลา/).props.value).toBe("Asia/Tokyo");
     await submit();
@@ -760,7 +777,7 @@ describe("CommunityScreen", () => {
     expect(screen.getByLabelText("ประตู").props.value).toBe(false);
     expect(screen.getByLabelText(/เขตเวลา/).props.value).toBe("Asia/Tokyo");
     await fireEvent.press(screen.getByText("SAVE PREFERENCES"));
-    expect(save).toHaveBeenCalledWith({ goal: false });
+    expect(save).toHaveBeenCalledWith({ goal: false }, ownerRequest);
   });
   it("keeps the draft after failed save and failed refresh, and does not overwrite it on partial dashboard retry", async () => {
     const screen = await renderRouter(routes);
@@ -817,9 +834,13 @@ describe("CommunityScreen", () => {
     expect(screen.getByText("United vs City")).toBeTruthy();
     await fireEvent(screen.getByLabelText("แจ้งผลสดช่วงงดรบกวน 23"), "valueChange", true);
     await waitFor(() =>
-      expect(goalApi.followMatch).toHaveBeenCalledWith(23, {
-        liveAlertsDuringQuietHours: true,
-      }),
+      expect(goalApi.followMatch).toHaveBeenCalledWith(
+        23,
+        {
+          liveAlertsDuringQuietHours: true,
+        },
+        ownerRequest,
+      ),
     );
     expect(screen.getByLabelText("แจ้งเตือนแมตช์ 23").props.value).toBe(false);
     expect(screen.queryByLabelText("แจ้งผลสดช่วงงดรบกวน 23")).toBeNull();
