@@ -391,10 +391,14 @@ const footballCatalogTeamSchema = footballTeamSchema.extend({
   entityType: z.literal("team"),
   recentLeague: footballLeagueSchema.pick({ name: true, country: true }).optional(),
 });
+const footballCatalogPlayerSchema = footballPlayerSchema.extend({
+  entityType: z.literal("player"),
+  recentSquad: z.string().trim().min(1).max(160).optional(),
+});
 export const footballCatalogItemSchema = z.discriminatedUnion("entityType", [
   footballLeagueSchema.extend({ entityType: z.literal("league") }),
   footballCatalogTeamSchema,
-  footballPlayerSchema.extend({ entityType: z.literal("player") }),
+  footballCatalogPlayerSchema,
 ]);
 export const footballCatalogResponseSchema = z.object({
   data: z.array(footballCatalogItemSchema).max(50),
@@ -407,7 +411,7 @@ export const footballCatalogResponseSchema = z.object({
 
 export const footballComparisonOptionSchema = z.discriminatedUnion("entityType", [
   footballCatalogTeamSchema,
-  footballPlayerSchema.extend({ entityType: z.literal("player") }),
+  footballCatalogPlayerSchema,
 ]);
 export const footballComparisonOptionsResponseSchema = z.object({
   message: z.string().nullable().optional(),
@@ -613,6 +617,7 @@ export const favoriteSchema = z.object({
   birthYear: z.number().int().optional(),
   country: footballLeagueSchema.shape.country,
   recentLeague: footballCatalogTeamSchema.shape.recentLeague,
+  recentSquad: footballCatalogPlayerSchema.shape.recentSquad,
   unavailable: z.boolean().optional(),
   createdAt: z.iso.datetime(),
   entityId: z.number().int().positive(),

@@ -217,6 +217,34 @@ describe("AI Compare", () => {
     jest.restoreAllMocks();
     jest.useRealTimers();
   });
+  it("distinguishes matching names before choosing the right profile in Compare", async () => {
+    const items = ["Fulham", "Antigua GFC"].map((recentSquad, index) => ({
+      id: index + 4,
+      entityType: "player" as const,
+      displayName: "A. Robinson",
+      recentSquad,
+      imageUrl: null,
+      dateOfBirth: null,
+    }));
+    const page = {
+      data: items,
+      page: 1,
+      perPage: 20,
+      query: null,
+      hasMore: false,
+      generatedAt: "2026-12-31T00:00:00Z",
+    };
+    jest
+      .mocked(goalApi.listFootballComparisonOptions)
+      .mockResolvedValueOnce(page)
+      .mockResolvedValueOnce(page);
+    const screen = await start("/compare?entityType=player&language=en");
+    await fireEvent.press(
+      screen.getAllByText("A. Robinson · Last recorded squad · Antigua GFC")[0]!,
+    );
+    expect(goalApi.getFootballPlayer).toHaveBeenCalledWith(5, expect.anything());
+    expect(screen.getByText(/Selected.*Antigua GFC/)).toBeTruthy();
+  });
   it("resumes a saved owner job after restart using only its GET and validates both sides", async () => {
     const screen = await chooseTeams();
     await fireEvent.press(screen.getByText("COMPARE"));

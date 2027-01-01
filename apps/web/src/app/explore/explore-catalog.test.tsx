@@ -49,3 +49,29 @@ describe("ExploreCatalog", () => {
     expect(html).toContain('aria-label="ดูนักเตะทั้งหมด"');
   });
 });
+
+it.each([true, false])(
+  "distinguishes identically named players on visible and accessible cards (English %s)",
+  (en) => {
+    const html = renderToStaticMarkup(
+      createElement(ExploreCatalog, {
+        en,
+        initial: ["Fulham", "Antigua GFC"].map((recentSquad, i) => ({
+          entityType: "player" as const,
+          id: i + 1,
+          displayName: "A. Robinson",
+          imageUrl: null,
+          dateOfBirth: null,
+          recentSquad,
+        })),
+      }),
+    );
+    for (const team of ["Fulham", "Antigua GFC"]) {
+      const detail = en ? "Last recorded squad · " + team : "มีชื่อล่าสุดกับ " + team;
+      expect(html).toContain(detail);
+      expect(html).toContain(
+        'aria-label="' + (en ? "View player" : "ดูข้อมูลนักเตะ") + " A. Robinson · " + detail + '"',
+      );
+    }
+  },
+);

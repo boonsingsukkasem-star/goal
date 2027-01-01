@@ -6,6 +6,7 @@ import {
   defaultTimeZone,
   recentMatchScore,
   teamContext,
+  playerContext,
 } from "@goal-app/config";
 import {
   ApiRequestError,
@@ -143,9 +144,16 @@ export function recentTeamFixtures(fixtures: FootballTeamProfile["fixtures"]) {
 
 function itemMeta(item: ComparableItem, en: boolean) {
   if (item.entityType === "player") {
-    return item.dateOfBirth
-      ? `${en ? "Born" : "เกิด"} ${new Date(item.dateOfBirth).toLocaleDateString(en ? "en-GB" : "th-TH", { timeZone: "UTC" })}`
-      : "Player";
+    return (
+      [
+        item.dateOfBirth
+          ? `${en ? "Born" : "เกิด"} ${new Date(item.dateOfBirth).toLocaleDateString(en ? "en-GB" : "th-TH", { timeZone: "UTC" })}`
+          : null,
+        playerContext({ recentSquad: item.recentSquad }, en),
+      ]
+        .filter(Boolean)
+        .join(" · ") || (en ? "Player" : "นักเตะ")
+    );
   }
   return [
     teamContext(item, en),

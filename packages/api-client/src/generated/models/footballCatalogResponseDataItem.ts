@@ -60,4 +60,9 @@ export type FootballCatalogResponseDataItem =
       id: number;
       imageUrl: string | null;
       entityType: "player";
+      /**
+       * @minLength 1
+       * @maxLength 160
+       */
+      recentSquad?: string;
     };

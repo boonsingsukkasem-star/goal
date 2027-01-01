@@ -1,4 +1,4 @@
-import { catalogEmptyMessage, catalogNotice, teamContext } from "@goal-app/config";
+import { catalogEmptyMessage, catalogNotice, playerContext, teamContext } from "@goal-app/config";
 import { semanticColors } from "@goal-app/design-tokens";
 import type {
   FootballCatalogResponse,
@@ -36,8 +36,7 @@ function appendPage(previous: FootballCatalogResponse | null, page: FootballCata
 }
 
 function itemDetails(item: CatalogItem, en: boolean) {
-  if (item.entityType === "player")
-    return item.dateOfBirth ? (en ? "Born " : "เกิดปี ") + item.dateOfBirth.slice(0, 4) : null;
+  if (item.entityType === "player") return playerContext(item, en);
   return [
     item.entityType === "team" ? teamContext(item, en) : item.country,
     item.shortCode,

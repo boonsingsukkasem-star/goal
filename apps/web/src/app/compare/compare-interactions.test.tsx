@@ -847,3 +847,24 @@ it("does not fetch a private result if the session changed after reservation", a
   expect(JSON.stringify(sessionStorage)).not.toContain(comparisonId);
   expect(document.querySelector('a[href^="/login?next="]')).not.toBeNull();
 });
+
+it("keeps matching names distinguishable in the comparison picker", async () => {
+  const items = ["Fulham", "Antigua GFC"].map((recentSquad, index) => ({
+    ...players[index]!,
+    displayName: "A. Robinson",
+    recentSquad,
+  }));
+  api.list.mockResolvedValue({ data: items, hasMore: false, page: 1 });
+  await act(async () => root.render(<AiComparePanel initialItems={items} initialSource="saved" />));
+  await act(async () =>
+    document.querySelector<HTMLInputElement>('input[role="combobox"]')!.focus(),
+  );
+  await act(async () => vi.advanceTimersByTimeAsync(310));
+  const options = [...document.querySelectorAll('[role="option"]')].map(
+    (option) => option.textContent,
+  );
+  expect(options).toEqual([
+    expect.stringContaining("มีชื่อล่าสุดกับ Fulham"),
+    expect.stringContaining("มีชื่อล่าสุดกับ Antigua GFC"),
+  ]);
+});

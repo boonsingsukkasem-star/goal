@@ -172,7 +172,7 @@ function PlayerCard({ item, en }: { item: PlayerItem; en: boolean }) {
       href={itemHref(item) + catalogQuery("", allTypes, en)}
       className="min-w-0"
       prefetch={false}
-      aria-label={`${en ? "View player" : "ดูข้อมูลนักเตะ"} ${item.displayName}`}
+      aria-label={`${en ? "View player" : "ดูข้อมูลนักเตะ"} ${item.displayName} · ${itemDetail(item, en)}`}
     >
       <Card className="group relative h-full overflow-hidden bg-[#121317] [overflow-wrap:anywhere] transition-colors hover:border-primary">
         <div
@@ -198,7 +198,7 @@ function PlayerCard({ item, en }: { item: PlayerItem; en: boolean }) {
           </h3>
           <div className="mt-5 flex flex-wrap items-center justify-between gap-4 border-t border-border pt-4">
             <p className="font-label text-[0.65rem] tracking-[0.09em] text-muted-foreground uppercase">
-              {item.dateOfBirth ? `Born ${item.dateOfBirth.slice(0, 4)}` : "Player profile"}
+              {itemDetail(item, en)}
             </p>
             <Button asChild size="sm">
               <span>{en ? "View profile" : "ดูข้อมูล"}</span>

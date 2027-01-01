@@ -118,6 +118,19 @@ export function teamContext(team: { country?: string; recentLeague?: LeagueLabel
   return [en ? "Recent league" : "ลีกล่าสุด", leagueLabel(team.recentLeague)].join(" · ");
 }
 
+export function playerContext(
+  player: { dateOfBirth?: string | null; birthYear?: number; recentSquad?: string },
+  en: boolean,
+) {
+  const year = player.birthYear ?? player.dateOfBirth?.slice(0, 4);
+  return [
+    year && (en ? "Born " : "เกิดปี ") + year,
+    player.recentSquad && (en ? "Last recorded squad · " : "มีชื่อล่าสุดกับ ") + player.recentSquad,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
 type FavoriteLabel = {
   name: string;
   entityType: "team" | "league" | "player";
@@ -125,6 +138,7 @@ type FavoriteLabel = {
   country?: string;
   recentLeague?: LeagueLabel;
   birthYear?: number;
+  recentSquad?: string;
   unavailable?: boolean;
 };
 
@@ -138,7 +152,7 @@ export function favoriteLabel(item: FavoriteLabel, en: boolean) {
   if (item.entityType === "league") return leagueLabel(item);
   if (item.entityType === "team")
     return [item.name, teamContext(item, en)].filter(Boolean).join(" · ");
-  return item.birthYear ? `${item.name} · ${en ? "Born" : "เกิดปี"} ${item.birthYear}` : item.name;
+  return [item.name, playerContext(item, en)].filter(Boolean).join(" · ");
 }
 
 interface TeamFormFixture {

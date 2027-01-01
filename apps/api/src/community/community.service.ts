@@ -44,7 +44,7 @@ export class CommunityService {
         entityId: Number(row.entity_id),
         entityType: row.entity_type as FavoriteEntityType,
       })),
-      { recentLeagues: true },
+      { recentLeagues: true, recentSquads: true },
     );
     return favoritesResponseSchema.parse({
       data: rows.map((row) => {
@@ -70,6 +70,7 @@ export class CommunityService {
             ...reference,
             imageUrl: entity.imageUrl,
             name: entity.displayName,
+            ...(entity.recentSquad && { recentSquad: entity.recentSquad }),
             ...(entity.dateOfBirth && { birthYear: Number(entity.dateOfBirth.slice(0, 4)) }),
           };
         }

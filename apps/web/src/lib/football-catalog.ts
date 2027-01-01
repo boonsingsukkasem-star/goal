@@ -1,4 +1,4 @@
-import { teamContext } from "@goal-app/config";
+import { playerContext, teamContext } from "@goal-app/config";
 import type { FootballCatalogResponseDataItem } from "@goal-app/api-client";
 
 export function footballCatalogName(item: FootballCatalogResponseDataItem): string {
@@ -23,7 +23,5 @@ export function footballCatalogDetail(item: FootballCatalogResponseDataItem, en 
         .join(" · ") || "Football club"
     );
   }
-  return item.dateOfBirth
-    ? `${en ? "Born" : "เกิดปี"} ${item.dateOfBirth.slice(0, 4)}`
-    : "Football player";
+  return playerContext(item, en) || (en ? "Football player" : "นักเตะ");
 }

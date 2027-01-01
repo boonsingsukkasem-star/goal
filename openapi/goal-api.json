@@ -3729,6 +3729,11 @@
                   "required": ["name"],
                   "additionalProperties": false
                 },
+                "recentSquad": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                },
                 "unavailable": {
                   "type": "boolean"
                 },
@@ -4964,6 +4969,11 @@
                     "entityType": {
                       "type": "string",
                       "const": "player"
+                    },
+                    "recentSquad": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 160
                     }
                   },
                   "required": ["dateOfBirth", "displayName", "id", "imageUrl", "entityType"],
@@ -5123,6 +5133,11 @@
                     "entityType": {
                       "type": "string",
                       "const": "player"
+                    },
+                    "recentSquad": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 160
                     }
                   },
                   "required": ["dateOfBirth", "displayName", "id", "imageUrl", "entityType"],

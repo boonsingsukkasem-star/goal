@@ -354,3 +354,43 @@ describe("API-Football search pagination", () => {
     );
   });
 });
+
+it("matches recent squads by player ID and retains the catalog if squad data is unavailable", async () => {
+  const rows = [1, 2, 3].map((id) => ({ id, display_name: "A. Robinson" }));
+  const q = {
+    select: () => q,
+    not: () => q,
+    order: () => q,
+    range: async () => ({ data: rows }),
+    in: async () => ({ data: rows }),
+  };
+  const rpc = vi.fn().mockResolvedValue({
+    data: [
+      { player_id: 2, team_name: "Fulham" },
+      { player_id: 1, team_name: "Antigua GFC" },
+      { player_id: 3, team_name: "   " },
+    ],
+  });
+  const service = new FootballProviderEntityService(
+    { getClient: () => ({ from: () => q, rpc }) } as never,
+    {} as never,
+  );
+  const params = { page: 1, perPage: 3, query: null };
+  const { data } = await service.list("player", params);
+  expect(rpc).toHaveBeenCalledExactlyOnceWith("football_player_recent_squads", {
+    p_player_ids: [1, 2, 3],
+  });
+  expect(data).toMatchObject([
+    { id: 1, recentSquad: "Antigua GFC" },
+    { id: 2, recentSquad: "Fulham" },
+    { id: 3 },
+  ]);
+  expect(data[2]).not.toHaveProperty("recentSquad");
+  rpc.mockRejectedValueOnce(new Error("offline"));
+  expect((await service.list("player", params)).data.map((row) => row.id)).toEqual([1, 2, 3]);
+  const favorites = await service.getMany(
+    rows.map(({ id }) => ({ entityId: id, entityType: "player" })),
+    { recentSquads: true },
+  );
+  expect(favorites.get("player:2")).toMatchObject({ recentSquad: "Fulham" });
+});

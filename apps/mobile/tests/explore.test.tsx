@@ -144,6 +144,24 @@ describe("ExploreScreen", () => {
     expect(catalog.mock.lastCall?.[0]).toMatchObject({ types: "team", q: "City" });
     expect(await screen.findByText("Profile 28")).toBeTruthy();
   });
+  it("distinguishes players by recorded squad and opens the selected ID", async () => {
+    catalog.mockResolvedValueOnce({
+      data: ["Antigua GFC", "Fulham"].map((recentSquad, i) => ({
+        entityType: "player" as const,
+        id: i + 41,
+        displayName: "A. Robinson",
+        imageUrl: null,
+        dateOfBirth: null,
+        recentSquad,
+      })),
+      generatedAt: "2026-12-01T00:00:00Z",
+      query: "Robinson",
+    });
+    const screen = await renderRouter(routes, { initialUrl: "/explore?q=Robinson&types=player" });
+    await screen.findByText(/มีชื่อล่าสุดกับ Antigua GFC/);
+    await fireEvent.press(screen.getByText(/มีชื่อล่าสุดกับ Fulham/));
+    expect(await screen.findByText("Profile 42")).toBeTruthy();
+  });
   it("opens a linked player query, retries a failed request and drills into its profile", async () => {
     catalog.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce({
       data: [

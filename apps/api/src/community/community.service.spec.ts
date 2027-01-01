@@ -227,6 +227,7 @@ describe("CommunityService", () => {
         id: 3,
         displayName: "Alex",
         dateOfBirth: "1998-10-02",
+        recentSquad: "Fulham",
         imageUrl: null,
       })
       .mockResolvedValueOnce(undefined);
@@ -234,7 +235,7 @@ describe("CommunityService", () => {
     expect(data).toMatchObject([
       { entityId: 1, country: "England" },
       { entityId: 2, recentLeague },
-      { entityId: 3, birthYear: 1998 },
+      { entityId: 3, birthYear: 1998, recentSquad: "Fulham" },
       { entityId: 4, entityType: "team", unavailable: true, imageUrl: null },
     ]);
     expect(data[2]).not.toHaveProperty("dateOfBirth");

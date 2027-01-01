@@ -43,6 +43,12 @@ it("never extends the previous live window when appending fixtures", () => {
 
 it("keeps older favorites readable and identifies missing entries without a live profile", () => {
   const player = { entityType: "player" as const, entityId: 44, name: "Alex" };
+  expect(favoriteLabel({ ...player, recentSquad: "Fulham" }, true)).toBe(
+    "Alex · Last recorded squad · Fulham",
+  );
+  expect(favoriteLabel({ ...player, recentSquad: "Fulham", birthYear: 1999 }, false)).toBe(
+    "Alex · เกิดปี 1999 · มีชื่อล่าสุดกับ Fulham",
+  );
   expect(favoriteLabel(player, true)).toBe("Alex");
   expect(favoriteLabel({ ...player, birthYear: 1999 }, false)).toBe("Alex · เกิดปี 1999");
   expect(favoriteLabel({ ...player, unavailable: true }, false)).toBe("นักเตะ #44 · ไม่มีโปรไฟล์");

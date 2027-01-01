@@ -51,7 +51,30 @@ export class FootballProviderEntityService {
   ): Promise<FootballProviderEntityPage> {
     const page = await this.readPage(kind, input);
     if (kind === "team") await this.addLeagueContext(page.data);
+    if (kind === "player") await this.addSquadContext(page.data);
     return page;
+  }
+
+  private async addSquadContext(items: FootballCatalogItem[]) {
+    const players = items.filter((item) => item.entityType === "player");
+    for (let start = 0; start < players.length; start += 50) {
+      const batch = players.slice(start, start + 50);
+      // Context is optional. The ranking, pagination and IDs must survive a failed lookup.
+      try {
+        const { data, error } = await this.supabase
+          .getClient()
+          .rpc("football_player_recent_squads", { p_player_ids: batch.map((player) => player.id) });
+        if (error || !Array.isArray(data)) continue;
+        const names = new Map(data.map((row) => [Number(row.player_id), row.team_name]));
+        for (const player of batch) {
+          const name = names.get(player.id);
+          if (typeof name === "string" && name.trim() && name.trim().length <= 160)
+            player.recentSquad = name.trim();
+        }
+      } catch {
+        continue;
+      }
+    }
   }
 
   private async addLeagueContext(items: FootballCatalogItem[]) {
@@ -273,7 +296,7 @@ export class FootballProviderEntityService {
   }
   async getMany(
     references: Array<{ entityId: number; entityType: FootballCatalogEntityType }>,
-    options?: { recentLeagues: boolean },
+    options?: { recentLeagues?: boolean; recentSquads?: boolean },
   ) {
     const output = new Map<string, FootballCatalogItem>();
     for (const kind of ["league", "team", "player"] as const) {
@@ -289,7 +312,11 @@ export class FootballProviderEntityService {
       if (error) throw new ServiceUnavailableException("Football catalog is unavailable");
       for (const row of data ?? []) output.set(`${kind}:${row.id}`, this.map(kind, row));
     }
-    if (options?.recentLeagues) await this.addLeagueContext([...output.values()]);
+    const items = [...output.values()];
+    await Promise.all([
+      options?.recentLeagues && this.addLeagueContext(items),
+      options?.recentSquads && this.addSquadContext(items),
+    ]);
     return output;
   }
   private map(kind: FootballCatalogEntityType, row: Row) {

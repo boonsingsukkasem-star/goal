@@ -1,4 +1,4 @@
-import { catalogEmptyMessage, teamContext } from "@goal-app/config";
+import { catalogEmptyMessage, playerContext, teamContext } from "@goal-app/config";
 import { semanticColors } from "@goal-app/design-tokens";
 import {
   ApiRequestError,
@@ -40,7 +40,7 @@ function itemName(item: ComparableItem): string {
 function optionLabel(item: ComparableItem, en: boolean) {
   return item.entityType === "team"
     ? [item.name, teamContext(item, en)].filter(Boolean).join(" · ")
-    : item.displayName;
+    : [item.displayName, playerContext(item, en)].filter(Boolean).join(" · ");
 }
 
 function EntitySearch({
