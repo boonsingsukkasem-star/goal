@@ -1,6 +1,10 @@
 import { authHref } from "@/lib/football-links";
 import { semanticColors } from "@goal-app/design-tokens";
-import type { ListFootballNewsCategory, ListFootballNewsParams } from "@goal-app/api-client";
+import {
+  memberRead,
+  type ListFootballNewsCategory,
+  type ListFootballNewsParams,
+} from "@goal-app/api-client";
 import { Link, router, useIsFocused, useLocalSearchParams, useNavigation } from "expo-router";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-native";
@@ -59,20 +63,34 @@ function NewsFeed({
   const mode = articleId ? "latest" : originTab;
   const { session, loading: authLoading } = useAuth();
   const focused = useIsFocused();
-  const activePersonalized = mode !== "personalized" || focused;
-  const [items, setItems] = useState<NewsItem[]>([]);
+  const forYou = mode === "personalized";
+  const userId = forYou ? session?.user.id : undefined;
+  const [personal, setPersonal] = useState<PersonalizedNewsResponse | "failed" | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const waiting = forYou && (authLoading || (userId && !personal));
+  const page = personal && personal !== "failed" && personal.data.length ? personal : null;
+  const showPublic = !waiting && !page;
+  const personalError = personal === "failed" || personal?.feedStatus === "unavailable";
+  const [publicItems, setItems] = useState<NewsItem[]>([]);
+  const items = page?.data ?? publicItems;
   const [translationId, setTranslationId] = useState<string>();
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [cursor, setCursor] = useState<string>();
   const [retry, setRetry] = useState(0);
   const [loading, setLoading] = useState(true);
-  const [feedStatus, setFeedStatus] = useState<"current" | "stale" | "unavailable">();
+  const [publicStatus, setFeedStatus] = useState<"current" | "stale" | "unavailable">();
   const [error, setError] = useState(false);
   const displayLanguage = articleId ? (items[0]?.article.language ?? language) : language;
   const en = displayLanguage === "en";
-  const notice = newsWarning(feedStatus, items.length > 0, mode, displayLanguage);
-  const userId = mode === "personalized" ? session?.user.id : undefined;
+  const notice = newsWarning(
+    page ? page.feedStatus : publicStatus,
+    items.length > 0,
+    forYou && showPublic ? "latest" : mode,
+    displayLanguage,
+  );
   const reset = () => {
+    setPersonal(null);
+    setAttempt((key) => key + 1);
     setFeedStatus(undefined);
     setCursor(undefined);
     setNextCursor(null);
@@ -148,18 +166,35 @@ function NewsFeed({
   }
 
   useEffect(() => {
-    if (!activePersonalized) return;
+    if (!userId || authLoading || !focused) return;
+    const controller = new AbortController();
+    void memberRead(controller.signal, (signal) =>
+      goalApi.listMyFootballNews({ language, limit: 20 }, { signal }),
+    ).then(
+      (result) => {
+        if (controller.signal.aborted) return;
+        if (result.data.length) {
+          setCursor(undefined);
+          setNextCursor(null);
+          setItems([]);
+          setFeedStatus(undefined);
+        }
+        setPersonal(result);
+      },
+      () => {
+        if (!controller.signal.aborted) setPersonal("failed");
+      },
+    );
+    return () => controller.abort();
+  }, [attempt, authLoading, focused, language, userId]);
+
+  useEffect(() => {
+    if (!showPublic) return;
     let active = true;
     setLoading(true);
     setError(false);
     async function load() {
       if (articleId && !isArticleId(articleId)) return [];
-      if (mode === "personalized") {
-        if (!userId) return [];
-        const personalized = await goalApi.listMyFootballNews({ language, limit: 20 });
-        if (active) setFeedStatus(personalized.feedStatus);
-        return personalized.data;
-      }
       const params: ListFootballNewsParams = articleId
         ? { articleId, limit: 1 }
         : {
@@ -174,7 +209,7 @@ function NewsFeed({
           : await goalApi.listFootballNews(params);
       if (active && !cursor) setFeedStatus(page.feedStatus);
       if (active && articleId) setTranslationId(page.translationId);
-      if (active) setNextCursor(mode === "latest" && !articleId ? page.nextCursor : null);
+      if (active) setNextCursor(mode !== "trending" && !articleId ? page.nextCursor : null);
       return page.data.map((article) => ({ article, reasons: [] }));
     }
     void load()
@@ -186,7 +221,7 @@ function NewsFeed({
     return () => {
       active = false;
     };
-  }, [activePersonalized, articleId, category, cursor, language, mode, retry, userId]);
+  }, [articleId, category, cursor, language, mode, retry, showPublic]);
 
   return (
     <ScoreShell active="/news" en={en}>
@@ -293,22 +328,7 @@ function NewsFeed({
             )}
           </View>
         )}
-        {notice && <Text className="mt-4 font-body-thai text-primary">{notice}</Text>}
-        {(loading && !cursor) || (mode === "personalized" && authLoading) ? (
-          <ActivityIndicator className="mt-16" color={semanticColors.primary} />
-        ) : error && !cursor ? (
-          <View className="mt-8 rounded-lg border border-primary/30 bg-surface p-7">
-            <Text className="text-center font-body-thai text-foreground">
-              {en ? "Could not load news." : "โหลดข่าวไม่ได้ชั่วคราว"}
-            </Text>
-            <Pressable
-              className="mx-auto mt-4 bg-primary px-5 py-3"
-              onPress={() => setRetry((key) => key + 1)}
-            >
-              <Text className="font-label text-primary-foreground">{en ? "Retry" : "ลองใหม่"}</Text>
-            </Pressable>
-          </View>
-        ) : mode === "personalized" && !session ? (
+        {forYou && showPublic && !session && (
           <View className="mt-6 rounded-lg border border-accent/30 bg-surface p-7">
             <Text className="font-headline-thai text-3xl text-foreground">
               {en ? "News about your teams" : "ข่าวที่ตรงกับทีมของคุณ"}
@@ -325,6 +345,47 @@ function NewsFeed({
                 </Text>
               </Pressable>
             </Link>
+          </View>
+        )}
+        {forYou && showPublic && session && (
+          <View className="mt-4 gap-2">
+            <Text accessibilityLiveRegion="polite" className="font-body-thai text-muted">
+              {personalError
+                ? en
+                  ? "Could not load your news"
+                  : "โหลดข่าวเฉพาะคุณไม่สำเร็จ"
+                : en
+                  ? "No personalized stories yet"
+                  : "ยังไม่มีข่าวเฉพาะคุณ"}
+              {items.length > 0 && (en ? " · Showing public news" : " · กำลังแสดงข่าวทั่วไป")}
+            </Text>
+            {personalError && (
+              <Pressable
+                accessibilityRole="button"
+                className="self-start border border-primary px-4 py-3"
+                onPress={() => setAttempt((key) => key + 1)}
+              >
+                <Text className="font-body-thai text-primary">
+                  {en ? "Retry recommendations" : "ลองโหลดข่าวสำหรับคุณอีกครั้ง"}
+                </Text>
+              </Pressable>
+            )}
+          </View>
+        )}
+        {!waiting && notice && <Text className="mt-4 font-body-thai text-primary">{notice}</Text>}
+        {waiting || (showPublic && loading && !cursor) ? (
+          <ActivityIndicator className="mt-16" color={semanticColors.primary} />
+        ) : showPublic && error && !cursor ? (
+          <View className="mt-8 rounded-lg border border-primary/30 bg-surface p-7">
+            <Text className="text-center font-body-thai text-foreground">
+              {en ? "Could not load news." : "โหลดข่าวไม่ได้ชั่วคราว"}
+            </Text>
+            <Pressable
+              className="mx-auto mt-4 bg-primary px-5 py-3"
+              onPress={() => setRetry((key) => key + 1)}
+            >
+              <Text className="font-label text-primary-foreground">{en ? "Retry" : "ลองใหม่"}</Text>
+            </Pressable>
           </View>
         ) : !items.length && notice ? (
           <Pressable className="mt-3" onPress={reset}>
@@ -367,7 +428,7 @@ function NewsFeed({
           </View>
         )}
 
-        {mode === "latest" && nextCursor && (
+        {showPublic && nextCursor && (
           <Pressable
             className="mx-auto mt-7 border border-primary px-6 py-3"
             disabled={loading}

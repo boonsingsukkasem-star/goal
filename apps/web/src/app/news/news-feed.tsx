@@ -4,6 +4,7 @@ import {
   listFootballNews,
   listMyFootballNews,
   listTrendingFootballNews,
+  memberRead,
   type NewsArticlePage,
   type PersonalizedNewsResponse,
 } from "@goal-app/api-client";
@@ -123,10 +124,12 @@ export function NewsFeed({
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
-    if (!userId) return;
+    if (!userId || mode !== "personalized") return;
     const controller = new AbortController();
     const { signal } = controller;
-    void listMyFootballNews({ language, limit: 50 }, { signal })
+    void memberRead(signal, (requestSignal) =>
+      listMyFootballNews({ language, limit: 50 }, { signal: requestSignal }),
+    )
       .then(({ data, feedStatus }) => {
         if (!signal.aborted) setPersonalPage({ owner: userId, data, error: false, feedStatus });
       })
@@ -134,7 +137,7 @@ export function NewsFeed({
         if (!signal.aborted) setPersonalPage({ owner: userId, data: [], error: true });
       });
     return () => controller.abort();
-  }, [attempt, language, userId]);
+  }, [attempt, language, mode, userId]);
 
   const publicMode = mode === "personalized" ? "latest" : mode;
   const page = pages[publicMode] ?? emptyPage;

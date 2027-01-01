@@ -33,12 +33,17 @@ export async function getNewsPageData(
   category?: NewsCategory,
 ): Promise<NewsPageData> {
   const api = goalApi();
+  // Optional match context gets one shared budget, including its follow-up analysis.
+  const signal = AbortSignal.timeout(5_000);
   const [latestResult, trendingResult, liveResult, upcomingResult, categoryResult] =
     await Promise.allSettled([
       api.listFootballNews({ language, limit: 20 }),
       api.listTrendingFootballNews({ language, limit: 20 }),
-      api.listFootballFixtures({ limit: 1, liveOnly: true, order: "desc" }),
-      api.listFootballFixtures({ limit: 1, status: "upcoming", from: new Date().toISOString() }),
+      api.listFootballFixtures({ limit: 1, liveOnly: true, order: "desc" }, { signal }),
+      api.listFootballFixtures(
+        { limit: 1, status: "upcoming", from: new Date().toISOString() },
+        { signal },
+      ),
       category ? api.listFootballNews({ language, category, limit: 20 }) : undefined,
     ]);
 
@@ -49,7 +54,9 @@ export async function getNewsPageData(
 
   if (fixture) {
     const { away, home } = getFixtureTeams(fixture);
-    const analysisResult = await api.getAiMatchAnalysis(fixture.id, { language }).catch(() => null);
+    const analysisResult = signal.aborted
+      ? null
+      : await api.getAiMatchAnalysis(fixture.id, { language }, { signal }).catch(() => null);
     const analysis = analysisResult?.analysis ?? null;
     const momentum = analysis?.momentum.at(-1) ?? null;
     const momentumTeam = momentum

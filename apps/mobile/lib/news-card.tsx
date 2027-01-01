@@ -48,9 +48,7 @@ export function MobileNewsCard({
   return (
     <View className="rounded-lg border border-border bg-surface p-5">
       <View className="flex-row items-center justify-between gap-3">
-        <Text className="rounded-full bg-accent/10 px-3 py-1 font-label text-xs text-accent">
-          {article.category.toUpperCase()}
-        </Text>
+        <Text className="font-label text-xs text-primary">{article.category.toUpperCase()}</Text>
         <Text className="font-label text-xs text-muted">
           {new Date(article.discoveredAt).toLocaleDateString(en ? "en-GB" : "th-TH", {
             dateStyle: "medium",
@@ -59,7 +57,11 @@ export function MobileNewsCard({
         </Text>
       </View>
       <Text
-        className="mt-4 font-headline-thai text-3xl text-foreground"
+        className={
+          en
+            ? "mt-4 font-headline text-3xl text-foreground"
+            : "mt-4 font-headline-thai text-3xl text-foreground"
+        }
         accessibilityRole={onOpen ? "link" : "header"}
         onPress={onOpen}
       >
@@ -97,7 +99,11 @@ export function MobileNewsCard({
         </View>
       )}
       {reasons.length > 0 && (
-        <Text className="mt-3 font-body-thai text-xs text-accent">
+        <Text
+          className={
+            en ? "mt-3 font-label text-xs text-primary" : "mt-3 font-body-thai text-xs text-primary"
+          }
+        >
           {reasons.map((reason) => reasonLabels[reason][article.language]).join(" · ")}
         </Text>
       )}

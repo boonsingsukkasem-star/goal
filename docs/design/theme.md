@@ -36,6 +36,11 @@ confirmed results and muted text for saved scores. A failed refresh removes the
 live label and changes the cached live score to muted. A confirmed final keeps
 its normal color. CI renders both clients and checks the score classes.
 
+News uses primary text for article category labels and recommendation reasons.
+Use muted text for the public feed notice when recommendations are empty or
+unavailable. CI renders both feeds, checks the colors and verifies that readers
+can retry recommendations without losing access to public articles.
+
 ## Native brand assets
 
 The wordmark in `apps/web/public/brand/goal-logo.svg` is the source for the

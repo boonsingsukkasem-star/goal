@@ -4,12 +4,15 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
+import { getNewsPageData } from "./news-data";
 import { NewsFeed } from "./news-feed";
 import NewsPage from "./page";
 
 const api = vi.hoisted(() => ({
   read: vi.fn(),
   personal: vi.fn(),
+  fixtures: vi.fn(),
+  analysis: vi.fn(),
   trending: vi.fn(),
   refresh: vi.fn(),
   user: null as string | null,
@@ -22,7 +25,8 @@ vi.mock("@/lib/api", () => ({
   goalApi: () => ({
     listFootballNews: api.read,
     listTrendingFootballNews: api.trending,
-    listFootballFixtures: async () => ({ data: [] }),
+    listFootballFixtures: api.fixtures,
+    getAiMatchAnalysis: api.analysis,
   }),
 }));
 vi.mock("@goal-app/api-client", async (importOriginal) => ({
@@ -57,6 +61,8 @@ beforeEach(() => {
   api.refresh.mockReset();
   api.read.mockReset().mockResolvedValue({ data: [], nextCursor: null });
   api.trending.mockReset().mockResolvedValue({ data: [], nextCursor: null });
+  api.fixtures.mockReset().mockResolvedValue({ data: [] });
+  api.analysis.mockReset().mockResolvedValue({ analysis: null });
   api.personal.mockReset().mockResolvedValue({ data: [] });
   window.history.replaceState(null, "", "/news?language=en");
   document.body.innerHTML = '<div id="root"></div>';
@@ -206,6 +212,55 @@ it("dates stale trending stories independently of Latest and retries an unavaila
   expect(api.trending).toHaveBeenCalledTimes(3);
 });
 
+it("shares one deadline across sidebar fixtures and analysis and keeps the news readable", async () => {
+  const deadline = new AbortController();
+  const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(deadline.signal);
+  try {
+    api.read.mockResolvedValueOnce({ data: [story], nextCursor: null });
+    api.fixtures.mockResolvedValueOnce({ data: [{ id: 42, isLive: true, participants: [] }] });
+    api.analysis.mockImplementationOnce(async (_id, _params, options) => {
+      deadline.abort();
+      options?.signal.throwIfAborted();
+      return { analysis: null };
+    });
+    const result = await getNewsPageData("en");
+    expect(timeout).toHaveBeenCalledWith(5_000);
+    expect(api.fixtures.mock.calls.map((call) => call[1]?.signal)).toEqual([
+      deadline.signal,
+      deadline.signal,
+    ]);
+    expect(api.analysis).toHaveBeenCalledWith(42, { language: "en" }, { signal: deadline.signal });
+    expect(result.aiContext?.keyFactor).toBeNull();
+    expect(result.latest).toEqual([story]);
+  } finally {
+    timeout.mockRestore();
+  }
+});
+
+it("cancels stalled recommendations and displays public news with a retry", async () => {
+  api.user = "alice";
+  api.personal.mockReturnValueOnce(new Promise(() => {}));
+  vi.useFakeTimers();
+  try {
+    await act(async () =>
+      root.render(<NewsFeed language="en" initialLatest={[story]} feedStatus="current" />),
+    );
+    expect(document.body.textContent).toContain("Loading your news");
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20_001);
+    });
+    expect(api.personal.mock.calls[0]?.[1]?.signal.aborted).toBe(true);
+    expect(
+      document.querySelector('[role="status"]')?.classList.contains("text-muted-foreground"),
+    ).toBe(true);
+    expect(document.body.textContent).toContain("Showing public news");
+    expect(document.body.textContent).toContain(story.headline);
+    expect(button("Retry")).toBeDefined();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it("shows a lead recommendation reason, isolates users, and labels the public fallback while retrying", async () => {
   api.user = "alice";
   let resolveBob!: (value: unknown) => void;
@@ -233,7 +288,11 @@ it("shows a lead recommendation reason, isolates users, and labels the public fa
       ),
     );
   await render();
-  expect(document.body.textContent).toContain("Favorite team");
+  expect(
+    [...document.querySelectorAll("p")]
+      .find((p) => p.textContent === "Favorite team")
+      ?.classList.contains("text-primary"),
+  ).toBe(true);
   expect(document.body.textContent).toContain("News updates are delayed");
   api.user = "bob";
   await render();

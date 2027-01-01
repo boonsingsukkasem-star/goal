@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { Stack, useLocalSearchParams } from "expo-router";
 import { Text } from "react-native";
-import { fireEvent, renderRouter, waitFor } from "expo-router/testing-library";
+import { act, fireEvent, renderRouter, waitFor } from "expo-router/testing-library";
 
 import type { NewsArticle } from "@goal-app/contracts";
 
@@ -79,6 +79,77 @@ describe("NewsScreen", () => {
   beforeEach(() => {
     mockMember = null;
     jest.clearAllMocks();
+  });
+  it("shows public news alongside the guest prompt without requesting recommendations", async () => {
+    jest
+      .mocked(goalApi.listFootballNews)
+      .mockResolvedValueOnce({ data: [enArticle], nextCursor: null });
+    const screen = await renderRouter(
+      { news: NewsRoute },
+      { initialUrl: "/news?tab=personalized&language=en" },
+    );
+    expect(screen.getByText("Sign in")).toBeTruthy();
+    expect(screen.getByText(enArticle.headline)).toBeTruthy();
+    expect(goalApi.listMyFootballNews).not.toHaveBeenCalled();
+  });
+  it("pages through public stories without asking for empty recommendations again", async () => {
+    mockMember = "member";
+    jest.mocked(goalApi.listMyFootballNews).mockResolvedValueOnce({
+      data: [],
+      generatedAt: enArticle.discoveredAt,
+      feedStatus: "current",
+    });
+    jest
+      .mocked(goalApi.listFootballNews)
+      .mockResolvedValueOnce({ data: [enArticle], nextCursor: "more", feedStatus: "stale" })
+      .mockResolvedValueOnce({
+        data: [{ ...enArticle, id: "other", headline: "Second report" }],
+        nextCursor: null,
+      });
+    const screen = await renderRouter(
+      { news: NewsRoute },
+      { initialUrl: "/news?tab=personalized&language=en" },
+    );
+    expect(screen.getByText(/No personalized stories yet/).props.className).toContain("text-muted");
+    expect(screen.getByText(/Latest news is out of date/)).toBeTruthy();
+    await fireEvent.press(screen.getByText("Load more"));
+    expect(screen.getByText(enArticle.headline)).toBeTruthy();
+    expect(screen.getByText("Second report")).toBeTruthy();
+    expect(goalApi.listFootballNews).toHaveBeenLastCalledWith(
+      expect.objectContaining({ cursor: "more", language: "en" }),
+    );
+    expect(goalApi.listMyFootballNews).toHaveBeenCalledTimes(1);
+  });
+  it("recovers from stalled recommendations and replaces the public feed on retry", async () => {
+    mockMember = "member";
+    jest
+      .mocked(goalApi.listMyFootballNews)
+      .mockImplementationOnce(() => new Promise(() => {}))
+      .mockResolvedValueOnce({
+        data: [
+          { article: { ...enArticle, headline: "Favorite story" }, reasons: ["favorite_team"] },
+        ],
+        generatedAt: enArticle.discoveredAt,
+      });
+    jest
+      .mocked(goalApi.listFootballNews)
+      .mockResolvedValueOnce({ data: [enArticle], nextCursor: "more" });
+    const screen = await renderRouter(
+      { news: NewsRoute },
+      { initialUrl: "/news?tab=personalized&language=en" },
+    );
+    await act(async () => jest.advanceTimersByTimeAsync(20_001));
+    expect(jest.mocked(goalApi.listMyFootballNews).mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+    expect(screen.getByText(/Showing public news/)).toBeTruthy();
+    expect(screen.getByText(enArticle.headline)).toBeTruthy();
+    await fireEvent.press(screen.getByText("Retry recommendations"));
+    expect(screen.getByText("Favorite story")).toBeTruthy();
+    expect(screen.getByText("Favorite team").props.className).toContain("text-primary");
+    expect(screen.getByText("BREAKING").props.className).toContain("text-primary");
+    expect(screen.getByText("Favorite story").props.className).toContain("font-headline ");
+    expect(screen.getByText(/Verified detail/).props.className).toContain("text-muted");
+    expect(screen.queryByText("Load more")).toBeNull();
+    expect(screen.queryByText(enArticle.headline)).toBeNull();
   });
   it.each(["team", "league", "player"] as const)(
     "opens the %s in the headline in the story language",
@@ -208,7 +279,10 @@ describe("NewsScreen", () => {
       true,
     );
     await fireEvent.press(screen.getByText(/All news/));
-    expect(goalApi.listMyFootballNews).toHaveBeenCalledWith({ language: "en", limit: 20 });
+    expect(goalApi.listMyFootballNews).toHaveBeenCalledWith(
+      { language: "en", limit: 20 },
+      expect.objectContaining({ signal: expect.anything() }),
+    );
     expect(screen.getByText("Favorite team")).toBeTruthy();
   });
   it("opens a language-specific trending link, then keeps that language and localizes personalization reasons", async () => {
@@ -228,7 +302,10 @@ describe("NewsScreen", () => {
     expect(goalApi.listTrendingFootballNews).toHaveBeenCalledWith({ language: "en", limit: 10 });
     expect(screen.getByText(/Trending news is out of date/)).toBeTruthy();
     await fireEvent.press(screen.getByRole("tab", { name: "For you" }));
-    expect(goalApi.listMyFootballNews).toHaveBeenCalledWith({ language: "en", limit: 20 });
+    expect(goalApi.listMyFootballNews).toHaveBeenCalledWith(
+      { language: "en", limit: 20 },
+      expect.objectContaining({ signal: expect.anything() }),
+    );
     expect(screen.getByText("Favorite team")).toBeTruthy();
     expect(screen.queryByText("favorite_team")).toBeNull();
     expect(screen.queryByText(/Trending news is out of date/)).toBeNull();
