@@ -38,6 +38,7 @@ import {
 } from "@goal-app/api-client";
 import { communityMatchInfo, leagueLabel, favoriteLabel } from "@goal-app/config";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { footballHref } from "@/lib/football-links";
@@ -78,12 +79,53 @@ function useCommunityDestination(en: boolean) {
   return "/community" + (en ? "?language=en" : "") + (section ? "#" + section : "");
 }
 
-export function CommunityLanguageLink({ en }: { en: boolean }) {
+export function CommunityView() {
+  const languages = useSearchParams().getAll("language");
+  const en = languages.length === 1 && languages[0] === "en";
+  return (
+    <main
+      lang={en ? "en" : "th"}
+      className="mx-auto min-h-screen w-full max-w-6xl px-5 py-6 sm:px-8"
+    >
+      <header className="flex flex-wrap items-center justify-between gap-4 border-b border-border pb-5">
+        <div>
+          <p className="font-label text-xs tracking-[0.2em] text-accent uppercase">Goal for you</p>
+          <h1 className="mt-1 font-headline text-5xl font-bold">Community &amp; alerts</h1>
+        </div>
+        <div className="flex items-center gap-5 font-label text-sm text-primary">
+          <CommunityLanguageLink en={en} />
+          <Link href="/fixtures">{en ? "View fixtures →" : "ดูโปรแกรมการแข่งขัน →"}</Link>
+        </div>
+      </header>
+      <CommunityDashboard en={en} />
+    </main>
+  );
+}
+
+function CommunityLanguageLink({ en }: { en: boolean }) {
   const destination = useCommunityDestination(!en);
   return (
-    <Link href={destination} hrefLang={en ? "th" : "en"} lang={en ? "th" : "en"} scroll={false}>
+    <a
+      href={destination}
+      hrefLang={en ? "th" : "en"}
+      lang={en ? "th" : "en"}
+      onClick={(event) => {
+        if (
+          event.button !== 0 ||
+          event.metaKey ||
+          event.ctrlKey ||
+          event.shiftKey ||
+          event.altKey ||
+          event.defaultPrevented
+        )
+          return;
+        // Update only the URL. Reusing a prefetched route can append the section twice.
+        event.preventDefault();
+        window.history.pushState(null, "", destination);
+      }}
+    >
       {en ? "ภาษาไทย" : "English"}
-    </Link>
+    </a>
   );
 }
 

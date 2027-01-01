@@ -7,6 +7,11 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import CommunityPage from "./page";
 import { CommunityDashboard } from "./community-dashboard";
 
+vi.mock("next/navigation", () => ({
+  useSearchParams: () => new URLSearchParams(window.location.search),
+}));
+vi.mock("next/server", () => ({ connection: async () => {} }));
+
 const api = vi.hoisted(() => ({
   session: vi.fn(),
   user: vi.fn<() => string | null>(() => "fan"),
@@ -805,7 +810,7 @@ it("keeps the requested inbox when changing language and signing in", async () =
   try {
     api.user.mockReturnValue(null);
     window.history.replaceState(null, "", "/community?language=en#notification-history");
-    const page = await CommunityPage({ searchParams: Promise.resolve({ language: "en" }) });
+    const page = await CommunityPage();
     await act(async () => root.render(page));
     expect(document.querySelector("main")?.lang).toBe("en");
     expect(document.querySelector('a[hreflang="th"]')?.getAttribute("href")).toBe(
@@ -891,3 +896,35 @@ it("translates partial failures without discarding unsaved edits or restarting r
   expect(api.favorites).toHaveBeenCalledTimes(2);
   expect(document.body.textContent).not.toContain("Could not load favorites");
 });
+
+it.each(["notification-history", "followed-matches"])(
+  "changes only the language in place, including when returning to a cached #%s",
+  async (section) => {
+    const previous = window.location.href;
+    try {
+      const path = "/community?language=en#" + section;
+      window.history.replaceState(null, "", path);
+      const renderPage = async () => {
+        const page = await CommunityPage();
+        await act(async () => root.render(page));
+      };
+      await renderPage();
+      await act(async () => document.getElementById("community-pref-goal")!.click());
+      for (const lang of ["th", "en"]) {
+        const link = document.querySelector<HTMLAnchorElement>("main a[hreflang=" + lang + "]")!;
+        await act(async () => link.click());
+        expect(window.location.pathname + window.location.search + window.location.hash).toBe(
+          lang === "th" ? "/community#" + section : path,
+        );
+        await renderPage();
+        expect(document.querySelector("main")?.lang).toBe(lang);
+        expect(document.getElementById("community-pref-goal")?.getAttribute("aria-checked")).toBe(
+          "false",
+        );
+      }
+      expect(api.read).toHaveBeenCalledTimes(1);
+    } finally {
+      window.history.replaceState(null, "", previous);
+    }
+  },
+);
