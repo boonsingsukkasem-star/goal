@@ -211,7 +211,7 @@ describe("Account actions", () => {
           { index: () => null, account: AccountScreen },
           { initialUrl: "/account" },
         );
-        await fireEvent.press(screen.getByRole("button", { name: "DELETE ACCOUNT" }));
+        await fireEvent.press(screen.getByRole("button", { name: "ลบบัญชี" }));
         if (switched)
           mockGetSession.mockResolvedValue({
             data: {
@@ -243,7 +243,7 @@ describe("Account actions", () => {
       { index: () => null, account: AccountScreen },
       { initialUrl: "/account" },
     );
-    await fireEvent.press(screen.getByText("SIGN OUT"));
+    await fireEvent.press(screen.getByRole("button", { name: "ออกจากระบบ" }));
     await waitFor(() => expect(mockSignOut).toHaveBeenCalledWith({ scope: "local" }));
   });
 
@@ -253,7 +253,7 @@ describe("Account actions", () => {
     try {
       jest.mocked(endPushSession).mockRejectedValueOnce(new PushRemovalError());
       const screen = await renderRouter({ index: AccountScreen });
-      await fireEvent.press(screen.getByText("SIGN OUT"));
+      await fireEvent.press(screen.getByRole("button", { name: "ออกจากระบบ" }));
       await waitFor(() =>
         expect(alert).toHaveBeenCalledWith(
           "ยังไม่ได้ออกจากระบบ",

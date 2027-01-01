@@ -133,9 +133,15 @@ async function signup(initialUrl: string) {
     screen.getByPlaceholderText(en ? "Display name" : "ชื่อที่แสดง"),
     "Tester",
   );
-  await fireEvent.changeText(screen.getByPlaceholderText("Email"), "member@example.com");
-  await fireEvent.changeText(screen.getByPlaceholderText(/^Password/), "password123");
-  await fireEvent.press(screen.getByText("CREATE ACCOUNT"));
+  await fireEvent.changeText(
+    screen.getByPlaceholderText(en ? "Email" : "อีเมล"),
+    "member@example.com",
+  );
+  await fireEvent.changeText(
+    screen.getByPlaceholderText(en ? "Password (8+ characters)" : "รหัสผ่านอย่างน้อย 8 ตัวอักษร"),
+    "password123",
+  );
+  await fireEvent.press(screen.getByText(en ? "CREATE ACCOUNT" : "สมัครสมาชิก"));
   expect(
     await screen.findByText(en ? /Open the confirmation link/ : /กรุณาเปิดลิงก์ยืนยัน/),
   ).toBeTruthy();
@@ -155,7 +161,7 @@ async function reset(initialUrl: string) {
     { initialUrl },
   );
   if (initialUrl.startsWith("/match")) await fireEvent.press(screen.getByText(/ACCESS MATCH/));
-  await fireEvent.changeText(screen.getByPlaceholderText("Email"), "MEMBER@example.com");
+  await fireEvent.changeText(screen.getByPlaceholderText("อีเมล"), "MEMBER@example.com");
   await fireEvent.press(screen.getByText("ลืมรหัสผ่าน"));
   expect(await screen.findByText(/หากมีบัญชีนี้/)).toBeTruthy();
   expect(mockRequest).toHaveBeenCalledWith("MEMBER@example.com", {
@@ -201,18 +207,18 @@ describe("mobile auth callback", () => {
         await fireEvent.press(screen.getByText("ยังไม่มีบัญชี? สร้างบัญชี"));
         await fireEvent.changeText(screen.getByPlaceholderText("ชื่อที่แสดง"), "Tester");
       }
-      await fireEvent.changeText(screen.getByPlaceholderText("Email"), "member@example.com");
-      await fireEvent.changeText(screen.getByPlaceholderText(/^Password/), "password123");
+      await fireEvent.changeText(screen.getByPlaceholderText("อีเมล"), "member@example.com");
+      await fireEvent.changeText(screen.getByPlaceholderText(/^รหัสผ่าน/), "password123");
       await fireEvent.press(
         screen.getByText(
           kind === "signup"
-            ? "CREATE ACCOUNT"
+            ? "สมัครสมาชิก"
             : kind === "resend"
               ? "ส่งลิงก์ยืนยันอีเมลอีกครั้ง"
               : "ลืมรหัสผ่าน",
         ),
       );
-      expect(screen.getByPlaceholderText(/^Password/).props.value).toBe("");
+      expect(screen.getByPlaceholderText(/^รหัสผ่าน/).props.value).toBe("");
       mockExchange.mockResolvedValueOnce({
         data: { session: {}, redirectType: kind === "recovery" ? "recovery" : undefined },
         error: null,
@@ -233,10 +239,27 @@ describe("mobile auth callback", () => {
       }
       expect(await screen.findByText("ACCESS MATCH 17 LINEUPS")).toBeTruthy();
       await act(async () => router.back());
-      expect(screen.queryByPlaceholderText(/^Password/)).toBeNull();
+      expect(screen.queryByPlaceholderText(/^รหัสผ่าน/)).toBeNull();
       expect(screen.getByText("HOME")).toBeTruthy();
     },
   );
+  it("shows Thai fields and actions for sign-in, signup and expired confirmation links", async () => {
+    const screen = await renderRouter(routes, { initialUrl: "/auth?next=community" });
+    expect(screen.getByPlaceholderText("อีเมล").props.accessibilityLabel).toBe("อีเมล");
+    expect(screen.getByPlaceholderText("รหัสผ่าน").props.autoComplete).toBe("current-password");
+    const submit = screen.getByRole("button", { name: "เข้าสู่ระบบ" });
+    expect(submit.props.className).toContain("bg-primary");
+    await fireEvent.press(screen.getByText("ยังไม่มีบัญชี? สร้างบัญชี"));
+    expect(screen.getByPlaceholderText("รหัสผ่านอย่างน้อย 8 ตัวอักษร").props.autoComplete).toBe(
+      "new-password",
+    );
+    expect(screen.getByText("สมัครสมาชิก").props.className).toContain("text-primary-foreground");
+    await screen.unmount();
+    await signup("/auth?next=community");
+    const retry = await renderRouter(routes, { initialUrl: "/auth/callback?error=expired" });
+    expect(await retry.findByPlaceholderText("อีเมล")).toBeTruthy();
+    expect(retry.getByText("ส่งลิงก์ยืนยันอีเมลอีกครั้ง")).toBeTruthy();
+  });
   it("does not carry the sign-in password into a different form", async () => {
     const screen = await renderRouter(routes, { initialUrl: "/auth?language=en" });
     await fireEvent.changeText(screen.getByPlaceholderText(/^Password/), "password123");
@@ -426,9 +449,9 @@ describe("mobile auth callback", () => {
     "resends signup confirmation and restores only the intended account (same=%s)",
     async (same) => {
       const screen = await renderRouter(routes, { initialUrl: "/auth?next=community" });
-      await fireEvent.changeText(screen.getByPlaceholderText("Email"), "MEMBER@example.com");
-      await fireEvent.changeText(screen.getByPlaceholderText(/^Password/), "password123");
-      await fireEvent.press(screen.getByText("SIGN IN"));
+      await fireEvent.changeText(screen.getByPlaceholderText("อีเมล"), "MEMBER@example.com");
+      await fireEvent.changeText(screen.getByPlaceholderText(/^รหัสผ่าน/), "password123");
+      await fireEvent.press(screen.getByRole("button", { name: "เข้าสู่ระบบ" }));
       expect(await screen.findByText(/กรุณายืนยันอีเมลก่อนเข้าสู่ระบบ/)).toBeTruthy();
       const button = screen.getByText("ส่งลิงก์ยืนยันอีเมลอีกครั้ง");
       mockResend.mockResolvedValueOnce({ error: new Error("offline") });

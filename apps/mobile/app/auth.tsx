@@ -45,6 +45,10 @@ export default function AuthScreen() {
     rightId?: string;
   }>();
   const en = language === "en";
+  const emailLabel = en ? "Email" : "อีเมล";
+  const passwordLabel = en ? "Password" : "รหัสผ่าน";
+  const signInLabel = en ? "SIGN IN" : "เข้าสู่ระบบ";
+  const signupLabel = en ? "CREATE ACCOUNT" : "สมัครสมาชิก";
   const configured = Boolean(getSupabaseClient());
   const [message, setMessage] = useState<{ text: string; success: boolean } | null>(null);
   function showError(text: string) {
@@ -195,7 +199,15 @@ export default function AuthScreen() {
           <Text className="font-label text-lg text-primary">GOAL</Text>
         </Pressable>
         <View className="mt-8 rounded-lg border border-border bg-surface p-6">
-          <Text className="font-label text-sm tracking-[2px] text-primary">YOUR FOOTBALL</Text>
+          <Text
+            className={
+              en
+                ? "font-label text-sm tracking-[2px] text-primary"
+                : "font-body-thai text-sm text-primary"
+            }
+          >
+            {en ? "YOUR FOOTBALL" : "สมาชิก Goal"}
+          </Text>
           <Text
             className={`mt-2 ${en ? "font-headline" : "font-headline-thai"} text-5xl text-foreground`}
           >
@@ -225,21 +237,27 @@ export default function AuthScreen() {
                   editable={!busy}
                   autoCapitalize="none"
                   autoComplete="email"
-                  className="mt-4 rounded-sm border border-border bg-background px-4 py-4 font-body text-foreground"
+                  className="mt-4 rounded-sm border border-border bg-background px-4 py-4 font-body-thai text-foreground"
                   keyboardType="email-address"
                   onChangeText={setEmail}
-                  placeholder="Email"
-                  accessibilityLabel={en ? "Email" : "อีเมล"}
+                  placeholder={emailLabel}
+                  accessibilityLabel={emailLabel}
                   placeholderTextColor={semanticColors.muted}
                   value={email}
                 />
                 <TextInput
                   editable={!busy}
                   autoComplete={signUp ? "new-password" : "current-password"}
-                  className="mt-4 rounded-sm border border-border bg-background px-4 py-4 font-body text-foreground"
+                  className="mt-4 rounded-sm border border-border bg-background px-4 py-4 font-body-thai text-foreground"
                   onChangeText={setPassword}
-                  placeholder={signUp ? "Password (8+ characters)" : "Password"}
-                  accessibilityLabel={en ? "Password" : "รหัสผ่าน"}
+                  placeholder={
+                    signUp
+                      ? en
+                        ? "Password (8+ characters)"
+                        : "รหัสผ่านอย่างน้อย 8 ตัวอักษร"
+                      : passwordLabel
+                  }
+                  accessibilityLabel={passwordLabel}
                   placeholderTextColor={semanticColors.muted}
                   secureTextEntry
                   value={password}
@@ -250,8 +268,14 @@ export default function AuthScreen() {
                   disabled={busy || !password || (signUp && password.length < 8) || !email.trim()}
                   onPress={() => void run(passwordAuth)}
                 >
-                  <Text className="font-label text-base text-primary-foreground">
-                    {signUp ? "CREATE ACCOUNT" : "SIGN IN"}
+                  <Text
+                    className={
+                      en
+                        ? "font-label text-base text-primary-foreground"
+                        : "font-headline-thai text-base text-primary-foreground"
+                    }
+                  >
+                    {signUp ? signupLabel : signInLabel}
                   </Text>
                 </Pressable>
                 {!signUp && (

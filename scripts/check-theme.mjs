@@ -196,6 +196,14 @@ function colorClass(classes, role) {
   const item = classes?.split(/\s+/).find((value) => value.startsWith(role + "-"));
   return item?.slice(role.length + 1).replace(/^muted-foreground$/, "muted");
 }
+// The native Community test checks the same roles on the rendered switches.
+const webSwitch = read("apps/web/src/components/ui/switch.tsx");
+const switchTrack = webSwitch.match(/<SwitchPrimitive\.Root\s+className=\{cn\(\s*"([^"]+)"/)?.[1];
+const switchThumb = webSwitch.match(/<SwitchPrimitive\.Thumb\s+className="([^"]+)"/)?.[1];
+expect("Inactive switch track", colorClass(switchTrack, "bg"), "surface-elevated");
+expect("Active switch track", colorClass(switchTrack, "data-[state=checked]:bg"), "primary");
+expect("Switch thumb", colorClass(switchThumb, "bg"), "white");
+
 function activeColors(source) {
   const file = ts.createSourceFile("shell.tsx", source, ts.ScriptTarget.Latest);
   const colors = new Map();

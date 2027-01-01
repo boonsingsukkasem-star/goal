@@ -1,3 +1,4 @@
+import { colorTokens, semanticColors } from "@goal-app/design-tokens";
 import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { act, fireEvent, renderRouter, waitFor } from "expo-router/testing-library";
 
@@ -183,6 +184,19 @@ const feed = jest.mocked(goalApi.getPersonalizedFootballFeed);
 const follows = jest.mocked(goalApi.listMyMatchFollows);
 const favorites = jest.mocked(goalApi.listMyFavorites);
 describe("CommunityScreen", () => {
+  it("uses the web switch colors for preferences and both match controls", async () => {
+    follows.mockResolvedValueOnce({ data: [{ ...follow, fixture }] });
+    const screen = await renderRouter(routes);
+    for (const label of ["ประตู", "ช่วงงดรบกวน", "แจ้งเตือนแมตช์ 23", "แจ้งผลสดช่วงงดรบกวน 23"]) {
+      const control = screen.getByLabelText(label);
+      expect(control).toHaveStyle({ backgroundColor: semanticColors.surfaceElevated });
+      expect(control.props).toMatchObject({
+        onTintColor: semanticColors.primary,
+        tintColor: semanticColors.surfaceElevated,
+        thumbTintColor: colorTokens.neutral[0],
+      });
+    }
+  });
   it("pins all five sections and refuses to refresh them for a different session", async () => {
     follows.mockClear();
     favorites.mockResolvedValueOnce({ data: [team] });
@@ -237,11 +251,11 @@ describe("CommunityScreen", () => {
     const screen = await renderRouter(routes);
     expect(screen.getAllByText("United vs City")).toHaveLength(3);
     expect(screen.getByText("ทีมโปรด · แมตช์ที่ติดตาม")).toBeTruthy();
-    await fireEvent.press(screen.getByText("UNFOLLOW"));
+    await fireEvent.press(screen.getByText("เลิกติดตาม"));
     expect(goalApi.unfollowMatch).toHaveBeenCalledWith(23, ownerRequest);
     expect(screen.queryByLabelText("แจ้งเตือนแมตช์ 23")).toBeNull();
     expect(screen.getByText("ทีมโปรด")).toBeTruthy();
-    expect(screen.getByText("แมตช์ที่ติดตาม")).toBeTruthy();
+    expect(screen.getAllByText("แมตช์ที่ติดตาม")).toHaveLength(2);
     expect(screen.getByText(/โหลด.*แมตช์ที่ติดตาม.*ฟีด/)).toBeTruthy();
   });
   it("keeps a fixture until both qualifying favorite players are removed even if the feed is offline", async () => {
@@ -287,7 +301,7 @@ describe("CommunityScreen", () => {
     await fireEvent.press(screen.getByLabelText("ลบ United จากรายการโปรด"));
     expect(screen.queryByText("United")).toBeNull();
     expect(screen.queryByText("ทีมโปรด")).toBeNull();
-    expect(screen.getByText("แมตช์ที่ติดตาม")).toBeTruthy();
+    expect(screen.getAllByText("แมตช์ที่ติดตาม")).toHaveLength(2);
     expect(screen.getByText(/โหลดรายการโปรด.*ฟีด/)).toBeTruthy();
   });
   it("prevents a late dashboard response from re-enabling a muted follow", async () => {
@@ -360,18 +374,19 @@ describe("CommunityScreen", () => {
     mockGetSession.mockResolvedValueOnce({
       data: { session: { user: { id: "other" }, access_token: "other-token" } },
     });
-    await fireEvent.press(screen.getByText("SAVE PREFERENCES"));
+    await fireEvent.press(screen.getByText("บันทึกการตั้งค่า"));
     expect(save).not.toHaveBeenCalled();
     expect(Alert.alert).toHaveBeenCalledWith("บัญชีที่ใช้งานเปลี่ยนไป", expect.any(String));
   });
   it("allows correction of invalid times even after quiet hours are turned off", async () => {
     const screen = await renderRouter(routes);
+    expect(screen.getByText("ช่วงงดรบกวน")).toBeTruthy();
     await fireEvent.changeText(screen.getByLabelText(/เริ่มงดรบกวน/), "99:00");
     await fireEvent(screen.getByLabelText("ช่วงงดรบกวน"), "valueChange", false);
-    await fireEvent.press(screen.getByText("SAVE PREFERENCES"));
+    await fireEvent.press(screen.getByText("บันทึกการตั้งค่า"));
     expect(save).not.toHaveBeenCalled();
     await fireEvent.changeText(screen.getByLabelText(/เริ่มงดรบกวน/), "22:00");
-    await fireEvent.press(screen.getByText("SAVE PREFERENCES"));
+    await fireEvent.press(screen.getByText("บันทึกการตั้งค่า"));
     expect(save).toHaveBeenCalledWith({ quietHoursEnabled: false }, ownerRequest);
   });
   it("distinguishes same-name leagues and removes only the unavailable profile", async () => {
@@ -781,7 +796,7 @@ describe("CommunityScreen", () => {
   });
   it("skips unchanged or reverted edits, trims the timezone and sends only modified fields including false", async () => {
     const screen = await renderRouter(routes);
-    const submit = () => fireEvent.press(screen.getByText("SAVE PREFERENCES"));
+    const submit = () => fireEvent.press(screen.getByText("บันทึกการตั้งค่า"));
     await submit();
     expect(save).not.toHaveBeenCalled();
     await fireEvent(screen.getByLabelText("ประตู"), "valueChange", false);
@@ -815,14 +830,14 @@ describe("CommunityScreen", () => {
     expect(screen.getByLabelText("ใบแดง").props.value).toBe(false);
     expect(screen.getByLabelText("ประตู").props.value).toBe(false);
     expect(screen.getByLabelText(/เขตเวลา/).props.value).toBe("Asia/Tokyo");
-    await fireEvent.press(screen.getByText("SAVE PREFERENCES"));
+    await fireEvent.press(screen.getByText("บันทึกการตั้งค่า"));
     expect(save).toHaveBeenCalledWith({ goal: false }, ownerRequest);
   });
   it("keeps the draft after failed save and failed refresh, and does not overwrite it on partial dashboard retry", async () => {
     const screen = await renderRouter(routes);
     await fireEvent(screen.getByLabelText("ช่วงงดรบกวน"), "valueChange", false);
     save.mockRejectedValueOnce(new Error("offline"));
-    await fireEvent.press(screen.getByText("SAVE PREFERENCES"));
+    await fireEvent.press(screen.getByText("บันทึกการตั้งค่า"));
     expect(Alert.alert).toHaveBeenCalledWith("บันทึกไม่ได้", expect.any(String));
     read.mockRejectedValueOnce(new Error("offline"));
     await fireEvent.press(screen.getByText(/โหลดรายการโปรดไม่ได้/));
@@ -830,7 +845,7 @@ describe("CommunityScreen", () => {
     read.mockResolvedValueOnce({ ...original, goal: false });
     await fireEvent.press(screen.getByText(/โหลดรายการโปรด.*การตั้งค่า/));
     expect(screen.getByLabelText("ประตู").props.value).toBe(false);
-    await fireEvent.press(screen.getByText("SAVE PREFERENCES"));
+    await fireEvent.press(screen.getByText("บันทึกการตั้งค่า"));
     expect(save.mock.calls.map(([patch]) => patch)).toEqual([
       { quietHoursEnabled: false },
       { quietHoursEnabled: false },
@@ -845,13 +860,13 @@ describe("CommunityScreen", () => {
     read.mockReturnValueOnce(pending);
     await fireEvent.press(screen.getByText(/โหลดรายการโปรดไม่ได้/));
     await fireEvent(screen.getByLabelText("ประตู"), "valueChange", false);
-    await fireEvent.press(screen.getByText("SAVE PREFERENCES"));
+    await fireEvent.press(screen.getByText("บันทึกการตั้งค่า"));
     await act(async () => {
       resolve(original);
       await pending;
     });
     expect(screen.getByLabelText("ประตู").props.value).toBe(false);
-    await fireEvent.press(screen.getByText("SAVE PREFERENCES"));
+    await fireEvent.press(screen.getByText("บันทึกการตั้งค่า"));
     expect(save).toHaveBeenCalledTimes(1);
   });
 

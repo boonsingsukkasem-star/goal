@@ -37,6 +37,8 @@ function FanPanel({
   startsAt,
   userId,
 }: Props & { userId: string | undefined }) {
+  const followLabel = en ? "FOLLOW" : "ติดตาม";
+  const followingLabel = en ? "FOLLOWING ✓" : "ติดตามแล้ว ✓";
   const focused = useIsFocused();
   const [foreground, setForeground] = useState(
     () => !AppState.currentState || AppState.currentState === "active",
@@ -291,13 +293,13 @@ function FanPanel({
         {userId ? (
           <Pressable
             className={following ? "border border-primary px-4 py-2" : "bg-primary px-4 py-2"}
+            accessibilityRole="button"
+            accessibilityState={{ selected: following }}
             disabled={checking || busy}
             onPress={() => void toggleFollow()}
           >
             <Text
-              className={
-                following ? "font-label text-primary" : "font-label text-primary-foreground"
-              }
+              className={`${en ? "font-label" : "font-body-thai"} ${following ? "text-primary" : "text-primary-foreground"}`}
             >
               {checking || busy
                 ? "…"
@@ -306,13 +308,18 @@ function FanPanel({
                     ? "Retry"
                     : "ลองใหม่"
                   : following
-                    ? "FOLLOWING ✓"
-                    : "FOLLOW"}
+                    ? followingLabel
+                    : followLabel}
             </Text>
           </Pressable>
         ) : (
-          <Link className="font-label text-sm text-primary" href={authHref(en)}>
-            SIGN IN
+          <Link
+            className={
+              en ? "font-label text-sm text-primary" : "font-body-thai text-sm text-primary"
+            }
+            href={authHref(en)}
+          >
+            {en ? "SIGN IN" : "เข้าสู่ระบบ"}
           </Link>
         )}
       </View>
@@ -360,8 +367,16 @@ function FanPanel({
                   {total ? total.percentage + "%" : "–"}
                 </Text>
               </View>
-              <Text className="mt-1 font-label text-xs text-muted">
-                {total?.supporters ?? "–"} SUPPORTERS
+              <Text
+                className={
+                  en
+                    ? "mt-1 font-label text-xs text-muted"
+                    : "mt-1 font-body-thai text-xs text-muted"
+                }
+              >
+                {en
+                  ? (total?.supporters ?? "–") + " SUPPORTERS"
+                  : "ผู้เชียร์ " + (total?.supporters ?? "–") + " คน"}
               </Text>
             </Pressable>
           );

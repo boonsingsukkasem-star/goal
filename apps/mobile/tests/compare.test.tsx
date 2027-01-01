@@ -555,9 +555,9 @@ describe("AI Compare", () => {
     const screen = await chooseTeams();
     expect(goalApi.requestAiComparison).not.toHaveBeenCalled();
     await fireEvent.press(screen.getByText("เข้าสู่ระบบเพื่อใช้ AI Compare"));
-    await fireEvent.changeText(screen.getByPlaceholderText("Email"), "test@example.org");
-    await fireEvent.changeText(screen.getByPlaceholderText("Password"), "secure-test-password");
-    await fireEvent.press(screen.getByText("SIGN IN"));
+    await fireEvent.changeText(screen.getByPlaceholderText("อีเมล"), "test@example.org");
+    await fireEvent.changeText(screen.getByPlaceholderText("รหัสผ่าน"), "secure-test-password");
+    await fireEvent.press(screen.getByRole("button", { name: "เข้าสู่ระบบ" }));
     expect(screen.getByText(/เลือกแล้ว.*United/)).toBeTruthy();
     expect(screen.getByText(/เลือกแล้ว.*City/)).toBeTruthy();
     await fireEvent.press(screen.getByText("COMPARE"));
@@ -732,7 +732,7 @@ describe("AI Compare", () => {
       .mockRejectedValueOnce(new ApiRequestError("expired", 401));
     await fireEvent.press(screen.getByText("COMPARE"));
     await fireEvent.press(screen.getByText(/เข้าสู่ระบบใหม่/));
-    expect(screen.getByText("SIGN IN")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "เข้าสู่ระบบ" })).toBeTruthy();
   });
 
   it("stops checking a failed job and starts a fresh request only after another explicit submission", async () => {

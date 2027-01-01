@@ -6,6 +6,11 @@ heading also set their own surface colors. Mobile reads the corresponding semant
 values from `packages/design-tokens/src/tokens.json` through NativeWind and
 `semanticColors`. Keep the palette ramps separate from these UI roles.
 
+Notification switches use the elevated surface when off, primary when on and
+a white thumb. The theme check verifies the web switch classes. The mobile
+Community test checks the rendered controls for alert types, quiet hours,
+match alerts and live alerts during quiet hours.
+
 | Role                                   | Value                      |
 | -------------------------------------- | -------------------------- |
 | Background, navigation, league heading | #121317, #0D0E12, #1A1B1F  |

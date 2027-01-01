@@ -1,5 +1,5 @@
 import { communityMatchInfo, favoriteLabel, leagueLabel } from "@goal-app/config";
-import { semanticColors } from "@goal-app/design-tokens";
+import { colorTokens, semanticColors } from "@goal-app/design-tokens";
 import {
   communityMatchName,
   communitySections,
@@ -49,6 +49,12 @@ import { useAuth } from "@/lib/auth/auth-context";
 import { useNotificationReads } from "@/lib/notifications/notification-lifecycle";
 import { communitySection, notificationDestination } from "@/lib/route-ids";
 import { DevicePushSettings } from "@/components/device-push-settings";
+
+const switchTheme = {
+  trackColor: { false: semanticColors.surfaceElevated, true: semanticColors.primary },
+  ios_backgroundColor: semanticColors.surfaceElevated,
+  thumbColor: colorTokens.neutral[0],
+} as const;
 
 const toggles: Array<[keyof NotificationPreferences, string, string]> = [
   ["goal", "ประตู", "Goals"],
@@ -497,7 +503,15 @@ function CommunityDashboard({
     <ScoreShell active="/community" en={en}>
       <ScrollView ref={scroll} contentContainerClassName="px-4 pb-10 pt-5">
         <Text className="font-label text-xs tracking-[2px] text-primary">GOAL FOR YOU</Text>
-        <Text className="mt-2 font-headline text-4xl text-foreground">Community &amp; alerts</Text>
+        <Text
+          className={
+            en
+              ? "mt-2 font-headline text-4xl text-foreground"
+              : "mt-2 font-headline-thai text-3xl text-foreground"
+          }
+        >
+          {en ? "Community & alerts" : "ชุมชนและการแจ้งเตือน"}
+        </Text>
         {!loading && (
           <Pressable
             accessibilityRole="button"
@@ -633,7 +647,7 @@ function CommunityDashboard({
               onLayout={(event) => openSection("follows", event.nativeEvent.layout.y)}
             >
               <Text className="font-headline-thai text-3xl text-foreground">
-                {en ? "Followed matches" : "แมตช์ที่ Follow"}
+                {en ? "Followed matches" : "แมตช์ที่ติดตาม"}
               </Text>
               <View className="mt-4 gap-3">
                 {pending.includes("follows") ? (
@@ -642,7 +656,7 @@ function CommunityDashboard({
                   <Text className="font-body-thai text-sm text-muted">
                     {en
                       ? "Open a match and tap Follow to see it here."
-                      : "กด Follow ได้จากหน้า Match"}
+                      : "เปิดหน้าแมตช์แล้วกดติดตามเพื่อดูรายการที่นี่"}
                   </Text>
                 ) : (
                   follows.map((follow) => (
@@ -658,6 +672,8 @@ function CommunityDashboard({
                           </Pressable>
                         </Link>
                         <Pressable
+                          accessibilityRole="button"
+                          className="min-h-11 justify-center px-2"
                           disabled={busy}
                           onPress={() =>
                             void perform(async () => {
@@ -669,7 +685,11 @@ function CommunityDashboard({
                             })
                           }
                         >
-                          <Text className="font-label text-muted">UNFOLLOW</Text>
+                          <Text
+                            className={en ? "font-label text-muted" : "font-body-thai text-muted"}
+                          >
+                            {en ? "UNFOLLOW" : "เลิกติดตาม"}
+                          </Text>
                         </Pressable>
                       </View>
                       <View className="flex-row items-center justify-between">
@@ -677,6 +697,7 @@ function CommunityDashboard({
                           {en ? "Match alerts" : "แจ้งเตือนแมตช์นี้"}
                         </Text>
                         <Switch
+                          {...switchTheme}
                           accessibilityLabel={
                             (en ? "Match alerts " : "แจ้งเตือนแมตช์ ") + follow.fixtureId
                           }
@@ -693,6 +714,7 @@ function CommunityDashboard({
                             {en ? "Live alerts during quiet hours" : "แจ้งผลสดช่วงงดรบกวน"}
                           </Text>
                           <Switch
+                            {...switchTheme}
                             accessibilityLabel={
                               (en ? "Live alerts during quiet hours " : "แจ้งผลสดช่วงงดรบกวน ") +
                               follow.fixtureId
@@ -713,7 +735,7 @@ function CommunityDashboard({
 
             <View className="mt-4 rounded-lg border border-border bg-surface p-6">
               <Text className="font-headline-thai text-3xl text-foreground">
-                {en ? "Your feed" : "Feed สำหรับคุณ"}
+                {en ? "Your feed" : "ฟีดสำหรับคุณ"}
               </Text>
               <View className="mt-4 gap-3">
                 {pending.includes("feed") ? (
@@ -726,7 +748,7 @@ function CommunityDashboard({
                         : "ยังไม่มีแมตช์ที่ตรงกับรายการของคุณในช่วงนี้"
                       : en
                         ? "Add favorites or follow a match to build your feed."
-                        : "เพิ่มรายการโปรดหรือ Follow แมตช์เพื่อสร้าง Feed"}
+                        : "เพิ่มรายการโปรดหรือติดตามแมตช์เพื่อดูฟีดของคุณ"}
                   </Text>
                 ) : (
                   feed.map(({ fixture, reasons }) => (
@@ -769,23 +791,26 @@ function CommunityDashboard({
                         {en ? english : th}
                       </Text>
                       <Switch
+                        {...switchTheme}
                         accessibilityLabel={en ? english : th}
                         disabled={busy}
                         onValueChange={(value) => editPreference(key, value)}
-                        trackColor={{ false: semanticColors.border, true: semanticColors.primary }}
                         value={Boolean(preferences[key])}
                       />
                     </View>
                   ))}
                   <View className="flex-row items-center justify-between gap-4 border-t border-border pt-3">
                     <View className="flex-1">
-                      <Text className="font-body-thai text-foreground">Quiet hours</Text>
+                      <Text className="font-body-thai text-foreground">
+                        {en ? "Quiet hours" : "ช่วงงดรบกวน"}
+                      </Text>
                       <Text className="font-label text-xs text-muted">
                         {preferences.quietHoursStart}–{preferences.quietHoursEnd} ·{" "}
                         {preferences.timezone}
                       </Text>
                     </View>
                     <Switch
+                      {...switchTheme}
                       accessibilityLabel={en ? "Quiet hours" : "ช่วงงดรบกวน"}
                       disabled={busy}
                       onValueChange={(value) => editPreference("quietHoursEnabled", value)}
@@ -829,10 +854,19 @@ function CommunityDashboard({
                 </View>
                 <Pressable
                   className="mt-5 items-center bg-primary px-5 py-3 disabled:opacity-50"
+                  accessibilityRole="button"
                   disabled={busy || !hasChanges}
                   onPress={() => void savePreferences()}
                 >
-                  <Text className="font-label text-primary-foreground">SAVE PREFERENCES</Text>
+                  <Text
+                    className={
+                      en
+                        ? "font-label text-primary-foreground"
+                        : "font-headline-thai text-primary-foreground"
+                    }
+                  >
+                    {en ? "SAVE PREFERENCES" : "บันทึกการตั้งค่า"}
+                  </Text>
                 </Pressable>
               </View>
             )}

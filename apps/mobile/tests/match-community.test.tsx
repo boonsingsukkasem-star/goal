@@ -87,10 +87,10 @@ describe("match fan presence", () => {
         signal: expect.anything(),
       }),
     );
-    await fireEvent.press(screen.getByText("FOLLOW"));
+    await fireEvent.press(screen.getByRole("button", { name: "ติดตาม" }));
     expect(screen.getByText(/200 แมตช์/)).toBeTruthy();
     expect(screen.getByText("จัดการแมตช์ที่ติดตาม")).toBeTruthy();
-    expect(screen.getByText("FOLLOW")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "ติดตาม" })).toBeTruthy();
     expect(registerPushAfterFollow).not.toHaveBeenCalled();
     await fireEvent.press(screen.getByText("จัดการแมตช์ที่ติดตาม"));
     expect(screen.getByText("follows")).toBeTruthy();
@@ -112,13 +112,13 @@ describe("match fan presence", () => {
       });
       if (enabled) jest.mocked(registerPushAfterFollow).mockResolvedValueOnce(status);
       const screen = await renderMatch(25);
-      await fireEvent.press(screen.getByText("FOLLOW"));
+      await fireEvent.press(screen.getByRole("button", { name: "ติดตาม" }));
       expect(goalApi.followMatch).toHaveBeenCalledWith(
         42,
         {},
         { headers: { authorization: "Bearer member-token" } },
       );
-      expect(screen.getByText("FOLLOWING ✓")).toBeTruthy();
+      expect(screen.getByRole("button", { name: "ติดตามแล้ว ✓" })).toBeTruthy();
       if (enabled) {
         expect(registerPushAfterFollow).toHaveBeenCalledWith("member");
         expect(
@@ -144,7 +144,7 @@ describe("match fan presence", () => {
     "still offers Follow but does not poll or post %s hours from kickoff",
     async (hours) => {
       const screen = await renderMatch(hours);
-      expect(screen.getByText("FOLLOW")).toBeTruthy();
+      expect(screen.getByRole("button", { name: "ติดตาม" })).toBeTruthy();
       await fireEvent.press(screen.getByText("A"));
       expect(goalApi.getMatchFanHeatmap).not.toHaveBeenCalled();
       expect(goalApi.cheerForMatchTeam).not.toHaveBeenCalled();

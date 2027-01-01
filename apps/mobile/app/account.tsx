@@ -259,7 +259,15 @@ export default function AccountScreen() {
         contentContainerClassName="px-5 pb-10 pt-6"
       >
         <View className="rounded-lg border border-border bg-surface p-6">
-          <Text className="font-label text-sm tracking-[2px] text-accent">ACCOUNT</Text>
+          <Text
+            className={
+              en
+                ? "font-label text-sm tracking-[2px] text-accent"
+                : "font-body-thai text-sm text-accent"
+            }
+          >
+            {en ? "ACCOUNT" : "บัญชีผู้ใช้"}
+          </Text>
           {avatar.success && failedAvatar !== avatar.data && (
             <Image
               accessibilityLabel={en ? "Profile photo" : "รูปโปรไฟล์"}
@@ -330,7 +338,9 @@ export default function AccountScreen() {
           <View className="mt-4 flex-row items-center gap-2">
             <Link2 color={semanticColors.muted} height={16} width={16} />
             <Text className="font-body-thai text-muted">
-              {en ? "Linked accounts" : "เชื่อมต่อ"} · {providers.join(", ") || "email"}
+              {en ? "Linked accounts" : "เชื่อมต่อ"} ·{" "}
+              {providers.map((p) => (!en && p === "email" ? "อีเมล" : p)).join(", ") ||
+                (en ? "email" : "อีเมล")}
             </Text>
           </View>
           <View className="mt-5 flex-row gap-3">
@@ -369,10 +379,15 @@ export default function AccountScreen() {
           <Pressable
             className="mt-6 flex-row items-center justify-center gap-2 rounded-sm border border-border px-4 py-4"
             disabled={busy}
+            accessibilityRole="button"
             onPress={() => void signOut()}
           >
             <LogOut color={semanticColors.foreground} height={18} width={18} />
-            <Text className="font-label text-foreground">SIGN OUT</Text>
+            <Text
+              className={en ? "font-label text-foreground" : "font-headline-thai text-foreground"}
+            >
+              {en ? "SIGN OUT" : "ออกจากระบบ"}
+            </Text>
           </Pressable>
         </View>
         <View className="mt-5 rounded-lg border border-destructive/40 bg-surface p-6">
@@ -382,7 +397,7 @@ export default function AccountScreen() {
           <Text className="mt-2 font-body-thai leading-6 text-muted">
             {en
               ? "Personal data will be removed from active systems within 7 days and backups within 30 days."
-              : "ข้อมูลส่วนบุคคลในระบบหลักจะถูกลบภายใน 7 วัน และ backup ภายใน 30 วัน"}
+              : "ข้อมูลส่วนบุคคลในระบบหลักจะถูกลบภายใน 7 วัน และข้อมูลสำรองภายใน 30 วัน"}
           </Text>
           <Pressable
             className="mt-5 flex-row items-center justify-center gap-2 rounded-sm bg-destructive px-4 py-4"
@@ -391,7 +406,15 @@ export default function AccountScreen() {
             onPress={confirmDeletion}
           >
             <Trash2 color={semanticColors.onAccent} height={18} width={18} />
-            <Text className="font-label text-accent-foreground">DELETE ACCOUNT</Text>
+            <Text
+              className={
+                en
+                  ? "font-label text-accent-foreground"
+                  : "font-headline-thai text-accent-foreground"
+              }
+            >
+              {en ? "DELETE ACCOUNT" : "ลบบัญชี"}
+            </Text>
           </Pressable>
         </View>
         <LegalLinks en={en} />

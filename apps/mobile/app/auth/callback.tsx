@@ -282,9 +282,9 @@ function RetryEmail({
         autoCapitalize="none"
         autoComplete="email"
         keyboardType="email-address"
-        className="rounded-sm border border-border bg-surface p-4 font-body text-foreground"
-        placeholder="Email"
-        accessibilityLabel="Email"
+        className="rounded-sm border border-border bg-surface p-4 font-body-thai text-foreground"
+        placeholder={en ? "Email" : "อีเมล"}
+        accessibilityLabel={en ? "Email" : "อีเมล"}
         placeholderTextColor={semanticColors.muted}
         value={email}
         onChangeText={setEmail}
