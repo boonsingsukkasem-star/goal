@@ -271,6 +271,25 @@ export const footballFixtureDetailSchema = footballFixtureSummarySchema.extend({
   ),
   lengthMinutes: z.number().int().nullable(),
   lineups: z.array(footballLineupSchema),
+  playerStatistics: z
+    .array(
+      z.object({
+        teamId: z.number().int().positive(),
+        playerId: z.number().int().positive(),
+        playerName: z.string().min(1),
+        jerseyNumber: z.number().int().nonnegative().nullable(),
+        minutes: z.number().int().nonnegative().nullable(),
+        goals: z.number().int().nonnegative().nullable(),
+        assists: z.number().int().nonnegative().nullable(),
+        shotsOnTarget: z.number().int().nonnegative().nullable(),
+        saves: z.number().int().nonnegative().nullable(),
+        rating: z.number().min(0).max(10).nullable(),
+      }),
+    )
+    .optional()
+    .describe(
+      "Reported API-Football player performance. Independent of lineup roles and AI ratings.",
+    ),
   momentum: z
     .array(
       z.object({

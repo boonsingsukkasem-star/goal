@@ -18,6 +18,8 @@ import {
   matchEventText,
   matchMinute,
   matchStatistics,
+  lineupGroups,
+  playerStatsLabel,
   matchStateName,
   matchTime,
   savedScoreLabel,
@@ -739,19 +741,14 @@ function OverviewPanel({ fixture, en }: { fixture: FootballFixtureDetail; en: bo
 function LineupsPanel({ fixture, en }: { fixture: FootballFixtureDetail; en: boolean }) {
   const { away, home } = getTeams(fixture);
   const teams = [home, away].filter((team): team is NonNullable<typeof team> => Boolean(team));
+  const statsLabel = playerStatsLabel(fixture, en);
   return (
     <div className="grid gap-4 py-6 lg:grid-cols-2">
+      {statsLabel && (
+        <p className="text-sm font-semibold text-muted-foreground lg:col-span-2">{statsLabel}</p>
+      )}
       {teams.map((team) => {
-        const players = fixture.lineups
-          .filter((player) => player.teamId === team.id)
-          .sort(
-            (left, right) =>
-              (left.formationPosition ?? 999) - (right.formationPosition ?? 999) ||
-              (left.formationField ?? "99").localeCompare(right.formationField ?? "99", "en", {
-                numeric: true,
-              }) ||
-              (left.jerseyNumber ?? 999) - (right.jerseyNumber ?? 999),
-          );
+        const groups = lineupGroups(fixture, team.id, en);
         return (
           <Card key={team.id}>
             <CardHeader className="flex flex-row items-center justify-between gap-3">
@@ -764,51 +761,49 @@ function LineupsPanel({ fixture, en }: { fixture: FootballFixtureDetail; en: boo
               <Badge>{findFormation(fixture, team.id)}</Badge>
             </CardHeader>
             <CardContent>
-              {players.length > 0 ? (
+              {groups.length > 0 ? (
                 <div className="space-y-4">
-                  {[
-                    {
-                      title: en ? "Starting XI" : "ผู้เล่นตัวจริง",
-                      players: players.filter((player) => player.typeId === 11),
-                    },
-                    {
-                      title: en ? "Substitutes" : "ตัวสำรอง",
-                      players: players.filter((player) => player.typeId === 12),
-                    },
-                    {
-                      title: en ? "Other players" : "ผู้เล่นอื่น ๆ",
-                      players: players.filter(
-                        (player) => player.typeId !== 11 && player.typeId !== 12,
-                      ),
-                    },
-                  ]
-                    .filter((group) => group.players.length)
-                    .map((group) => (
-                      <section key={group.title}>
-                        <h3 className="mb-2 text-sm font-semibold">{group.title}</h3>
-                        <div className="grid gap-2 sm:grid-cols-2">
-                          {group.players.map((player) => (
-                            <Link
-                              className="flex min-w-0 items-center gap-3 border border-border bg-background px-3 py-2 hover:border-primary"
-                              href={footballHref("player", player.playerId, en)}
-                              key={player.id}
-                            >
-                              <span className="w-7 shrink-0 font-headline text-xl text-primary">
-                                {player.jerseyNumber ?? "–"}
-                              </span>
-                              <span className="min-w-0 flex-1 truncate text-sm font-semibold">
+                  {groups.map((group) => (
+                    <section key={group.title}>
+                      <h3 className="mb-2 text-sm font-semibold">{group.title}</h3>
+                      <div className="grid gap-2">
+                        {group.players.map((player) => (
+                          <Link
+                            className="flex min-w-0 items-center gap-3 border border-border bg-background px-3 py-2 hover:border-primary"
+                            href={footballHref("player", player.playerId, en)}
+                            key={player.playerId}
+                          >
+                            <span className="w-7 shrink-0 font-headline text-xl text-primary">
+                              {player.jerseyNumber ?? "–"}
+                            </span>
+                            <span className="min-w-0 flex-1">
+                              <span className="block text-sm font-semibold [overflow-wrap:anywhere]">
                                 {player.playerName}
                               </span>
-                              {player.formationField ? (
-                                <span className="font-label text-[0.6rem] text-muted-foreground">
-                                  {player.formationField}
+                              {player.summary && (
+                                <span className="block text-xs text-muted-foreground">
+                                  {player.summary}
                                 </span>
-                              ) : null}
-                            </Link>
-                          ))}
-                        </div>
-                      </section>
-                    ))}
+                              )}
+                            </span>
+                            {player.formationField && (
+                              <span className="font-label text-xs text-muted-foreground">
+                                {player.formationField}
+                              </span>
+                            )}
+                            {player.rating !== null && (
+                              <span className="shrink-0 bg-surface-elevated px-2 py-1 font-label text-sm font-bold tabular-nums text-primary">
+                                <span className="sr-only">
+                                  {en ? "API-Football rating " : "คะแนน API-Football "}
+                                </span>
+                                {player.rating.toFixed(2)}
+                              </span>
+                            )}
+                          </Link>
+                        ))}
+                      </div>
+                    </section>
+                  ))}
                 </div>
               ) : (
                 <StatePanel
@@ -827,7 +822,9 @@ function LineupsPanel({ fixture, en }: { fixture: FootballFixtureDetail; en: boo
             <StatePanel
               className="min-h-32 border-0"
               icon={Zap}
-              title="ยังไม่มีข้อมูลทีมและรายชื่อผู้เล่น"
+              title={
+                en ? "Teams and lineups are unavailable." : "ยังไม่มีข้อมูลทีมและรายชื่อผู้เล่น"
+              }
             />
           </CardContent>
         </Card>

@@ -72,6 +72,14 @@ distinguish temporary throttling from a season outside the subscription. When no
 available, league profiles use up to 100 saved, scored finals for that league and season to show
 up to five results per team. Teams are listed by name without inferred positions or points.
 
+The fixture detail response includes `playerStatistics` from the saved API-Football
+snapshot. Match players by both team ID and player ID. Keep lineup roles separate
+from appearances, and show additional recorded players without inferring their
+role. Missing metrics stay null. The lineup panel identifies the provider and
+dates older observations independently of the scoreboard. A failed player-data
+query sets `dataStatus.players.state` to `error` without hiding the lineup or score.
+This read uses the public Cloud tables and makes no additional provider requests.
+
 Opening an older completed match with missing details also checks
 unchecked finals within seven days of that match in the same season, up to the configured
 batch size. These historical writes do not trigger AI or follower alerts. A detail-only

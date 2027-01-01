@@ -451,6 +451,119 @@ export function playerAppearance(
   };
 }
 
+type SquadPlayer = {
+  teamId: number;
+  playerId: number;
+  playerName: string;
+  jerseyNumber: number | null;
+};
+type SquadEntry = SquadPlayer & {
+  typeId: number;
+  formationPosition: number | null;
+  formationField: string | null;
+};
+type MatchPerformance = SquadPlayer & {
+  minutes: number | null;
+  rating: number | null;
+  goals: number | null;
+  assists: number | null;
+  shotsOnTarget: number | null;
+  saves: number | null;
+};
+
+function performanceText(stats: MatchPerformance, en: boolean) {
+  const { minutes, goals, assists, shotsOnTarget, saves } = stats;
+  const summary = playerAppearance(
+    { minutes: minutes || null, goals: goals || null, assists: assists || null },
+    en,
+  ).stats;
+  return [
+    summary,
+    shotsOnTarget
+      ? en
+        ? shotsOnTarget + (shotsOnTarget === 1 ? " shot on target" : " shots on target")
+        : "ยิงตรงกรอบ " + shotsOnTarget + " ครั้ง"
+      : null,
+    saves ? (en ? saves + (saves === 1 ? " save" : " saves") : "เซฟ " + saves + " ครั้ง") : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+export function lineupGroups(
+  fixture: { lineups: readonly SquadEntry[]; playerStatistics?: readonly MatchPerformance[] },
+  teamId: number,
+  en: boolean,
+) {
+  const stats = new Map(
+    (fixture.playerStatistics ?? [])
+      .filter((row) => row.teamId === teamId)
+      .map((row) => [row.playerId, row]),
+  );
+  const players = new Map<number, SquadEntry>();
+  for (const player of fixture.lineups) {
+    if (player.teamId === teamId && !players.has(player.playerId))
+      players.set(player.playerId, player);
+  }
+  // A recorded performance confirms the player, but cannot establish their lineup role.
+  for (const player of stats.values()) {
+    if (!players.has(player.playerId))
+      players.set(player.playerId, {
+        ...player,
+        typeId: 0,
+        formationField: null,
+        formationPosition: null,
+      });
+  }
+  const ordered = [...players.values()]
+    .sort(
+      (a, b) =>
+        (a.formationPosition ?? 999) - (b.formationPosition ?? 999) ||
+        (a.formationField ?? "99").localeCompare(b.formationField ?? "99", "en", {
+          numeric: true,
+        }) ||
+        (a.jerseyNumber ?? 999) - (b.jerseyNumber ?? 999) ||
+        a.playerId - b.playerId,
+    )
+    .map((player) => {
+      const performance = stats.get(player.playerId);
+      return {
+        ...player,
+        jerseyNumber: player.jerseyNumber ?? performance?.jerseyNumber ?? null,
+        rating: performance?.rating ?? null,
+        summary: performance ? performanceText(performance, en) : "",
+      };
+    });
+  return [
+    {
+      title: en ? "Starting XI" : "ผู้เล่นตัวจริง",
+      players: ordered.filter((p) => p.typeId === 11),
+    },
+    { title: en ? "Substitutes" : "ตัวสำรอง", players: ordered.filter((p) => p.typeId === 12) },
+    {
+      title: en ? "Other players" : "ผู้เล่นอื่น ๆ",
+      players: ordered.filter((p) => p.typeId !== 11 && p.typeId !== 12),
+    },
+  ].filter((group) => group.players.length);
+}
+
+export function playerStatsLabel(
+  fixture: MatchDetails & {
+    playerStatistics?: readonly MatchPerformance[];
+    sourceUpdatedAt?: string | null;
+  },
+  en: boolean,
+) {
+  if (fixture.dataStatus?.players?.state === "error")
+    return en ? "Player stats are temporarily unavailable." : "โหลดสถิตินักเตะไม่ได้ชั่วคราว";
+  if (!fixture.playerStatistics?.length) return null;
+  const label = en ? "Player stats · API-Football" : "สถิตินักเตะ · API-Football";
+  const time = earlierSectionTime(fixture, "players", en);
+  return time
+    ? label + (en ? " · Checked " + time + " ICT" : " · ตรวจล่าสุด " + time + " เวลาไทย")
+    : label;
+}
+
 export function matchTime(value: string, en: boolean) {
   return new Date(value).toLocaleString(en ? "en-GB" : "th-TH", {
     timeZone: defaultTimeZone,
@@ -536,7 +649,7 @@ export function matchDetailNotice(issue: "quota" | "pending" | "unavailable", en
 
 type MatchDetails = {
   detailIssue?: string;
-  dataStatus?: Record<string, { state: string }>;
+  dataStatus?: Record<string, { state: string; checkedAt?: string }>;
 };
 
 export function canRetryMatchDetails(fixture: MatchDetails) {
@@ -573,24 +686,30 @@ export function emptyMatchSection(
     : "ไม่มีข้อมูล" + label + "สำหรับนัดนี้";
 }
 
-export function eventCheckLabel(
-  fixture: {
-    sourceUpdatedAt?: string | null;
-    dataStatus?: Record<string, { checkedAt?: string; state: string }>;
-  },
+function earlierSectionTime(
+  fixture: MatchDetails & { sourceUpdatedAt?: string | null },
+  key: "events" | "players",
   en: boolean,
-): string | null {
-  const events = fixture.dataStatus?.events;
+) {
+  const section = fixture.dataStatus?.[key];
   if (
-    !events?.checkedAt ||
+    !section?.checkedAt ||
     !fixture.sourceUpdatedAt ||
-    (events.state !== "available" && events.state !== "empty")
+    (section.state !== "available" && section.state !== "empty")
   )
     return null;
-  const checked = Date.parse(events.checkedAt);
+  const checked = Date.parse(section.checkedAt);
   const updated = Date.parse(fixture.sourceUpdatedAt);
   if (!(Math.floor(checked / 60_000) < Math.floor(updated / 60_000))) return null;
-  const time = matchTime(events.checkedAt, en);
+  return matchTime(section.checkedAt, en);
+}
+
+export function eventCheckLabel(
+  fixture: MatchDetails & { sourceUpdatedAt?: string | null },
+  en: boolean,
+): string | null {
+  const time = earlierSectionTime(fixture, "events", en);
+  if (!time) return null;
   return en ? `Events checked · ${time} ICT` : `ตรวจเหตุการณ์ล่าสุด · ${time} เวลาไทย`;
 }
 

@@ -13,6 +13,7 @@ import type { FootballFixtureDetailLeague } from "./footballFixtureDetailLeague"
 import type { FootballFixtureDetailLineupsItem } from "./footballFixtureDetailLineupsItem";
 import type { FootballFixtureDetailMomentumItem } from "./footballFixtureDetailMomentumItem";
 import type { FootballFixtureDetailParticipantsItem } from "./footballFixtureDetailParticipantsItem";
+import type { FootballFixtureDetailPlayerStatisticsItem } from "./footballFixtureDetailPlayerStatisticsItem";
 import type { FootballFixtureDetailRound } from "./footballFixtureDetailRound";
 import type { FootballFixtureDetailScoresItem } from "./footballFixtureDetailScoresItem";
 import type { FootballFixtureDetailShootout } from "./footballFixtureDetailShootout";
@@ -60,6 +61,8 @@ export interface FootballFixtureDetail {
   formations: FootballFixtureDetailFormationsItem[];
   lengthMinutes: number | null;
   lineups: FootballFixtureDetailLineupsItem[];
+  /** Reported API-Football player performance. Independent of lineup roles and AI ratings. */
+  playerStatistics?: FootballFixtureDetailPlayerStatisticsItem[];
   momentum: FootballFixtureDetailMomentumItem[];
   /** @nullable */
   resultInfo: string | null;

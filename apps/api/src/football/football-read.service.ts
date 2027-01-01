@@ -71,11 +71,81 @@ type PlayerHistoryRow = {
   player_id?: number | null;
   info?: string | null;
   related_player_id?: number | null;
-  statistics?: {
-    games?: { minutes?: number; rating?: string | number; number?: number };
-    goals?: { total?: number; assists?: number };
-  }[];
+  statistics?: PlayerStats[];
 };
+
+type PlayerStats = {
+  games?: { minutes?: number; rating?: string | number; number?: number };
+  goals?: { total?: number; assists?: number; saves?: number };
+  shots?: { on?: number };
+};
+
+function count(value: unknown) {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
+}
+
+function playerNumbers(stats?: PlayerStats) {
+  const minutes = count(stats?.games?.minutes);
+  const raw = stats?.games?.rating;
+  const score = typeof raw === "string" && /^\d+(\.\d+)?$/.test(raw) ? Number(raw) : raw;
+  return {
+    minutes,
+    goals: count(stats?.goals?.total),
+    assists: count(stats?.goals?.assists),
+    rating:
+      typeof score === "number" && score >= 0 && score <= 10 && !(score === 0 && !minutes)
+        ? score
+        : null,
+  };
+}
+
+function playerPerformances(
+  rows: DataRow[],
+  summary: FootballFixtureSummary,
+  stateCode: string | null,
+) {
+  if (
+    ["NS", "TBD", "PST", "CANC", "WO", "AWD"].includes(stateCode ?? "") ||
+    Date.parse(summary.startsAt) > Date.now()
+  )
+    return [];
+  const teams = new Set(summary.participants.map(({ team }) => team.id));
+  return rows.flatMap((row) => {
+    const teamId = count(row.team_id);
+    const playerId = count(row.player_id);
+    const name = (row.player as DataRow | null)?.display_name;
+    if (!teamId || !teams.has(teamId) || !playerId || typeof name !== "string" || !name.trim())
+      return [];
+    const stats: PlayerStats | undefined = Array.isArray(row.statistics)
+      ? row.statistics[0]
+      : undefined;
+    if (!stats) return [];
+    const numbers = playerNumbers(stats);
+    const saves = count(stats.goals?.saves);
+    const shotsOnTarget = count(stats.shots?.on);
+    // Bench placeholders are not evidence of a performance.
+    if (
+      !numbers.minutes &&
+      !numbers.rating &&
+      !numbers.goals &&
+      !numbers.assists &&
+      !saves &&
+      !shotsOnTarget
+    )
+      return [];
+    return [
+      {
+        teamId,
+        playerId,
+        playerName: name.trim(),
+        jerseyNumber: count(stats.games?.number),
+        ...numbers,
+        saves,
+        shotsOnTarget,
+      },
+    ];
+  });
+}
 
 function playerHistory(playerId: number, sources: PlayerHistoryRow[][], now: number) {
   const matches = new Map<
@@ -120,8 +190,6 @@ function playerHistory(playerId: number, sources: PlayerHistoryRow[][], now: num
         game.eventAssists = (game.eventAssists ?? 0) + 1;
     }
   }
-  const count = (value: unknown) =>
-    typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
   return [...matches.values()]
     .sort(
       (a, b) =>
@@ -130,12 +198,7 @@ function playerHistory(playerId: number, sources: PlayerHistoryRow[][], now: num
     )
     .slice(0, 10)
     .map(({ row, stats, lineup, subbedOn, eventGoals, eventAssists }) => {
-      const minutes = count(stats?.games?.minutes);
-      const rawRating = stats?.games?.rating;
-      const rating =
-        typeof rawRating === "string" && /^\d+(\.\d+)?$/.test(rawRating)
-          ? Number(rawRating)
-          : rawRating;
+      const { minutes, rating, goals, assists } = playerNumbers(stats);
       const bench = lineup?.type_id === 12;
       const finished = ["FT", "AET", "PEN", "FT_PEN"].includes(row.fixture.state_code ?? "");
       return {
@@ -146,15 +209,9 @@ function playerHistory(playerId: number, sources: PlayerHistoryRow[][], now: num
         teamId: row.team_id,
         teamName: row.team?.name ?? null,
         minutes,
-        goals: count(stats?.goals?.total) ?? eventGoals ?? null,
-        assists: count(stats?.goals?.assists) ?? eventAssists ?? null,
-        rating:
-          typeof rating === "number" &&
-          rating >= 0 &&
-          rating <= 10 &&
-          !(minutes === 0 && rating === 0)
-            ? rating
-            : null,
+        goals: goals ?? eventGoals ?? null,
+        assists: assists ?? eventAssists ?? null,
+        rating,
         participation:
           lineup?.type_id === 11
             ? "starter"
@@ -354,30 +411,43 @@ export class FootballReadService {
       .select("*, league:football_leagues!inner(*)")
       .eq("id", fixtureId)
       .maybeSingle();
-    const [fixture, participantRows, events, lineups, formations, scores, statistics, momentum] =
-      await Promise.all([
-        fixtureRequest,
-        client
-          .from("football_fixture_participants")
-          .select("*, team:football_teams!inner(*)")
-          .eq("fixture_id", fixtureId),
-        client
-          .from("football_fixture_events")
-          .select("*")
-          .eq("fixture_id", fixtureId)
-          .order("sort_order"),
-        client.from("football_fixture_lineups").select("*").eq("fixture_id", fixtureId),
-        client.from("football_fixture_formations").select("*").eq("fixture_id", fixtureId),
-        client.from("football_fixture_scores").select("*").eq("fixture_id", fixtureId),
-        client.from("football_fixture_statistics").select("*").eq("fixture_id", fixtureId),
-        client
-          .from("football_fixture_momentum")
-          .select("*")
-          .eq("fixture_id", fixtureId)
-          .eq("model_version", "attacking-activity-v1")
-          .order("minute")
-          .order("extra_minute"),
-      ]);
+    const [
+      fixture,
+      participantRows,
+      events,
+      lineups,
+      formations,
+      scores,
+      statistics,
+      momentum,
+      players,
+    ] = await Promise.all([
+      fixtureRequest,
+      client
+        .from("football_fixture_participants")
+        .select("*, team:football_teams!inner(*)")
+        .eq("fixture_id", fixtureId),
+      client
+        .from("football_fixture_events")
+        .select("*")
+        .eq("fixture_id", fixtureId)
+        .order("sort_order"),
+      client.from("football_fixture_lineups").select("*").eq("fixture_id", fixtureId),
+      client.from("football_fixture_formations").select("*").eq("fixture_id", fixtureId),
+      client.from("football_fixture_scores").select("*").eq("fixture_id", fixtureId),
+      client.from("football_fixture_statistics").select("*").eq("fixture_id", fixtureId),
+      client
+        .from("football_fixture_momentum")
+        .select("*")
+        .eq("fixture_id", fixtureId)
+        .eq("model_version", "attacking-activity-v1")
+        .order("minute")
+        .order("extra_minute"),
+      client
+        .from("football_fixture_player_statistics")
+        .select("team_id,player_id,statistics,player:football_players(display_name)")
+        .eq("fixture_id", fixtureId),
+    ]);
     const dependencyError = fixture.error ?? participantRows.error;
     if (dependencyError) this.unavailable(dependencyError);
     const dataStatus = Object.fromEntries(
@@ -399,6 +469,7 @@ export class FootballReadService {
       scores,
       statistics,
       momentum,
+      players,
     })) {
       if (result.error) {
         dataStatus[section] = { state: "error" };
@@ -447,6 +518,11 @@ export class FootballReadService {
         teamId: row.team_id,
       })),
       lengthMinutes: fixture.data.length_minutes,
+      playerStatistics: playerPerformances(
+        players.error ? [] : (players.data ?? []),
+        summary,
+        fixture.data.state_code,
+      ),
       lineups: (lineups.data ?? []).map((row) => ({
         formationField: row.formation_field,
         formationPosition: row.formation_position,

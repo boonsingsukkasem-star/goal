@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  lineupGroups,
+  playerStatsLabel,
   calendarLiveExpiry,
   activeHomeScores,
   communityMatchInfo,
@@ -298,4 +300,87 @@ it("removes only games whose calendar status supersedes the live snapshot", () =
   expect(activeHomeScores(rows, [second], "2027-01-01T02:02Z", "2027-01-01T02:01Z")[0]).toEqual(
     rows[0],
   );
+});
+
+it("joins squad and performance by team and player, preserving starters, bench and stats-only rows", () => {
+  const player = {
+    teamId: 1,
+    playerId: 8,
+    typeId: 11,
+    jerseyNumber: 10,
+    playerName: "Starter",
+    formationPosition: 3,
+    formationField: "2:1",
+  };
+  const stats = {
+    teamId: 1,
+    playerId: 8,
+    playerName: "Provider",
+    minutes: 74,
+    rating: 7.42,
+    jerseyNumber: 18,
+    goals: 0,
+    assists: 1,
+    shotsOnTarget: 2,
+    saves: 0,
+  };
+  const fixture = {
+    lineups: [{ ...player, playerId: 9, typeId: 12, playerName: "Reserve" }, player],
+    playerStatistics: [
+      { ...stats, teamId: 2, rating: 8.7 },
+      stats,
+      { ...stats, playerId: 17, playerName: "Additional", rating: null, goals: null, saves: 3 },
+    ],
+  };
+  const groups = lineupGroups(fixture, 1, true);
+  expect(groups.map((group) => group.title)).toEqual([
+    "Starting XI",
+    "Substitutes",
+    "Other players",
+  ]);
+  expect(groups[0]?.players[0]).toMatchObject({
+    playerName: "Starter",
+    jerseyNumber: 10,
+    rating: 7.42,
+    summary: "74 min · 1 assist · 2 shots on target",
+  });
+  expect(groups[1]?.players[0]).toMatchObject({ playerName: "Reserve", rating: null, summary: "" });
+  expect(groups[2]?.players[0]).toMatchObject({
+    playerName: "Additional",
+    rating: null,
+    summary: "74 min · 1 assist · 2 shots on target · 3 saves",
+  });
+  expect(lineupGroups(fixture, 1, false)[0]?.players[0]?.summary).toBe(
+    "74 นาที · 1 แอสซิสต์ · ยิงตรงกรอบ 2 ครั้ง",
+  );
+  expect(lineupGroups({ lineups: [] }, 1, false)).toEqual([]);
+});
+
+it("timestamps player data only when a more recent score was observed", () => {
+  const fixture = {
+    playerStatistics: [
+      {
+        teamId: 1,
+        playerId: 8,
+        playerName: "A",
+        jerseyNumber: 7,
+        minutes: 10,
+        rating: 0,
+        goals: 0,
+        assists: 0,
+        shotsOnTarget: null,
+        saves: null,
+      },
+    ],
+    dataStatus: { players: { state: "available", checkedAt: "2026-12-31T15:54:00.000Z" } },
+    sourceUpdatedAt: "2026-12-31T16:20:00.000Z",
+  };
+  expect(playerStatsLabel(fixture, true)).toMatch(/API-Football.*22:54.*ICT/);
+  expect(playerStatsLabel({ ...fixture, sourceUpdatedAt: "2026-12-31T15:54:58.000Z" }, true)).toBe(
+    "Player stats · API-Football",
+  );
+  expect(playerStatsLabel({ dataStatus: { players: { state: "error" } } }, false)).toBe(
+    "โหลดสถิตินักเตะไม่ได้ชั่วคราว",
+  );
+  expect(lineupGroups({ ...fixture, lineups: [] }, 1, true)[0]?.players[0]?.rating).toBe(0);
 });

@@ -183,3 +183,68 @@ describe("match data", () => {
     expect(screen.queryByText("ยังไม่มีการประกาศรายชื่อ")).toBeNull();
   });
 });
+
+it.each([false, true])(
+  "shows confirmed provider numbers, including players outside the lineup, and opens profiles (en=%s)",
+  async (en) => {
+    const team = { id: 12, name: "United", imageUrl: null, shortCode: null, founded: null };
+    const stats = {
+      teamId: 12,
+      playerId: 301,
+      playerName: "S. Green",
+      jerseyNumber: 14,
+      minutes: 77,
+      rating: 7.42,
+      goals: 0,
+      assists: 1,
+      shotsOnTarget: 2,
+      saves: null,
+    };
+    const detail: FootballFixtureDetail = {
+      ...fixture,
+      participants: [{ team, location: "home", winner: true }],
+      state: { code: "FT", name: "Finished", id: 5 },
+      lineups: [
+        {
+          id: 1,
+          typeId: 11,
+          playerId: 301,
+          teamId: 12,
+          playerName: "S. Green",
+          jerseyNumber: 14,
+          formationField: "2:1",
+          formationPosition: 2,
+          positionId: null,
+        },
+      ],
+      playerStatistics: [
+        stats,
+        {
+          ...stats,
+          playerId: 302,
+          playerName: "F. Lake",
+          rating: null,
+          saves: 4,
+          jerseyNumber: 33,
+        },
+      ],
+      dataStatus: { players: { state: "available" } },
+    };
+    const screen = await renderRouter({
+      ...routes,
+      index: () => <MatchData fixture={detail} first="lineups" en={en} />,
+    });
+    expect(
+      screen.getByText(en ? "Player stats · API-Football" : "สถิตินักเตะ · API-Football"),
+    ).toBeTruthy();
+    expect(screen.getByText("7.42")).toBeTruthy();
+    expect(
+      screen.getByText(
+        en ? "77 min · 1 assist · 2 shots on target" : "77 นาที · 1 แอสซิสต์ · ยิงตรงกรอบ 2 ครั้ง",
+      ),
+    ).toBeTruthy();
+    expect(screen.getByText(en ? /4 saves/ : /เซฟ 4 ครั้ง/)).toBeTruthy();
+    await fireEvent.press(screen.getByText(/F. Lake/));
+    expect(screen.getByText("Player 302")).toBeTruthy();
+  },
+);

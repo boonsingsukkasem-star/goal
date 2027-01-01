@@ -37,6 +37,106 @@ function service(
 }
 
 describe("FootballReadService", () => {
+  it.each(["ready", "error", "scheduled"])(
+    "reads player performances independently of the lineup (%s)",
+    async (mode) => {
+      const row = {
+        id: 7,
+        api_football_id: 33,
+        league: { id: 8, name: "League", image_url: null },
+        name: "Home vs Away",
+        home_score: 1,
+        away_score: 0,
+        is_live: false,
+        season_id: 9,
+        starts_at: "2026-09-18T00:00:00Z",
+        state_id: 5,
+        state_code: mode === "scheduled" ? "NS" : "FT",
+        state_name: "Finished",
+        length_minutes: null,
+        result_info: null,
+      };
+      const team = { id: 12, name: "Home", short_code: null, image_url: null, founded: null };
+      const player = {
+        team_id: 12,
+        player_id: 301,
+        player: { display_name: "A. Smith" },
+        statistics: [
+          {
+            games: { minutes: 77, rating: "7.42", number: 14 },
+            goals: { total: 0, assists: 1 },
+            shots: { on: 2 },
+            extra: "ignored",
+          },
+        ],
+      };
+      const performance = queryResult([
+        player,
+        { ...player, team_id: 333, player_id: 302 },
+        {
+          ...player,
+          player_id: 303,
+          statistics: [{ games: { minutes: 0, rating: "0" }, goals: { total: 0 } }],
+        },
+        {
+          ...player,
+          player_id: 304,
+          statistics: [
+            {
+              games: { minutes: 20, rating: "11" },
+              goals: { total: -1, assists: null },
+              shots: { on: "invalid" },
+            },
+          ],
+        },
+        { ...player, player_id: 305, statistics: [{ games: { minutes: null, rating: "0" } }] },
+        { ...player, player_id: 306, statistics: [null] },
+      ]);
+      if (mode === "error")
+        performance.then = (resolve) => resolve({ data: null, error: { code: "57014" } });
+      const from = vi.fn((table: string) => {
+        if (table === "football_fixtures") return queryResult(row);
+        if (table === "football_fixture_participants")
+          return queryResult([{ location: "home", winner: true, team }]);
+        if (table === "football_fixture_player_statistics") return performance;
+        return queryResult([]);
+      });
+      const result = await service({ from } as never).getFixture(7);
+      expect(performance.eq).toHaveBeenCalledWith("fixture_id", 7);
+      expect(result.lineups).toEqual([]);
+      expect(result.playerStatistics).toEqual(
+        mode === "ready"
+          ? [
+              {
+                teamId: 12,
+                playerId: 301,
+                playerName: "A. Smith",
+                jerseyNumber: 14,
+                minutes: 77,
+                rating: 7.42,
+                goals: 0,
+                assists: 1,
+                shotsOnTarget: 2,
+                saves: null,
+              },
+              {
+                teamId: 12,
+                playerId: 304,
+                playerName: "A. Smith",
+                jerseyNumber: null,
+                minutes: 20,
+                rating: null,
+                goals: null,
+                assists: null,
+                shotsOnTarget: null,
+                saves: null,
+              },
+            ]
+          : [],
+      );
+      if (mode === "error") expect(result.dataStatus?.players?.state).toBe("error");
+    },
+  );
   it("keeps the same dated, unconfirmed score on the calendar, match and community", async () => {
     const now = Date.now();
     const observed = new Date(now - 35 * 60_000).toISOString();

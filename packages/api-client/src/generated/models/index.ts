@@ -83,6 +83,7 @@ export * from "./footballFixtureDetailMomentumItem";
 export * from "./footballFixtureDetailParticipantsItem";
 export * from "./footballFixtureDetailParticipantsItemLocation";
 export * from "./footballFixtureDetailParticipantsItemTeam";
+export * from "./footballFixtureDetailPlayerStatisticsItem";
 export * from "./footballFixtureDetailRound";
 export * from "./footballFixtureDetailScoresItem";
 export * from "./footballFixtureDetailScoresItemLocation";

@@ -6,9 +6,11 @@ import {
   matchEventText,
   matchMinute,
   matchStatistics,
+  lineupGroups,
+  playerStatsLabel,
 } from "@goal-app/config";
 import { Link } from "expo-router";
-import { Text, View } from "react-native";
+import { Pressable, Text, View } from "react-native";
 import { playerHref, teamHref } from "@/lib/football-links";
 
 function valueLabel(value: number | string | null | undefined): string {
@@ -76,6 +78,7 @@ export function MatchData({
     )
     .slice(0, 12);
   const stats = matchStatistics(fixture.statistics);
+  const statsLabel = playerStatsLabel(fixture, en);
   const lineups = (
     <View className="mt-4 border border-border bg-surface p-4">
       <Text
@@ -87,12 +90,15 @@ export function MatchData({
       >
         {en ? "Formations and lineups" : "แผนและรายชื่อผู้เล่น"}
       </Text>
-      {fixture.lineups.length === 0 && (
+      {statsLabel && <Text className="mt-2 font-body-thai text-sm text-muted">{statsLabel}</Text>}
+      {fixture.lineups.length === 0 && !fixture.playerStatistics?.length && (
         <Text className="mt-4 font-body-thai text-sm text-muted">
           {emptyMatchSection(fixture, "lineups", en)}
         </Text>
       )}
-      {(fixture.lineups.length > 0 || fixture.formations.length > 0) && (
+      {(fixture.lineups.length > 0 ||
+        fixture.formations.length > 0 ||
+        Boolean(fixture.playerStatistics?.length)) && (
         <View className="mt-5 gap-5">
           {[home, away]
             .filter((team): team is NonNullable<typeof team> => Boolean(team))
@@ -110,22 +116,46 @@ export function MatchData({
                   </Text>
                 </View>
                 <View className="mt-4 gap-2">
-                  {fixture.lineups
-                    .filter((row) => row.teamId === team.id)
-                    .sort(
-                      (a, b) =>
-                        (a.formationPosition ?? 999) - (b.formationPosition ?? 999) ||
-                        (a.jerseyNumber ?? 999) - (b.jerseyNumber ?? 999),
-                    )
-                    .map((player) => (
-                      <Link
-                        className="rounded-sm border border-border px-3 py-2 font-body-thai text-foreground"
-                        href={playerHref(player.playerId, en)}
-                        key={player.id}
-                      >
-                        {player.jerseyNumber ?? "–"} · {player.playerName}
-                      </Link>
-                    ))}
+                  {lineupGroups(fixture, team.id, en).map((group) => (
+                    <View key={group.title} className="gap-2">
+                      <Text className="mt-2 font-headline-thai text-sm text-muted">
+                        {group.title}
+                      </Text>
+                      {group.players.map((player) => (
+                        <Link asChild href={playerHref(player.playerId, en)} key={player.playerId}>
+                          <Pressable
+                            accessibilityRole="link"
+                            className="flex-row items-center gap-2 rounded-sm border border-border px-3 py-2 active:bg-surface-elevated"
+                          >
+                            <Text className="w-7 font-headline text-xl text-primary">
+                              {player.jerseyNumber ?? "–"}
+                            </Text>
+                            <View className="flex-1">
+                              <Text className="font-body-thai text-foreground">
+                                {player.playerName}
+                              </Text>
+                              {player.summary ? (
+                                <Text className="font-body-thai text-xs text-muted">
+                                  {player.summary}
+                                </Text>
+                              ) : null}
+                            </View>
+                            {player.rating !== null && (
+                              <Text
+                                accessibilityLabel={
+                                  (en ? "API-Football rating " : "คะแนน API-Football ") +
+                                  player.rating.toFixed(2)
+                                }
+                                className="bg-surface-elevated px-2 py-1 font-label text-sm text-primary"
+                              >
+                                {player.rating.toFixed(2)}
+                              </Text>
+                            )}
+                          </Pressable>
+                        </Link>
+                      ))}
+                    </View>
+                  ))}
                 </View>
               </View>
             ))}

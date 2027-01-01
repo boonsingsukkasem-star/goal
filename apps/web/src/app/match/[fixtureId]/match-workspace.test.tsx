@@ -366,3 +366,67 @@ describe("match analysis updates", () => {
     expect(freshestAnalysis({ ...local, updatedAt: null }, server)).toBe(server);
   });
 });
+
+it.each(["en", "th"] as const)(
+  "links provider stats in lineups, separate from AI (%s)",
+  (language) => {
+    const team = { id: 12, name: "United", imageUrl: null, shortCode: null, founded: null };
+    const stats = {
+      teamId: 12,
+      playerId: 301,
+      playerName: "S. Green",
+      jerseyNumber: 14,
+      minutes: 77,
+      rating: 7.42,
+      goals: 0,
+      assists: 1,
+      shotsOnTarget: 2,
+      saves: null,
+    };
+    const detail: FootballFixtureDetail = {
+      ...fixture,
+      participants: [{ team, location: "home", winner: true }],
+      state: { code: "FT", name: "Finished", id: 5 },
+      lineups: [
+        {
+          id: 1,
+          typeId: 11,
+          playerId: 301,
+          teamId: 12,
+          playerName: "S. Green",
+          jerseyNumber: 14,
+          formationField: "2:1",
+          formationPosition: 2,
+          positionId: null,
+        },
+      ],
+      playerStatistics: [
+        stats,
+        {
+          ...stats,
+          playerId: 302,
+          playerName: "F. Lake",
+          rating: null,
+          saves: 4,
+          jerseyNumber: 33,
+        },
+      ],
+      dataStatus: { players: { state: "available" } },
+    };
+    const html = renderToStaticMarkup(
+      <MatchWorkspace fixture={detail} initialAi={null} initialTab="lineups" language={language} />,
+    );
+    expect(html).toContain(
+      language === "en" ? "Player stats · API-Football" : "สถิตินักเตะ · API-Football",
+    );
+    expect(html).toContain("7.42");
+    expect(html).toContain(
+      language === "en"
+        ? "77 min · 1 assist · 2 shots on target"
+        : "77 นาที · 1 แอสซิสต์ · ยิงตรงกรอบ 2 ครั้ง",
+    );
+    expect(html).toContain(language === "en" ? "4 saves" : "เซฟ 4 ครั้ง");
+    expect(html).toContain('href="/player/302' + (language === "en" ? "?language=en" : "") + '"');
+    expect(html).not.toContain("AI player ratings");
+  },
+);
