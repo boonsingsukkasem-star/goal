@@ -161,7 +161,10 @@ function FavoriteToggle({
           {en
             ? "You have 100 favorites. Remove one before adding another."
             : "รายการโปรดครบ 100 รายการแล้ว ลบรายการเดิมก่อนเพิ่มใหม่"}{" "}
-          <Link className="text-primary underline" href="/community">
+          <Link
+            className="text-primary underline"
+            href={en ? "/community?language=en" : "/community"}
+          >
             {en ? "Manage favorites" : "จัดการรายการโปรด"}
           </Link>
         </span>

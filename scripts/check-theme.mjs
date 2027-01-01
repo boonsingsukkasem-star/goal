@@ -151,7 +151,7 @@ if (!/className="[^"]*\bgoal-score-shell\b/.test(webShell))
   problems.push("Web score shell is missing");
 const header = webSurface(webShell.match(/<header\s+className="([^"]+)"/)?.[1]);
 const bottom = webSurface(
-  webShell.match(/<nav\s+aria-label="เมนูมือถือ"\s+className="([^"]+)"/)?.[1],
+  webShell.match(/<nav\b[^>]*\bclassName="([^"]+)"\s*>\s*\{mobileNavigation\.map\(/)?.[1],
 );
 const webFixtures = read("apps/web/src/app/fixtures/fixtures-browser.tsx");
 const heading = webSurface(webFixtures.match(/<h2\s+className="([^"]+)"/)?.[1]);
@@ -327,10 +327,9 @@ for (const [name, webPath, attr, value, nativePath, handler] of [
   expect(name + " label", textColor(press.label), textColor(button.className) ?? textColor(style));
 }
 const buttons = new Map(
-  [...webShell.matchAll(/<Button\s+([^>]+)>\s*<Link\s+href="\/(\w+)"/g)].map(([, attrs, route]) => [
-    route,
-    attrs,
-  ]),
+  [...webShell.matchAll(/<Button\s+([^>]+)>\s*<Link\s+href=(?:\{menuHref\()?"\/(\w+)"/g)].map(
+    ([, attrs, route]) => [route, attrs],
+  ),
 );
 for (const route of ["account", "explore"]) {
   const variant = buttons.get(route)?.match(/variant="(\w+)"/)?.[1];
@@ -341,7 +340,9 @@ for (const route of ["account", "explore"]) {
     colorClass(style, "text"),
   );
   if (route === "account") {
-    const account = buttons.get(route)?.match(/\?\s*"([^"]+)"/)?.[1];
+    const account = buttons
+      .get(route)
+      ?.match(/className=\{active === "account"\s*\?\s*"([^"]+)"/)?.[1];
     for (const role of ["bg", "border"]) {
       const colors = nativeNav.get("account " + role);
       expect("Inactive account " + role, colors?.[1], colorClass(style, role));

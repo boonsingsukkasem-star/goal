@@ -291,3 +291,14 @@ it.each([
     expect(html).toContain('value="/match/42?tab=ai&amp;language=th"');
   },
 );
+
+it.each(["followed-matches", "notification-history"])(
+  "keeps English before the Community anchor %s",
+  async (section) => {
+    const next = "/community?language=en#" + section;
+    const html = renderToStaticMarkup(await LoginPage({ searchParams: Promise.resolve({ next }) }));
+    expect(html).toContain('lang="en"');
+    expect(html).toContain('value="' + next + '"');
+    expect(html).toContain("mode=forgot&amp;next=" + encodeURIComponent(next));
+  },
+);

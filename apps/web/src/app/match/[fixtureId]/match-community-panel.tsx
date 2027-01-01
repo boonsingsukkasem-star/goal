@@ -25,6 +25,14 @@ import { configureGoalBrowserApi } from "@/lib/api-browser";
 import { matchViewHref } from "../match-ai-link";
 import { useMatchView } from "./match-view";
 
+const fanErrors = {
+  keepCheering: {
+    en: "Could not keep cheering. Select your team again.",
+    th: "เชียร์ต่อเนื่องไม่สำเร็จ กรุณาเลือกทีมอีกครั้ง",
+  },
+  follow: { en: "Could not update this follow.", th: "อัปเดตการ Follow ไม่สำเร็จ" },
+  cheer: { en: "Could not send your cheer.", th: "ส่งแรงเชียร์ไม่สำเร็จ" },
+};
 type Team = { id: number; name: string };
 
 export function MatchCommunityPanel({
@@ -39,10 +47,12 @@ export function MatchCommunityPanel({
   startsAt: string;
 }) {
   const userId = useCommunityUser();
-  const target = matchViewHref(fixtureId, useMatchView(), newsLanguage);
+  const view = useMatchView();
+  const target = matchViewHref(fixtureId, view, newsLanguage);
   return (
     <FanPanel
       key={`${fixtureId}:${startsAt}:${userId ?? "guest"}`}
+      en={view.language === "en"}
       startsAt={startsAt}
       fixtureId={fixtureId}
       loginNext={target.includes("?") ? encodeURIComponent(target) : target}
@@ -53,6 +63,7 @@ export function MatchCommunityPanel({
 }
 
 function FanPanel({
+  en,
   fixtureId,
   loginNext,
   startsAt,
@@ -60,6 +71,7 @@ function FanPanel({
   userId,
 }: {
   fixtureId: number;
+  en: boolean;
   loginNext: string;
   startsAt: string;
   teams: Team[];
@@ -73,7 +85,7 @@ function FanPanel({
   const [followAttempt, setFollowAttempt] = useState(0);
   const [busy, setBusy] = useState(false);
   const [selectedTeam, setSelectedTeam] = useState<number | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
+  const [message, setMessage] = useState<keyof typeof fanErrors | null>(null);
   const revision = useRef(0);
   const [open, setOpen] = useState(() => canCheer(startsAt, Date.now()));
 
@@ -175,7 +187,7 @@ function FanPanel({
         .catch(() => {
           if (!signal.aborted && version === revision.current) {
             setSelectedTeam(null);
-            setMessage("เชียร์ต่อเนื่องไม่สำเร็จ กรุณาเลือกทีมอีกครั้ง");
+            setMessage("keepCheering");
           }
         });
     }, 4 * 60_000);
@@ -203,7 +215,7 @@ function FanPanel({
       setFollowing(result.active);
     } catch (error) {
       if (error instanceof ApiRequestError && error.code === "MATCH_FOLLOWS_FULL") setFull(true);
-      else setMessage("อัปเดตการ Follow ไม่สำเร็จ");
+      else setMessage("follow");
     } finally {
       setBusy(false);
     }
@@ -225,7 +237,7 @@ function FanPanel({
       setHeatmapError(false);
       setSelectedTeam(teamId);
     } catch {
-      setMessage("ส่งแรงเชียร์ไม่สำเร็จ");
+      setMessage("cheer");
     } finally {
       setBusy(false);
     }
@@ -248,28 +260,40 @@ function FanPanel({
             variant={following ? "outline" : "default"}
           >
             {followError
-              ? "โหลดสถานะ Follow อีกครั้ง"
+              ? en
+                ? "Retry follow status"
+                : "โหลดสถานะ Follow อีกครั้ง"
               : following === null
-                ? "กำลังโหลด…"
+                ? en
+                  ? "Loading…"
+                  : "กำลังโหลด…"
                 : following
                   ? "Following ✓"
                   : "Follow match"}
           </Button>
         ) : (
           <Link className="text-sm text-primary" href={`/login?next=${loginNext}`}>
-            เข้าสู่ระบบเพื่อ Follow และเชียร์
+            {en ? "Sign in to follow and cheer" : "เข้าสู่ระบบเพื่อ Follow และเชียร์"}
           </Link>
         )}
       </div>
       <p className="mt-2 text-sm text-muted-foreground">
         {!open
-          ? "เปิดให้เชียร์ตั้งแต่ 24 ชั่วโมงก่อนแข่ง จนถึง 12 ชั่วโมงหลังเริ่มเกม"
+          ? en
+            ? "Cheering opens 24 hours before kickoff and closes 12 hours after kickoff."
+            : "เปิดให้เชียร์ตั้งแต่ 24 ชั่วโมงก่อนแข่ง จนถึง 12 ชั่วโมงหลังเริ่มเกม"
           : heatmapError
-            ? "ข้อมูลการเชียร์อาจล่าช้า"
+            ? en
+              ? "Support totals may be delayed"
+              : "ข้อมูลการเชียร์อาจล่าช้า"
             : heatmap
-              ? `ผู้เชียร์ที่ active ใน 5 นาทีล่าสุด ${heatmap.totalSupporters} คน`
-              : "กำลังโหลดข้อมูลการเชียร์…"}{" "}
-        · แสดงเฉพาะยอดรวม
+              ? en
+                ? `Active supporters in the last 5 minutes: ${heatmap.totalSupporters}`
+                : `ผู้เชียร์ที่ active ใน 5 นาทีล่าสุด ${heatmap.totalSupporters} คน`
+              : en
+                ? "Loading support totals…"
+                : "กำลังโหลดข้อมูลการเชียร์…"}{" "}
+        · {en ? "Totals only" : "แสดงเฉพาะยอดรวม"}
       </p>
       <div className="mt-5 grid gap-3 sm:grid-cols-2">
         {teams.map((team) => {
@@ -307,15 +331,22 @@ function FanPanel({
       </div>
       {full && (
         <p role="status" className="mt-4 text-sm text-muted-foreground">
-          ติดตามครบ 200 แมตช์แล้ว เลิกติดตามแมตช์เดิมก่อนเพิ่มใหม่{" "}
-          <Link className="text-primary underline" href="/community#followed-matches">
-            จัดการแมตช์ที่ติดตาม
+          {en
+            ? "You follow 200 matches. Unfollow one to add another."
+            : "ติดตามครบ 200 แมตช์แล้ว เลิกติดตามแมตช์เดิมก่อนเพิ่มใหม่"}{" "}
+          <Link
+            className="text-primary underline"
+            href={en ? "/community?language=en#followed-matches" : "/community#followed-matches"}
+          >
+            {en ? "Manage followed matches" : "จัดการแมตช์ที่ติดตาม"}
           </Link>
         </p>
       )}
       {message && (
         <Alert className="mt-4" variant="destructive">
-          <AlertDescription className="text-current">{message}</AlertDescription>
+          <AlertDescription className="text-current">
+            {fanErrors[message][en ? "en" : "th"]}
+          </AlertDescription>
         </Alert>
       )}
     </section>

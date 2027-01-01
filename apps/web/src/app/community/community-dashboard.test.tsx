@@ -4,6 +4,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
+import CommunityPage from "./page";
 import { CommunityDashboard } from "./community-dashboard";
 
 const api = vi.hoisted(() => ({
@@ -797,4 +798,96 @@ it("does not restore the previous account's inbox after switching users", async 
   );
   expect(document.body.textContent).not.toContain("Private alert");
   expect(document.body.textContent).toContain("ยังไม่มีการแจ้งเตือน");
+});
+
+it("keeps the requested inbox when changing language and signing in", async () => {
+  const previous = window.location.href;
+  try {
+    api.user.mockReturnValue(null);
+    window.history.replaceState(null, "", "/community?language=en#notification-history");
+    const page = await CommunityPage({ searchParams: Promise.resolve({ language: "en" }) });
+    await act(async () => root.render(page));
+    expect(document.querySelector("main")?.lang).toBe("en");
+    expect(document.querySelector('a[hreflang="th"]')?.getAttribute("href")).toBe(
+      "/community#notification-history",
+    );
+    const link = document.querySelector<HTMLAnchorElement>('a[href^="/login?"]')!;
+    expect(link.textContent).toBe("Sign in");
+    expect(new URL(link.href).searchParams.get("next")).toBe(
+      "/community?language=en#notification-history",
+    );
+    expect(api.read).not.toHaveBeenCalled();
+  } finally {
+    window.history.replaceState(null, "", previous);
+  }
+});
+
+it("renders English in all five sections, preserves article language and saves only changed preferences", async () => {
+  const fixture = {
+    id: 42,
+    league: { name: "League" },
+    name: "Town vs United",
+    participants: [],
+    startsAt: "2026-12-31T17:00:00Z",
+    homeScore: 2,
+    awayScore: 1,
+    state: { code: "FT" },
+    isLive: false,
+  };
+  api.favorites.mockResolvedValueOnce({
+    data: [{ entityType: "player", entityId: 8, name: "A. Robinson", recentSquad: "Fulham" }],
+  });
+  api.listFollows.mockResolvedValueOnce({
+    data: [
+      { fixtureId: 42, fixture, notificationsEnabled: true, liveAlertsDuringQuietHours: false },
+    ],
+  });
+  api.feed.mockResolvedValueOnce({ data: [{ fixture, reasons: ["favorite_team"] }] });
+  api.history.mockResolvedValueOnce({
+    data: [
+      {
+        id: "n",
+        status: "suppressed",
+        title: "Team news",
+        body: "Update",
+        category: "breaking_news",
+        language: "th",
+        articleId: "story",
+        createdAt: "2026-12-31T16:00:00Z",
+      },
+    ],
+    nextCursor: null,
+  });
+  await act(async () => root.render(<CommunityDashboard en />));
+  expect(document.body.textContent).not.toMatch(/[ก-๛]/);
+  expect(document.body.textContent).toContain("Favorite team");
+  expect(document.body.textContent).toContain("In-app only");
+  expect(document.querySelector('a[href="/player/8?language=en"]')?.textContent).toContain(
+    "Fulham",
+  );
+  expect(document.querySelectorAll('a[href="/match/42?language=en"]')).toHaveLength(2);
+  expect(document.querySelector('a[href="/explore?language=en"]')).toBeTruthy();
+  expect(document.querySelector('a[href*="story"]')?.getAttribute("href")).not.toContain(
+    "language=en",
+  );
+  await act(async () => document.getElementById("community-pref-goal")!.click());
+  await act(async () => button("Save").click());
+  expect(api.save).toHaveBeenCalledWith({ goal: false }, ownerRequest);
+  expect(document.body.textContent).toContain("Notification settings saved");
+});
+
+it("translates partial failures without discarding unsaved edits or restarting requests", async () => {
+  api.favorites.mockRejectedValueOnce(new Error("offline"));
+  await act(async () => root.render(<CommunityDashboard />));
+  await act(async () => document.getElementById("community-pref-goal")!.click());
+  await act(async () => root.render(<CommunityDashboard en />));
+  expect(document.body.textContent).toContain("Could not load favorites");
+  expect(document.body.textContent).not.toMatch(/[ก-๛]/);
+  expect(document.getElementById("community-pref-goal")?.getAttribute("aria-checked")).toBe(
+    "false",
+  );
+  expect(api.read).toHaveBeenCalledTimes(1);
+  await act(async () => button("Retry").click());
+  expect(api.favorites).toHaveBeenCalledTimes(2);
+  expect(document.body.textContent).not.toContain("Could not load favorites");
 });

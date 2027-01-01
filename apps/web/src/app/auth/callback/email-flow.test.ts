@@ -131,10 +131,14 @@ it.each(["signup", "resend", "recover"])(
     expect(jar.has(resetOwnerCookie)).toBe(false);
   },
 );
-it.each(["signup", "resend", "recover"])(
-  "keeps the inbox destination private during %s and restores it after verification",
-  async (kind) => {
-    const destination = "/community#notification-history";
+it.each(
+  ["signup", "resend", "recover"].flatMap((kind) =>
+    ["", "?language=en"].map((language) => ({ kind, language })),
+  ),
+)(
+  "keeps the inbox destination private during $kind ($language) and restores it after verification",
+  async ({ kind, language }) => {
+    const destination = "/community" + language + "#notification-history";
     await begin(kind, destination);
     const url = await callback();
     if (kind === "recover") expect(url.searchParams.get("next")).toBe(destination);

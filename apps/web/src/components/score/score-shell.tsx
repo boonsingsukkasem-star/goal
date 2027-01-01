@@ -10,8 +10,8 @@ import {
   Search,
 } from "iconoir-react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import type { ReactNode } from "react";
+import { usePathname, useSearchParams } from "next/navigation";
+import { Suspense, type ReactNode } from "react";
 
 import { GoalLogo } from "@/components/brand/goal-logo";
 import { Button } from "@/components/ui/button";
@@ -51,7 +51,15 @@ function sectionFromPathname(pathname: string): SiteSection | null {
   return null;
 }
 
-function SiteHeader({ active }: { active: SiteSection | null }) {
+type MenuProps = { active: SiteSection | null; en?: boolean };
+
+function menuHref(path: string, en: boolean) {
+  return en && ["/community", "/compare", "/explore", "/news"].includes(path)
+    ? path + "?language=en"
+    : path;
+}
+
+function SiteHeader({ active, en = false }: MenuProps) {
   return (
     <header className="sticky top-0 z-40 border-b-2 border-border bg-[#0d0e12]/95 backdrop-blur-xl">
       <div className="relative flex h-16 w-full items-center px-5 md:px-7">
@@ -60,14 +68,14 @@ function SiteHeader({ active }: { active: SiteSection | null }) {
         </Link>
 
         <nav
-          aria-label="เมนูหลัก"
+          aria-label={en ? "Main navigation" : "เมนูหลัก"}
           className="absolute left-1/2 hidden h-full -translate-x-1/2 items-center gap-4 lg:flex xl:gap-7"
         >
           {desktopNavigation.map((item) => (
             <Link
               aria-current={item.section === active ? "page" : undefined}
               className={`relative flex h-full items-center px-1.5 font-headline text-sm tracking-[0.08em] uppercase transition-colors ${item.section === active ? "text-foreground after:absolute after:inset-x-0 after:bottom-[-2px] after:h-0.5 after:bg-primary" : "text-muted-foreground hover:text-foreground"}`}
-              href={item.href}
+              href={menuHref(item.href, en)}
               key={item.href}
             >
               {item.label}
@@ -88,18 +96,21 @@ function SiteHeader({ active }: { active: SiteSection | null }) {
           </Button>
           <Button
             asChild
-            aria-label="ค้นหาทีม ลีก และนักเตะ"
+            aria-label={en ? "Search teams, leagues and players" : "ค้นหาทีม ลีก และนักเตะ"}
             size="icon"
             variant="ghost"
             className={active === "explore" ? "text-primary" : undefined}
           >
-            <Link href="/explore" aria-current={active === "explore" ? "page" : undefined}>
+            <Link
+              href={menuHref("/explore", en)}
+              aria-current={active === "explore" ? "page" : undefined}
+            >
               <Search />
             </Link>
           </Button>
           <Button
             asChild
-            aria-label="บัญชีผู้ใช้"
+            aria-label={en ? "Account" : "บัญชีผู้ใช้"}
             className={active === "account" ? "border-primary text-primary" : undefined}
             size="icon"
             variant="outline"
@@ -114,26 +125,36 @@ function SiteHeader({ active }: { active: SiteSection | null }) {
   );
 }
 
-function MobileNavigation({ active }: { active: SiteSection | null }) {
+function MobileNavigation({ active, en = false }: MenuProps) {
   return (
     <>
       <nav
-        aria-label="เมนูมือถือ"
+        aria-label={en ? "Mobile navigation" : "เมนูมือถือ"}
         className="fixed inset-x-0 bottom-0 z-50 grid grid-cols-5 border-t border-border bg-[#0d0e12]/95 px-1 pt-1.5 pb-[max(0.35rem,env(safe-area-inset-bottom))] backdrop-blur-xl lg:hidden"
       >
         {mobileNavigation.map((item) => (
           <Link
             aria-current={item.section === active ? "page" : undefined}
             className={`flex min-h-12 flex-col items-center justify-center gap-0.5 font-label text-[0.65rem] font-bold ${item.section === active ? "text-primary" : "text-muted-foreground"}`}
-            href={item.href}
+            href={menuHref(item.href, en)}
             key={item.href}
           >
             <item.icon className="size-[1.15rem]" />
-            {item.label}
+            {en ? desktopNavigation.find((row) => row.href === item.href)?.label : item.label}
           </Link>
         ))}
       </nav>
     </>
+  );
+}
+
+function LocalizedMenu({ active, mobile = false }: MenuProps & { mobile?: boolean }) {
+  const languages = useSearchParams().getAll("language");
+  const en = languages.length === 1 && languages[0] === "en";
+  return mobile ? (
+    <MobileNavigation active={active} en={en} />
+  ) : (
+    <SiteHeader active={active} en={en} />
   );
 }
 
@@ -143,9 +164,15 @@ export function AppChrome({ children }: { children: ReactNode }) {
   const active = sectionFromPathname(pathname);
   return (
     <div className="goal-score-shell">
-      <SiteHeader active={active} />
+      <Suspense fallback={<SiteHeader active={active} />}>
+        <LocalizedMenu active={active} />
+      </Suspense>
       {children}
-      {!authRoute && <MobileNavigation active={active} />}
+      {!authRoute && (
+        <Suspense fallback={<MobileNavigation active={active} />}>
+          <LocalizedMenu mobile active={active} />
+        </Suspense>
+      )}
     </div>
   );
 }

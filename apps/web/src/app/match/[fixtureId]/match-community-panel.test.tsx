@@ -66,35 +66,46 @@ describe("MatchCommunityPanel", () => {
       vi.unstubAllGlobals();
     }
   });
-  it("shows how to free a match slot without confirming the follow", async () => {
-    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-    api.user.mockReturnValue("fan");
-    api.follow.mockRejectedValueOnce(new ApiRequestError("limit", 429, "MATCH_FOLLOWS_FULL"));
-    const host = document.createElement("div");
-    const root = createRoot(host);
-    try {
-      await act(async () =>
-        root.render(
-          <MatchCommunityPanel fixtureId={42} startsAt="2020-01-01T02:00:00Z" teams={[]} />,
-        ),
-      );
-      await act(async () => host.querySelector("button")!.click());
-      expect(host.textContent).toContain("200 แมตช์");
-      expect(host.querySelector('a[href="/community#followed-matches"]')).toBeTruthy();
-      expect(host.textContent).not.toContain("Following ✓");
-    } finally {
-      act(() => root.unmount());
-      api.user.mockReturnValue(null);
-      api.follow.mockReset();
-      vi.unstubAllGlobals();
-    }
-  });
+  it.each(["th", "en"] as const)(
+    "shows how to free a match slot without confirming the follow (%s)",
+    async (language) => {
+      vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+      api.user.mockReturnValue("fan");
+      api.follow.mockRejectedValueOnce(new ApiRequestError("limit", 429, "MATCH_FOLLOWS_FULL"));
+      const host = document.createElement("div");
+      const root = createRoot(host);
+      try {
+        await act(async () =>
+          root.render(
+            <MatchViewContext.Provider value={{ tab: "overview", language }}>
+              <MatchCommunityPanel fixtureId={42} startsAt="2020-01-01T02:00:00Z" teams={[]} />
+            </MatchViewContext.Provider>,
+          ),
+        );
+        await act(async () => host.querySelector("button")!.click());
+        expect(host.textContent).toContain(language === "en" ? "200 matches" : "200 แมตช์");
+        expect(host.querySelector("a")?.getAttribute("href")).toBe(
+          language === "en"
+            ? "/community?language=en#followed-matches"
+            : "/community#followed-matches",
+        );
+        expect(host.textContent).not.toContain("Following ✓");
+      } finally {
+        act(() => root.unmount());
+        api.user.mockReturnValue(null);
+        api.follow.mockReset();
+        vi.unstubAllGlobals();
+      }
+    },
+  );
   it("keeps the lineup destination when following from an alert requires login", () => {
     const html = renderToStaticMarkup(
       <MatchViewContext.Provider value={{ tab: "lineups", language: "en" }}>
         <MatchCommunityPanel fixtureId={42} startsAt="2020-01-01T02:00:00Z" teams={[]} />
       </MatchViewContext.Provider>,
     );
+    expect(html).toContain("Sign in to follow and cheer");
+    expect(html).not.toMatch(/[ก-๛]/);
     expect(html).toContain("next=%2Fmatch%2F42%3Ftab%3Dlineups%26language%3Den");
   });
   it("renders the anonymous aggregate boundary and signed-in actions", () => {

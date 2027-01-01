@@ -212,7 +212,7 @@ export default async function LoginPage({
   const params = await searchParams;
   const requestedMode = modeFrom(params.mode);
   const next = authReturnPath(params.next);
-  const query = new URLSearchParams(next.split("?")[1]);
+  const query = new URL(next, "https://goal.invalid").searchParams;
   const en = (query.get("language") ?? query.get("newsLanguage")) === "en";
   const lang = en ? "en" : "th";
   const { errorMessages, messageContent, headings, descriptions } = loginCopy(en);

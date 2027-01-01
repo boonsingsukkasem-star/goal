@@ -40,34 +40,41 @@ it("sends a guest back to the chosen league season in English after login", asyn
     vi.unstubAllGlobals();
   }
 });
-it("distinguishes a full favorites list from a retryable rate limit", async () => {
-  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  add
-    .mockRejectedValueOnce(new ApiRequestError("limit", 429, "FAVORITES_FULL"))
-    .mockRejectedValueOnce(new ApiRequestError("throttled", 429, "RATE_LIMITED"));
-  const host = document.createElement("div");
-  const root = createRoot(host);
-  try {
-    await act(async () => root.render(<FavoriteButton entityType="team" entityId={22} />));
-    expect(list).toHaveBeenCalledWith(
-      expect.objectContaining({
+it.each([false, true])(
+  "distinguishes a full favorites list from a retryable rate limit (en=%s)",
+  async (en) => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    add
+      .mockRejectedValueOnce(new ApiRequestError("limit", 429, "FAVORITES_FULL"))
+      .mockRejectedValueOnce(new ApiRequestError("throttled", 429, "RATE_LIMITED"));
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    try {
+      await act(async () =>
+        root.render(<FavoriteButton en={en} entityType="team" entityId={22} />),
+      );
+      expect(list).toHaveBeenCalledWith(
+        expect.objectContaining({
+          headers: { authorization: "Bearer member-token" },
+          signal: expect.anything(),
+        }),
+      );
+      const button = host.querySelector("button")!;
+      await act(async () => button.click());
+      expect(button.getAttribute("aria-pressed")).toBe("false");
+      expect(add).toHaveBeenCalledWith("team", 22, {
         headers: { authorization: "Bearer member-token" },
-        signal: expect.anything(),
-      }),
-    );
-    const button = host.querySelector("button")!;
-    await act(async () => button.click());
-    expect(button.getAttribute("aria-pressed")).toBe("false");
-    expect(add).toHaveBeenCalledWith("team", 22, {
-      headers: { authorization: "Bearer member-token" },
-    });
-    expect(host.textContent).toContain("100 รายการ");
-    expect(host.querySelector('a[href="/community"]')).toBeTruthy();
-    await act(async () => button.click());
-    expect(host.textContent).not.toContain("100 รายการ");
-    expect(host.textContent).toContain("กรุณาลองใหม่");
-  } finally {
-    act(() => root.unmount());
-    vi.unstubAllGlobals();
-  }
-});
+      });
+      expect(host.textContent).toContain(en ? "100 favorites" : "100 รายการ");
+      expect(host.querySelector("a")?.getAttribute("href")).toBe(
+        en ? "/community?language=en" : "/community",
+      );
+      await act(async () => button.click());
+      expect(host.textContent).not.toContain(en ? "100 favorites" : "100 รายการ");
+      expect(host.textContent).toContain(en ? "Please try again" : "กรุณาลองใหม่");
+    } finally {
+      act(() => root.unmount());
+      vi.unstubAllGlobals();
+    }
+  },
+);

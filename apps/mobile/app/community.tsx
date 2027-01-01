@@ -12,6 +12,8 @@ import {
   feedReasonLabels,
   mergeNotificationHistory,
   notificationStatusLabels,
+  englishNotificationStatusLabels,
+  notificationPreferenceLabels,
   preferenceChanges,
   watchNotificationHistory,
   watchCommunityScores,
@@ -56,33 +58,16 @@ const switchTheme = {
   thumbColor: colorTokens.neutral[0],
 } as const;
 
-const toggles: Array<[keyof NotificationPreferences, string, string]> = [
-  ["goal", "ประตู", "Goals"],
-  ["redCard", "ใบแดง", "Red cards"],
-  ["halftimeFulltime", "พักครึ่ง / จบเกม", "Half-time and full-time"],
-  ["kickoffReminder", "เตือนก่อนเริ่มแข่ง", "Kickoff reminder"],
-  ["lineup", "รายชื่อผู้เล่น", "Lineups"],
-  ["substitution", "เปลี่ยนตัว", "Substitutions"],
-  ["yellowCard", "ใบเหลือง", "Yellow cards"],
-  ["aiContext", "AI อธิบายบริบทเกม", "AI match context"],
-  ["newsBreaking", "ข่าวด่วนฟุตบอล", "Breaking football news"],
-  ["trendingNews", "ข่าวฟุตบอลมาแรง", "Trending football news"],
+const toggles = [
+  ...notificationPreferenceLabels,
   [
     "allowLiveDuringQuietHours",
     "รับแจ้งเตือนผลสดช่วงงดรบกวน",
     "Allow live alerts during quiet hours",
   ],
-];
+] as const;
 
 type History = NotificationHistoryResponse["data"];
-const statusEn = {
-  pending: "Pending",
-  queued: "Queued",
-  sending: "Sending",
-  sent: "Sent to notification service",
-  failed: "Delivery failed",
-  suppressed: "In-app only",
-} satisfies Record<History[number]["status"], string>;
 const sections = {
   favorites: ["รายการโปรด", "favorites"],
   follows: ["แมตช์ที่ติดตาม", "followed matches"],
@@ -914,7 +899,9 @@ function CommunityDashboard({
                         }
                       >
                         {new Date(item.createdAt).toLocaleString(en ? "en-GB" : "th-TH")} ·{" "}
-                        {en ? statusEn[item.status] : notificationStatusLabels[item.status]}
+                        {en
+                          ? englishNotificationStatusLabels[item.status]
+                          : notificationStatusLabels[item.status]}
                       </Text>
                       {item.readAt ? (
                         <Text className="mt-2 font-body-thai text-xs text-muted">

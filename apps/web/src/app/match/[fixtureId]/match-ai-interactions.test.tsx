@@ -158,7 +158,8 @@ it("keeps Follow login, reload and AI links on the tab actually selected", async
   });
   api.serverRead.mockResolvedValueOnce(enDone);
   await openMatch(aiUrl + "&newsLanguage=th");
-  const follow = () => [...document.links].find((a) => a.textContent?.includes("Follow"))!;
+  const follow = () =>
+    [...document.links].find((a) => a.textContent === "Sign in to follow and cheer")!;
   for (const [label, target] of [
     ["Stats", "/match/42?tab=stats&language=en&newsLanguage=th"],
     ["Lineups", "/match/42?tab=lineups&language=en&newsLanguage=th"],

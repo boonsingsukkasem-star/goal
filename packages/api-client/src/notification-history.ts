@@ -1,5 +1,30 @@
 import { watchVisibleData } from "./watch-visible-data";
-import type { NotificationHistoryResponse as History } from "./generated/models";
+import type {
+  NotificationHistoryResponse as History,
+  NotificationPreferences,
+} from "./generated/models";
+
+export const notificationPreferenceLabels = [
+  ["goal", "ประตู", "Goals"],
+  ["redCard", "ใบแดง", "Red cards"],
+  ["halftimeFulltime", "พักครึ่ง / จบเกม", "Half-time and full-time"],
+  ["kickoffReminder", "เตือนก่อนเริ่มแข่ง", "Kickoff reminder"],
+  ["lineup", "รายชื่อผู้เล่น", "Lineups"],
+  ["substitution", "เปลี่ยนตัว", "Substitutions"],
+  ["yellowCard", "ใบเหลือง", "Yellow cards"],
+  ["aiContext", "AI อธิบายบริบทเกม", "AI match context"],
+  ["newsBreaking", "ข่าวด่วนฟุตบอล", "Breaking football news"],
+  ["trendingNews", "ข่าวฟุตบอลมาแรง", "Trending football news"],
+] as const satisfies ReadonlyArray<readonly [keyof NotificationPreferences, string, string]>;
+
+export const englishNotificationStatusLabels = {
+  pending: "Pending",
+  queued: "Queued",
+  sending: "Sending",
+  sent: "Sent to notification service",
+  failed: "Delivery failed",
+  suppressed: "In-app only",
+} satisfies Record<History["data"][number]["status"], string>;
 
 export const notificationStatusLabels = {
   pending: "รอส่ง",
