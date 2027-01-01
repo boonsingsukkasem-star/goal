@@ -22,7 +22,10 @@ export async function proxy(request: NextRequest) {
       },
     },
   });
-  await supabase.auth.getClaims();
+  // Only refresh cookies here. Protected pages and actions verify the user independently.
+  await supabase.auth.getClaims().catch(() => {
+    console.warn("Session refresh unavailable");
+  });
   return response;
 }
 

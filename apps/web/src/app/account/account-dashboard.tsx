@@ -121,14 +121,54 @@ type AccountUser = {
   timezone: string;
 };
 
-const accountErrors = new Map([
-  ["session-changed", "บัญชีที่ใช้งานเปลี่ยนไป กรุณาตรวจสอบบัญชีก่อนทำรายการอีกครั้ง"],
-  ["reset-request", "ส่งลิงก์เปลี่ยนรหัสผ่านไม่ได้ กรุณาลองอีกครั้ง"],
-  ["callback", "ลิงก์ไม่ถูกต้องหรือหมดอายุ กรุณาขอลิงก์ใหม่แล้วเปิดในเบราว์เซอร์นี้"],
-  ["avatar", "ใช้ URL รูปโปรไฟล์แบบ https:// ที่ไม่มีชื่อผู้ใช้หรือรหัสผ่าน หรือเว้นว่างไว้"],
-  ["profile", "กรุณาระบุชื่อที่แสดงไม่เกิน 80 ตัวอักษร"],
-  ["timezone", "กรุณาระบุเขตเวลาที่ถูกต้อง เช่น Asia/Bangkok"],
-  ["confirmation", "พิมพ์ DELETE เพื่อยืนยันการลบบัญชี"],
+const accountErrors = new Map<string, [string, string]>([
+  [
+    "session-changed",
+    [
+      "บัญชีที่ใช้งานเปลี่ยนไป กรุณาตรวจสอบบัญชีก่อนทำรายการอีกครั้ง",
+      "The active account has changed. Check your account and try again.",
+    ],
+  ],
+  [
+    "reset-request",
+    [
+      "ส่งลิงก์เปลี่ยนรหัสผ่านไม่ได้ กรุณาลองอีกครั้ง",
+      "Could not send the password reset link. Please try again.",
+    ],
+  ],
+  [
+    "callback",
+    [
+      "ลิงก์ไม่ถูกต้องหรือหมดอายุ กรุณาขอลิงก์ใหม่แล้วเปิดในเบราว์เซอร์นี้",
+      "This link is invalid or expired. Request a new one and open it in this browser.",
+    ],
+  ],
+  [
+    "avatar",
+    [
+      "ใช้ URL รูปโปรไฟล์แบบ https:// ที่ไม่มีชื่อผู้ใช้หรือรหัสผ่าน หรือเว้นว่างไว้",
+      "Use an HTTPS image URL without a username or password, or leave it blank.",
+    ],
+  ],
+  [
+    "profile",
+    ["กรุณาระบุชื่อที่แสดงไม่เกิน 80 ตัวอักษร", "Enter a display name of up to 80 characters."],
+  ],
+  [
+    "timezone",
+    [
+      "กรุณาระบุเขตเวลาที่ถูกต้อง เช่น Asia/Bangkok",
+      "Enter a valid time zone, such as Asia/Bangkok.",
+    ],
+  ],
+  [
+    "confirmation",
+    ["พิมพ์ DELETE เพื่อยืนยันการลบบัญชี", "Type DELETE to confirm account deletion."],
+  ],
+  [
+    "delete",
+    ["ยังลบบัญชีไม่ได้ กรุณาลองอีกครั้ง", "Could not delete your account. Please try again."],
+  ],
 ]);
 
 function initials(name: string): string {
@@ -526,15 +566,9 @@ export function AccountDashboard({
     });
     if ("error" in result) {
       const errors = {
-        displayName: english
-          ? "Enter a display name of up to 80 characters."
-          : accountErrors.get("profile")!,
-        avatarUrl: english
-          ? "Enter an HTTPS image URL without a username or password."
-          : accountErrors.get("avatar")!,
-        timezone: english
-          ? "Enter a valid time zone such as Asia/Bangkok."
-          : accountErrors.get("timezone")!,
+        displayName: accountErrors.get("profile")![english ? 1 : 0],
+        avatarUrl: accountErrors.get("avatar")![english ? 1 : 0],
+        timezone: accountErrors.get("timezone")![english ? 1 : 0],
         locale: english ? "Choose a supported language." : "เลือกภาษาที่รองรับ",
       };
       setMessage({ error: true, text: errors[result.error] });
@@ -629,15 +663,23 @@ export function AccountDashboard({
         >
           <AlertDescription className="text-current">
             {feedback.error
-              ? (signOutWarning(feedback.error) ??
-                authNotice(feedback.error) ??
-                accountErrors.get(feedback.error) ??
-                "ดำเนินการไม่สำเร็จ กรุณาตรวจสอบข้อมูลแล้วลองใหม่")
+              ? (signOutWarning(feedback.error, english) ??
+                authNotice(feedback.error, english) ??
+                accountErrors.get(feedback.error)?.[english ? 1 : 0] ??
+                (english
+                  ? "Check your details and try again."
+                  : "ดำเนินการไม่สำเร็จ กรุณาตรวจสอบข้อมูลแล้วลองใหม่"))
               : feedback.reset
-                ? "เปิดลิงก์ในอีเมลจากเบราว์เซอร์นี้เพื่อเปลี่ยนรหัสผ่าน"
+                ? english
+                  ? "Open the email link in this browser to change your password."
+                  : "เปิดลิงก์ในอีเมลจากเบราว์เซอร์นี้เพื่อเปลี่ยนรหัสผ่าน"
                 : feedback.updated
-                  ? "อัปเดตโปรไฟล์แล้ว"
-                  : "เชื่อมต่อบัญชีแล้ว"}
+                  ? english
+                    ? "Profile updated."
+                    : "อัปเดตโปรไฟล์แล้ว"
+                  : english
+                    ? "Account linked."
+                    : "เชื่อมต่อบัญชีแล้ว"}
           </AlertDescription>
         </Alert>
       )}

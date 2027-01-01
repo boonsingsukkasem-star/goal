@@ -33,35 +33,80 @@ export const metadata: Metadata = {
 
 type LoginMode = "forgot" | "reset" | "resend" | "signin" | "signup";
 
-const errorMessages: Record<string, string> = {
-  callback: "ลิงก์เข้าสู่ระบบไม่ถูกต้องหรือหมดอายุ กรุณาลองใหม่",
-  "display-name": "กรุณากรอกชื่อที่แสดงไม่เกิน 80 ตัวอักษร",
-  "email-not-confirmed": "กรุณายืนยันอีเมลก่อนเข้าสู่ระบบ โดยเปิดลิงก์เดิมหรือขอลิงก์ใหม่",
-  "resend-failed": "ส่งลิงก์ยืนยันไม่ได้ กรุณาตรวจสอบอีเมลแล้วลองอีกครั้งในภายหลัง",
-  "invalid-provider": "ช่องทางเข้าสู่ระบบไม่ถูกต้อง",
-  "oauth-start": "ไม่สามารถเริ่มการเข้าสู่ระบบด้วยบัญชีภายนอกได้",
-  "password-length": "รหัสผ่านต้องมีอย่างน้อย 8 ตัวอักษร",
-  "password-match": "รหัสผ่านทั้งสองช่องไม่ตรงกัน",
-  "password-update": "เปลี่ยนรหัสผ่านไม่สำเร็จ กรุณาขอลิงก์ใหม่",
-  "reset-request": "ส่งอีเมลรีเซ็ตรหัสผ่านไม่สำเร็จ กรุณาลองอีกครั้ง",
-  "reset-session": "ลิงก์รีเซ็ตรหัสผ่านหมดอายุ กรุณาขอลิงก์ใหม่",
-  "signup-failed": "สร้างบัญชีไม่สำเร็จ กรุณาตรวจสอบข้อมูลแล้วลองอีกครั้ง",
-};
+function loginCopy(en: boolean) {
+  const errorMessages: Record<string, string> = {
+    callback: en
+      ? "This sign-in link is invalid or expired. Please try again."
+      : "ลิงก์เข้าสู่ระบบไม่ถูกต้องหรือหมดอายุ กรุณาลองใหม่",
+    "display-name": en
+      ? "Enter a display name of up to 80 characters."
+      : "กรุณากรอกชื่อที่แสดงไม่เกิน 80 ตัวอักษร",
+    "email-not-confirmed": en
+      ? "Confirm your email before signing in. Use the original link or request a new one."
+      : "กรุณายืนยันอีเมลก่อนเข้าสู่ระบบ โดยเปิดลิงก์เดิมหรือขอลิงก์ใหม่",
+    "resend-failed": en
+      ? "Could not send a confirmation link. Check your address and try again later."
+      : "ส่งลิงก์ยืนยันไม่ได้ กรุณาตรวจสอบอีเมลแล้วลองอีกครั้งในภายหลัง",
+    "invalid-provider": en ? "This sign-in method is unavailable." : "ช่องทางเข้าสู่ระบบไม่ถูกต้อง",
+    "oauth-start": en
+      ? "Could not start sign-in with this provider."
+      : "ไม่สามารถเริ่มการเข้าสู่ระบบด้วยบัญชีภายนอกได้",
+    "password-length": en
+      ? "Use at least 8 characters for your password."
+      : "รหัสผ่านต้องมีอย่างน้อย 8 ตัวอักษร",
+    "password-match": en ? "The passwords do not match." : "รหัสผ่านทั้งสองช่องไม่ตรงกัน",
+    "password-update": en
+      ? "Could not change your password. Request a new link."
+      : "เปลี่ยนรหัสผ่านไม่สำเร็จ กรุณาขอลิงก์ใหม่",
+    "reset-request": en
+      ? "Could not send a password reset email. Please try again."
+      : "ส่งอีเมลรีเซ็ตรหัสผ่านไม่สำเร็จ กรุณาลองอีกครั้ง",
+    "reset-session": en
+      ? "This password reset link has expired. Request a new link."
+      : "ลิงก์รีเซ็ตรหัสผ่านหมดอายุ กรุณาขอลิงก์ใหม่",
+    "signup-failed": en
+      ? "Could not create an account. Check your details and try again."
+      : "สร้างบัญชีไม่สำเร็จ กรุณาตรวจสอบข้อมูลแล้วลองอีกครั้ง",
+  };
 
-const messageContent: Record<string, { body: string; title: string }> = {
-  "check-email": {
-    body: "หากบัญชียังไม่ได้ยืนยัน โปรดเปิดลิงก์ยืนยันในอีเมลด้วยเบราว์เซอร์นี้",
-    title: "ตรวจสอบอีเมลของคุณ",
-  },
-  "password-updated": {
-    body: "ใช้รหัสผ่านใหม่เพื่อเข้าสู่ระบบได้ทันที",
-    title: "เปลี่ยนรหัสผ่านแล้ว",
-  },
-  "reset-email": {
-    body: "หากอีเมลนี้มีบัญชีอยู่ ให้เปิดลิงก์ในอีเมลด้วยเบราว์เซอร์นี้เพื่อตั้งรหัสผ่านใหม่",
-    title: "ตรวจสอบอีเมลของคุณ",
-  },
-};
+  const messageContent: Record<string, { body: string; title: string }> = {
+    "check-email": {
+      body: en
+        ? "If your account needs confirmation, open the link in your email in this browser."
+        : "หากบัญชียังไม่ได้ยืนยัน โปรดเปิดลิงก์ยืนยันในอีเมลด้วยเบราว์เซอร์นี้",
+      title: en ? "Check your email" : "ตรวจสอบอีเมลของคุณ",
+    },
+    "password-updated": {
+      body: en ? "Sign in with your new password." : "ใช้รหัสผ่านใหม่เพื่อเข้าสู่ระบบได้ทันที",
+      title: en ? "Password updated" : "เปลี่ยนรหัสผ่านแล้ว",
+    },
+    "reset-email": {
+      body: en
+        ? "If this email belongs to an account, open the reset link in this browser to choose a new password."
+        : "หากอีเมลนี้มีบัญชีอยู่ ให้เปิดลิงก์ในอีเมลด้วยเบราว์เซอร์นี้เพื่อตั้งรหัสผ่านใหม่",
+      title: en ? "Check your email" : "ตรวจสอบอีเมลของคุณ",
+    },
+  };
+
+  const descriptions: Record<LoginMode, string> = {
+    signin: en
+      ? "Sign in to see your personalized football dashboard."
+      : "เข้าสู่หน้าฟุตบอลส่วนตัวของคุณ",
+    signup: en
+      ? "Follow your favorite teams, players and leagues."
+      : "สร้างพื้นที่ฟุตบอลที่ตรงกับทีม นักเตะ และลีกที่คุณติดตาม",
+    resend: en
+      ? "Enter the email you signed up with and open the new link in this browser."
+      : "กรอกอีเมลที่ใช้สมัคร แล้วเปิดลิงก์ใหม่ด้วยเบราว์เซอร์นี้",
+    forgot: en
+      ? "Enter your account email to request a password reset link."
+      : "กรอกอีเมลที่ใช้สมัคร แล้วเราจะส่งลิงก์สำหรับตั้งรหัสผ่านใหม่",
+    reset: en
+      ? "Choose a new password with at least 8 characters."
+      : "ตั้งรหัสผ่านใหม่ที่มีอย่างน้อย 8 ตัวอักษร",
+  };
+  return { errorMessages, messageContent, descriptions };
+}
 
 function SocialAuth({ enabled, next }: { enabled: WebProvider[]; next: string }) {
   const providers = [
@@ -152,21 +197,26 @@ export default async function LoginPage({
   const params = await searchParams;
   const requestedMode = modeFrom(params.mode);
   const next = authReturnPath(params.next);
+  const query = new URLSearchParams(next.split("?")[1]);
+  const en = (query.get("language") ?? query.get("newsLanguage")) === "en";
+  const lang = en ? "en" : "th";
+  const { errorMessages, messageContent, descriptions } = loginCopy(en);
   if (!hasSupabasePublicEnvironment()) {
     return (
-      <main className="mx-auto max-w-lg px-5 py-16">
-        <h1 className="text-2xl font-bold">ยังเข้าสู่ระบบไม่ได้ในขณะนี้</h1>
+      <main lang={lang} className="mx-auto max-w-lg px-5 py-16">
+        <h1 className="text-2xl font-bold">
+          {en ? "Sign-in is currently unavailable" : "ยังเข้าสู่ระบบไม่ได้ในขณะนี้"}
+        </h1>
         <Link className="mt-5 block text-primary" href="/">
-          กลับไปดูผลการแข่งขัน
+          {en ? "Back to scores" : "กลับไปดูผลการแข่งขัน"}
         </Link>
       </main>
     );
   }
   const resetOwner =
     requestedMode === "reset" ? (await cookies()).get(resetOwnerCookie)?.value : undefined;
-  if (requestedMode === "reset" && !resetOwner) redirect("/login?error=reset-session&mode=forgot");
   const social = requestedMode !== "reset" ? getAuthProviders() : null;
-  const logoutWarning = signOutWarning(params.error);
+  const logoutWarning = signOutWarning(params.error, en);
   const supabase = await createSupabaseServerClient();
   const { data, error: sessionError } = await supabase.auth
     .getUser()
@@ -175,27 +225,36 @@ export default async function LoginPage({
     const reason = authNoticeCode(sessionError);
     if (reason === "auth-unavailable" || reason === "auth-rate-limit") {
       return (
-        <main className="mx-auto max-w-lg px-5 py-16">
-          <h1 className="text-2xl font-bold">{authNotice(reason)}</h1>
+        <main lang={lang} className="mx-auto max-w-lg px-5 py-16">
+          <h1 className="text-2xl font-bold">{authNotice(reason, en)}</h1>
           <Link
             className="mt-5 block text-primary"
             href={withReturnPath("/login?mode=reset", next)}
           >
-            ตรวจสอบลิงก์อีกครั้ง
+            {en ? "Check the link again" : "ตรวจสอบลิงก์อีกครั้ง"}
           </Link>
         </main>
       );
     }
     // The recovery cookie can outlive its session or a change of account in another tab.
-    if (data.user?.id !== resetOwner) redirect("/login?error=reset-session&mode=forgot");
+    if (!resetOwner || data.user?.id !== resetOwner)
+      redirect(
+        withReturnPath("/login?error=reset-session&mode=forgot", data.user ? "/account" : next),
+      );
   } else {
     if (data.user && requestedMode === "forgot" && params.error === "reset-session") {
       return (
-        <main className="mx-auto max-w-lg px-5 py-16">
-          <h1 className="text-2xl font-bold">ลิงก์ตั้งรหัสผ่านนี้ใช้กับบัญชีที่เปิดอยู่ไม่ได้</h1>
-          <p className="mt-3">กรุณาออกจากระบบก่อนขอลิงก์ใหม่</p>
+        <main lang={lang} className="mx-auto max-w-lg px-5 py-16">
+          <h1 className="text-2xl font-bold">
+            {en
+              ? "This reset link does not match the current account."
+              : "ลิงก์ตั้งรหัสผ่านนี้ใช้กับบัญชีที่เปิดอยู่ไม่ได้"}
+          </h1>
+          <p className="mt-3">
+            {en ? "Sign out before requesting a new link." : "กรุณาออกจากระบบก่อนขอลิงก์ใหม่"}
+          </p>
           <Link className="mt-5 block text-primary" href="/account">
-            ไปที่บัญชีของฉัน
+            {en ? "Go to my account" : "ไปที่บัญชีของฉัน"}
           </Link>
         </main>
       );
@@ -211,11 +270,13 @@ export default async function LoginPage({
   const emailEnabled = auth?.email !== false;
   const error =
     logoutWarning ??
-    authNotice(params.error) ??
+    authNotice(params.error, en) ??
     (params.error
       ? typeof params.error === "string" && Object.hasOwn(errorMessages, params.error)
         ? errorMessages[params.error]
-        : "ดำเนินการไม่สำเร็จ กรุณาลองอีกครั้ง"
+        : en
+          ? "Something went wrong. Please try again."
+          : "ดำเนินการไม่สำเร็จ กรุณาลองอีกครั้ง"
       : null);
   const message =
     typeof params.message === "string" && Object.hasOwn(messageContent, params.message)
@@ -231,19 +292,13 @@ export default async function LoginPage({
           : mode === "reset"
             ? "Set New Password"
             : "Sign In To Goal";
-  const description =
-    mode === "signup"
-      ? "สร้างพื้นที่ฟุตบอลที่ตรงกับทีม นักเตะ และลีกที่คุณติดตาม"
-      : mode === "resend"
-        ? "กรอกอีเมลที่ใช้สมัคร แล้วเปิดลิงก์ใหม่ด้วยเบราว์เซอร์นี้"
-        : mode === "forgot"
-          ? "กรอกอีเมลที่ใช้สมัคร แล้วเราจะส่งลิงก์สำหรับตั้งรหัสผ่านใหม่"
-          : mode === "reset"
-            ? "ตั้งรหัสผ่านใหม่ที่มีอย่างน้อย 8 ตัวอักษร"
-            : "เข้าสู่ personalized football dashboard ของคุณ";
+  const resendLabel = en ? "Resend confirmation email" : "ส่งลิงก์ยืนยันอีเมลอีกครั้ง";
 
   return (
-    <main className="goal-auth-shell flex min-h-[calc(100vh-4rem)] flex-col bg-background text-foreground">
+    <main
+      lang={lang}
+      className="goal-auth-shell flex min-h-[calc(100vh-4rem)] flex-col bg-background text-foreground"
+    >
       <div className="flex flex-1 flex-col md:flex-row">
         <section className="relative hidden overflow-hidden border-r border-border md:block md:w-1/2 lg:w-3/5">
           <Image
@@ -273,7 +328,9 @@ export default async function LoginPage({
               <span className="text-primary">Pitch.</span>
             </h1>
             <p className="mt-5 max-w-lg text-lg leading-7 text-white/75">
-              Live score, AI-powered match context และ tactical insights ในประสบการณ์เดียว
+              {en
+                ? "Follow live scores and explore AI match analysis and tactics."
+                : "Live score, AI-powered match context และ tactical insights ในประสบการณ์เดียว"}
             </p>
           </div>
         </section>
@@ -287,7 +344,7 @@ export default async function LoginPage({
               <h2 className="mt-2 font-headline text-4xl leading-tight uppercase sm:text-5xl">
                 {heading}
               </h2>
-              <p className="mt-2 leading-6 text-muted-foreground">{description}</p>
+              <p className="mt-2 leading-6 text-muted-foreground">{descriptions[mode]}</p>
             </div>
 
             {error && (
@@ -325,9 +382,13 @@ export default async function LoginPage({
             {!emailEnabled ? (
               auth?.providers.length === 0 && (
                 <div className="mt-6 space-y-4">
-                  <p role="status">ยังเข้าสู่ระบบบนเว็บไม่ได้ในขณะนี้</p>
+                  <p role="status">
+                    {en
+                      ? "Web sign-in is currently unavailable."
+                      : "ยังเข้าสู่ระบบบนเว็บไม่ได้ในขณะนี้"}
+                  </p>
                   <Link href="/" className="text-primary hover:underline">
-                    กลับไปดูผลการแข่งขัน
+                    {en ? "Back to scores" : "กลับไปดูผลการแข่งขัน"}
                   </Link>
                 </div>
               )
@@ -346,7 +407,7 @@ export default async function LoginPage({
                   type="email"
                 />
                 <AuthSubmitButton className="h-14 w-full text-lg" pendingLabel="Sending link...">
-                  {mode === "resend" ? "ส่งลิงก์ยืนยันอีเมลอีกครั้ง" : "Send reset link"}
+                  {mode === "resend" ? resendLabel : "Send reset link"}
                 </AuthSubmitButton>
               </form>
             ) : mode === "reset" ? (
@@ -434,7 +495,7 @@ export default async function LoginPage({
                     className="mb-4 block text-primary hover:underline"
                     href={{ pathname: "/login", query: { mode: "resend", next } }}
                   >
-                    ส่งลิงก์ยืนยันอีเมลอีกครั้ง
+                    {resendLabel}
                   </Link>
                 )}
                 {mode === "signin" ? (
@@ -454,7 +515,7 @@ export default async function LoginPage({
                     className="font-bold text-primary hover:underline"
                     href={{ pathname: "/login", query: { next } }}
                   >
-                    กลับไปหน้าเข้าสู่ระบบ
+                    {en ? "Back to sign in" : "กลับไปหน้าเข้าสู่ระบบ"}
                   </Link>
                 )}
               </div>
@@ -468,18 +529,19 @@ export default async function LoginPage({
                   fill="currentColor"
                   strokeWidth={0}
                 />{" "}
-                Sign in with Apple ใช้งานผ่านแอป Goal บน iOS
+                {en
+                  ? "Sign in with Apple is available in the Goal iOS app."
+                  : "Sign in with Apple ใช้งานผ่านแอป Goal บน iOS"}
               </p>
             )}
             {mode === "signup" && (
               <p className="mt-4 text-center text-xs leading-5 text-muted-foreground">
-                เมื่อสร้างบัญชี คุณยอมรับ{" "}
                 <Link className="text-foreground hover:underline" href="/privacy">
-                  นโยบายความเป็นส่วนตัว
+                  {en ? "Privacy policy" : "นโยบายความเป็นส่วนตัว"}
                 </Link>
-                {" และ "}
+                {" · "}
                 <Link className="text-foreground hover:underline" href="/support">
-                  เงื่อนไขการใช้งาน
+                  {en ? "Get help" : "ติดต่อฝ่ายช่วยเหลือ"}
                 </Link>
               </p>
             )}

@@ -1,7 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 
-vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => ({ value: "fan" }) }) }));
+const readCookie = vi.hoisted(() => vi.fn().mockReturnValue({ value: "fan" }));
+vi.mock("next/headers", () => ({ cookies: async () => ({ get: readCookie }) }));
 vi.mock("@/lib/supabase/env", () => ({ hasSupabasePublicEnvironment: () => true }));
 const providers = vi.hoisted(() =>
   vi.fn().mockResolvedValue({ providers: [], email: true, signup: true }),
@@ -139,7 +140,11 @@ it.each([null, { id: "different-user" }])(
     await expect(
       LoginPage({ searchParams: Promise.resolve({ mode: "reset", next: "/match/42" }) }),
     ).rejects.toMatchObject({
-      digest: expect.stringContaining("/login?error=reset-session&mode=forgot;"),
+      digest: expect.stringContaining(
+        user
+          ? "/login?error=reset-session&mode=forgot;"
+          : "/login?error=reset-session&mode=forgot&next=%2Fmatch%2F42;",
+      ),
     });
   },
 );
@@ -176,3 +181,60 @@ it.each(["network", "throttled", "unavailable"])(
     expect(html).not.toContain("private transport details");
   },
 );
+
+it.each(["signin", "signup", "resend", "forgot", "reset"])(
+  "keeps English and the selected match through %s",
+  async (mode) => {
+    if (mode === "reset") getUser.mockResolvedValueOnce({ data: { user: { id: "fan" } } });
+    const html = renderToStaticMarkup(
+      await LoginPage({
+        searchParams: Promise.resolve({
+          mode,
+          next: "/match/42?tab=ai&language=en&newsLanguage=th",
+        }),
+      }),
+    );
+    expect(html).toContain('lang="en"');
+    expect(html).toContain('value="/match/42?tab=ai&amp;language=en&amp;newsLanguage=th"');
+    expect(html).not.toMatch(/[ก-๛]/);
+    if (mode === "signup") expect(html).toContain("Get help");
+    if (mode === "resend") expect(html).toContain("Resend confirmation email");
+  },
+);
+
+it.each([
+  ["error", "callback", "expired"],
+  ["error", "auth-rate-limit", "Too many requests"],
+  ["error", "password-sign-out", "all devices"],
+  ["error", "__proto__", "Please try again"],
+  ["message", "check-email", "Check your email"],
+  ["message", "reset-email", "this browser"],
+  ["message", "password-updated", "Password updated"],
+])("localizes %s %s for an English destination", async (key, value, expected) => {
+  const html = renderToStaticMarkup(
+    await LoginPage({ searchParams: Promise.resolve({ next: "/news?language=en", [key]: value }) }),
+  );
+  expect(html).toContain(expected);
+  expect(html).not.toMatch(/[ก-๛]/);
+});
+
+it("ignores the language and destination of a forged return path", async () => {
+  const html = renderToStaticMarkup(
+    await LoginPage({
+      searchParams: Promise.resolve({ next: "https://other.invalid/news?language=en" }),
+    }),
+  );
+  expect(html).toContain('lang="th"');
+  expect(html).not.toContain("other.invalid");
+});
+
+it("preserves a safe destination after the recovery cookie and session both expire", async () => {
+  readCookie.mockReturnValueOnce(undefined);
+  await expect(
+    LoginPage({ searchParams: Promise.resolve({ mode: "reset", next: "/news?language=en" }) }),
+  ).rejects.toMatchObject({
+    digest: expect.stringContaining(
+      "/login?error=reset-session&mode=forgot&next=%2Fnews%3Flanguage%3Den;",
+    ),
+  });
+});

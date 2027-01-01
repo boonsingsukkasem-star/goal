@@ -7,6 +7,7 @@ import { cookies } from "next/headers";
 
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { getAuthProviders } from "@/lib/supabase/providers";
+import { accountRead } from "./account-read";
 import { authReturnPath, returnPathCookie } from "./return-path";
 import {
   callbackCookieOptions,
@@ -54,9 +55,9 @@ async function endSession(
 // Another tab can replace the session while a profile form is still on screen.
 async function accountOwner(formData: FormData) {
   const supabase = await createSupabaseServerClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const { data, reason } = await accountRead(supabase.auth.getUser());
+  if (reason) redirect("/account?error=" + reason);
+  const { user } = data;
   if (!user) redirect("/login");
   if (user.id !== formData.get("owner")) redirect("/account?error=session-changed");
   return { supabase, user };
@@ -182,7 +183,7 @@ export async function updatePassword(formData: FormData): Promise<void> {
     formData.get("resetOwner") !== userData.user.id ||
     store.get(resetOwnerCookie)?.value !== userData.user.id
   ) {
-    loginError("reset-session", "forgot");
+    loginError("reset-session", "forgot", userData.user ? "/account" : next);
   }
   const { error } = await supabase.auth
     .updateUser({ password })
@@ -218,7 +219,8 @@ export async function signOut(formData: FormData): Promise<void> {
 export async function deleteAccount(formData: FormData): Promise<void> {
   if (value(formData, "confirmation") !== "DELETE") redirect("/account?error=confirmation");
   const { supabase, user } = await accountOwner(formData);
-  const { data: sessionData } = await supabase.auth.getSession();
+  const { data: sessionData, reason } = await accountRead(supabase.auth.getSession());
+  if (reason) redirect("/account?error=" + reason);
   if (!sessionData.session) redirect("/login");
   if (sessionData.session.user.id !== user.id) redirect("/account?error=session-changed");
 

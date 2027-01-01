@@ -1,6 +1,9 @@
+import { authNotice } from "@goal-app/config";
+import Link from "next/link";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 
+import { accountRead } from "@/lib/auth/account-read";
 import { goalApi } from "@/lib/api";
 import { hasSupabasePublicEnvironment } from "@/lib/supabase/env";
 import { getAuthProviders } from "@/lib/supabase/providers";
@@ -13,6 +16,17 @@ export const metadata: Metadata = {
   title: "โปรไฟล์และการตั้งค่า",
 };
 
+function retryAccount(reason: string) {
+  return (
+    <main className="mx-auto max-w-lg px-5 py-16">
+      <p role="alert">{authNotice(reason)}</p>
+      <Link href="/account" prefetch={false} className="mt-5 block text-primary">
+        ลองเข้าหน้าบัญชีอีกครั้ง
+      </Link>
+    </main>
+  );
+}
+
 export default async function AccountPage({
   searchParams,
 }: {
@@ -21,19 +35,20 @@ export default async function AccountPage({
   if (!hasSupabasePublicEnvironment()) redirect("/login");
   const params = await searchParams;
   const supabase = await createSupabaseServerClient();
-  const { data: userData } = await supabase.auth.getUser();
+  const { data: userData, reason } = await accountRead(supabase.auth.getUser());
+  if (reason) return retryAccount(reason);
   if (!userData.user) redirect("/login");
 
-  const { data: sessionData } = await supabase.auth.getSession();
+  const { data: sessionData, reason: sessionError } = await accountRead(supabase.auth.getSession());
+  if (sessionError) return retryAccount(sessionError);
+  if (sessionData.session?.user.id !== userData.user.id) return retryAccount("auth-unavailable");
   const [response, authProviders] = await Promise.all([
-    sessionData.session?.user.id === userData.user.id
-      ? goalApi()
-          .getMyProfile({
-            signal: AbortSignal.timeout(8_000),
-            headers: { authorization: `Bearer ${sessionData.session.access_token}` },
-          })
-          .catch(() => null)
-      : null,
+    goalApi()
+      .getMyProfile({
+        signal: AbortSignal.timeout(8_000),
+        headers: { authorization: `Bearer ${sessionData.session.access_token}` },
+      })
+      .catch(() => null),
     getAuthProviders().catch(() => ({ providers: [], email: true })),
   ]);
   const apiProfile = response?.id === userData.user.id ? response : null;

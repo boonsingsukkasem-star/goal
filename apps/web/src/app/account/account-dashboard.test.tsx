@@ -91,7 +91,7 @@ afterEach(async () => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
-async function renderAccount(locale = "th", avatarUrl: string | null = null) {
+async function renderAccount(locale = "th", avatarUrl: string | null = null, error?: string) {
   await act(async () => {
     root.render(
       <AccountDashboard
@@ -105,7 +105,7 @@ async function renderAccount(locale = "th", avatarUrl: string | null = null) {
           providers: ["email"],
           timezone: "Asia/Bangkok",
         }}
-        feedback={{ updated: false, linked: false }}
+        feedback={{ updated: false, linked: false, error }}
         enabledProviders={[]}
         profileAvailable
       />,
@@ -114,6 +114,15 @@ async function renderAccount(locale = "th", avatarUrl: string | null = null) {
 }
 
 describe("Account identity", () => {
+  it.each([
+    ["auth-rate-limit", "Too many requests"],
+    ["password-sign-out", "all devices"],
+    ["callback", "expired"],
+    ["session-changed", "account has changed"],
+  ])("shows %s in the member's language", async (error, notice) => {
+    await renderAccount("en-US", null, error);
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(notice);
+  });
   it("refreshes visible followed matches using the account token without replacing settings", async () => {
     vi.useFakeTimers();
     const fixture = {

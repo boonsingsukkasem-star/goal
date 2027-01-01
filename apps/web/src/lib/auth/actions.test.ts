@@ -71,6 +71,19 @@ describe("web account actions", () => {
     profile.from.mockReset();
   });
 
+  it("stops account actions on transient verification errors", async () => {
+    auth.getUser.mockRejectedValueOnce(new Error("offline"));
+    await expect(requestAccountPasswordReset(accountForm())).rejects.toThrow(
+      "/account?error=auth-unavailable",
+    );
+    auth.getUser.mockResolvedValueOnce({ data: { user: null }, error: { status: 429 } });
+    await expect(signOut(accountForm())).rejects.toThrow("/account?error=auth-rate-limit");
+    auth.getSession.mockRejectedValueOnce(new Error("offline"));
+    await expect(deleteAccount(accountForm())).rejects.toThrow("/account?error=auth-unavailable");
+    expect(auth.signOut).not.toHaveBeenCalled();
+    expect(auth.resetPasswordForEmail).not.toHaveBeenCalled();
+    expect(profile.remove).not.toHaveBeenCalled();
+  });
   it("rejects old account forms after another tab replaced the session", async () => {
     for (const action of [deleteAccount, linkProvider, signOut, requestAccountPasswordReset]) {
       await expect(action(accountForm("previous"))).rejects.toThrow(
@@ -176,6 +189,15 @@ describe("web account actions", () => {
     );
     expect(auth.updateUser).not.toHaveBeenCalled();
     expect(store.set).not.toHaveBeenCalled();
+  });
+  it("keeps the destination when the session expires before submitting a new password", async () => {
+    auth.getUser.mockResolvedValueOnce({ data: { user: null } });
+    const form = resetForm();
+    form.set("next", "/news?language=en");
+    await expect(updatePassword(form)).rejects.toThrow(
+      "/login?error=reset-session&next=%2Fnews%3Flanguage%3Den&mode=forgot",
+    );
+    expect(auth.updateUser).not.toHaveBeenCalled();
   });
   it("cannot change a different user's password if another tab replaced the session", async () => {
     store.get.mockReturnValue({ value: "other" });
