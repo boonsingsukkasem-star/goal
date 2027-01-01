@@ -9,10 +9,14 @@ import { HomeFixtureBoard } from "./home-fixture-board";
 import { HomeScoreboard } from "./home-scoreboard";
 import { FixtureCalendarRow } from "@/components/football/fixture-calendar-row";
 
+const readAnalysis = vi.hoisted(() => vi.fn());
 const list = vi.hoisted(() => vi.fn());
 const browserApi = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/api-browser", () => ({ configureGoalBrowserApi: browserApi }));
-vi.mock("@goal-app/api-client", () => ({ listFootballFixtures: list }));
+vi.mock("@goal-app/api-client", () => ({
+  listFootballFixtures: list,
+  getAiMatchAnalysis: readAnalysis,
+}));
 
 const empty = { data: [], nextCursor: null };
 const live = {
@@ -61,6 +65,7 @@ beforeEach(() => {
   vi.setSystemTime(new Date("2026-12-31T16:59:55Z"));
   list.mockReset().mockResolvedValue(empty);
   browserApi.mockReset();
+  readAnalysis.mockReset().mockResolvedValue({ analysis: null });
   document.body.innerHTML = '<div id="root"></div>';
   root = createRoot(document.getElementById("root")!);
 });
@@ -567,4 +572,213 @@ describe("match calendar interactions", () => {
     await act(async () => vi.advanceTimersByTimeAsync(60_000));
     expect(list.mock.lastCall?.[0]).toMatchObject(getFixtureRange("today"));
   });
+});
+
+describe("Match of the Day", () => {
+  const scheduled = {
+    ...live,
+    isLive: false,
+    homeScore: null,
+    awayScore: null,
+    state: { code: "NS", id: 1, name: "Not started" },
+    startsAt: "2026-12-31T16:55:00Z",
+  };
+  const next = { ...scheduled, id: 43, startsAt: "2026-12-31T18:00:00Z" };
+  const spotlight = () => document.querySelector("aside")!;
+  const link = () => spotlight().querySelector("a")?.getAttribute("href");
+  it("refreshes the AI link and context as the next game changes", async () => {
+    vi.setSystemTime(new Date("2026-12-31T16:44:00Z"));
+    list.mockImplementation(async (query) => ({ ...empty, data: query.liveOnly ? [] : [next] }));
+    readAnalysis.mockImplementation(async (id) => ({
+      fixtureId: id,
+      analysis: {
+        fixtureId: id,
+        language: "th",
+        generatedAt: "2026-12-31T16:20:00Z",
+        momentum: [],
+        explanation: { decidingFactors: ["Analysis " + id] },
+      },
+    }));
+    await render(
+      <HomeScoreboard
+        initialFixtures={[scheduled]}
+        initialLiveFixtures={[]}
+        news={[]}
+        todayKey="2026-12-31"
+      />,
+    );
+    expect(link()).toBe("/match/42?tab=ai&language=th");
+    await act(async () => vi.advanceTimersByTimeAsync(60_000));
+    expect(link()).toBe("/match/43?tab=ai&language=th");
+    expect(spotlight().textContent).toContain("Analysis 43");
+    expect(spotlight().textContent).not.toContain("Analysis 42");
+    expect(spotlight().querySelector("time")?.dateTime).toBe("2026-12-31T16:20:00Z");
+    expect(readAnalysis.mock.calls.filter(([id]) => id === 43)).toHaveLength(1);
+  });
+  it("shows the final score when live ends without reviving an old kickoff", async () => {
+    vi.setSystemTime(new Date("2026-12-31T16:44:00Z"));
+    const final = { ...live, isLive: false, state: archived.state };
+    list.mockImplementation(async (query) => ({
+      ...empty,
+      data: query.liveOnly || query.status === "upcoming" ? [] : [final],
+    }));
+    await render(
+      <HomeScoreboard
+        initialFixtures={[live]}
+        initialLiveFixtures={[live]}
+        news={[]}
+        todayKey="2026-12-31"
+      />,
+    );
+    await act(async () => vi.advanceTimersByTimeAsync(15_000));
+    expect(spotlight().textContent).toContain("FT");
+    expect(spotlight().textContent).not.toContain("ครึ่งแรก");
+    expect(link()).toBe("/match/42?tab=ai&language=th");
+  });
+  it("never shows a live phase in the spotlight when the live request fails", async () => {
+    await render(
+      <HomeScoreboard
+        initialFixtures={[live]}
+        initialLiveError
+        initialLiveFixtures={[live]}
+        news={[]}
+        todayKey="2026-12-31"
+      />,
+    );
+    expect(spotlight().textContent).toContain("สกอร์ที่บันทึกไว้");
+    expect(spotlight().textContent).not.toContain("ครึ่งแรก");
+  });
+  it("drops yesterday's pick at Bangkok midnight and ignores historical selections", async () => {
+    await render(
+      <HomeScoreboard
+        initialFixtures={[next]}
+        initialLiveFixtures={[]}
+        news={[]}
+        todayKey="2026-12-31"
+      />,
+    );
+    expect(link()).toBe("/match/43?tab=ai&language=th");
+    await act(async () => vi.advanceTimersByTimeAsync(15_000));
+    expect(link()).toBeUndefined();
+    list.mockResolvedValue(historical);
+    await click("เมื่อวาน");
+    expect(link()).toBeUndefined();
+  });
+});
+
+it("rejects a late AI response and uses the latest minute without inventing a team share", async () => {
+  vi.setSystemTime(new Date("2026-12-31T16:44:00Z"));
+  const newer = {
+    ...live,
+    id: 44,
+    participants: [{ location: "away", team: { id: 84, name: "United" } }],
+  };
+  let id = 43;
+  list.mockImplementation(async ({ liveOnly }) => ({
+    ...empty,
+    data: liveOnly ? [{ ...newer, id }] : [],
+  }));
+  let resolveOld!: (value: unknown) => void;
+  const insight = (fixtureId: number) => ({
+    fixtureId,
+    analysis: {
+      fixtureId,
+      language: "th",
+      generatedAt: "2026-12-31T16:45:00Z",
+      explanation: { decidingFactors: ["Context " + fixtureId] },
+      momentum: [
+        { teamId: 84, minute: 48, intensity: 82 },
+        { teamId: 84, minute: 17, intensity: 70 },
+      ],
+    },
+  });
+  readAnalysis.mockImplementation(async (fixtureId) =>
+    fixtureId === 43
+      ? new Promise((resolve) => {
+          resolveOld = resolve;
+        })
+      : insight(fixtureId),
+  );
+  await render(
+    <HomeScoreboard
+      initialFixtures={[]}
+      initialLiveFixtures={[live]}
+      news={[]}
+      todayKey="2026-12-31"
+    />,
+  );
+  await act(async () => vi.advanceTimersByTimeAsync(15_000));
+  id = 44;
+  await act(async () => vi.advanceTimersByTimeAsync(15_000));
+  expect(readAnalysis.mock.calls[0]![2].signal.aborted).toBe(true);
+  await act(async () => resolveOld(insight(43)));
+  expect(document.querySelector("aside")?.textContent).toContain("Context 44");
+  expect(document.body.textContent).not.toContain("Context 43");
+  for (const target of ["aside", 'section[aria-labelledby="live-now-title"]']) {
+    const area = document.querySelector(target)!;
+    expect(area.textContent).toContain("United · 48′ · 82/100");
+    expect(area.querySelector('[style*="width: 82%"]')).not.toBeNull();
+    expect(area.querySelector('[style*="width: 18%"]')).toBeNull();
+  }
+});
+it("removes a cached live card as soon as today's board confirms the final", async () => {
+  vi.setSystemTime(new Date("2026-12-31T16:44:00Z"));
+  const final = { ...live, isLive: false, state: archived.state };
+  list.mockResolvedValue({ ...empty, data: [final] });
+  await render(
+    <HomeScoreboard
+      initialFixtures={[live]}
+      initialLiveFixtures={[live]}
+      initialLiveFeed={{ ...hourly, liveUpdatedAt: "2026-12-31T16:43:00Z" }}
+      news={[]}
+      todayKey="2026-12-31"
+    />,
+  );
+  await act(async () => vi.advanceTimersByTimeAsync(15000));
+  expect(document.querySelector("aside")?.textContent).toContain("FT");
+  expect(
+    document.querySelector('section[aria-labelledby="live-now-title"] a[href="/match/42"]'),
+  ).toBeNull();
+});
+
+it.each([null, 909])("skips team momentum when the team is not identified (%s)", async (teamId) => {
+  const insight = {
+    fixtureId: live.id,
+    keyFactor: "Key fact",
+    generatedAt: "2026-12-31T16:00:00Z",
+    momentum: { teamId, intensity: 92, minute: 7, explanation: "Unverified side" },
+  };
+  await render(
+    <HomeScoreboard
+      initialFixtures={[live]}
+      aiInsights={{ 42: insight }}
+      todayKey="2026-12-31"
+      news={[]}
+    />,
+  );
+  expect(document.querySelector("aside")?.textContent).toContain("Key fact");
+  expect(document.body.textContent).not.toContain("92/100");
+  expect(document.querySelector('[style*="width: 92%"]')).toBeNull();
+});
+it("uses a refreshed score for the same live fixture before the hourly carousel poll", async () => {
+  vi.setSystemTime(new Date("2026-12-31T16:44:00Z"));
+  const feed = { ...hourly, liveUpdatedAt: "2026-12-31T16:43:00Z" };
+  list.mockResolvedValue({
+    ...empty,
+    data: [{ ...live, state: { id: 2, code: "2H", name: "Second Half" }, homeScore: 3 }],
+    feed: { ...feed, liveUpdatedAt: "2026-12-31T16:44:00Z" },
+  });
+  await render(
+    <HomeScoreboard
+      initialFixtures={[live]}
+      initialLiveFixtures={[live]}
+      initialLiveFeed={feed}
+      initialFeed={feed}
+      news={[]}
+      todayKey="2026-12-31"
+    />,
+  );
+  await act(async () => vi.advanceTimersByTimeAsync(15_000));
+  for (const selector of ["aside", 'section[aria-labelledby="live-now-title"]'])
+    expect(document.querySelector(selector)?.textContent).toContain("ครึ่งหลัง");
 });

@@ -1,32 +1,33 @@
 "use client";
 
 import {
+  getAiMatchAnalysis,
   listFootballFixtures,
   type FootballFixturePage,
   type FootballFixturePageDataItem,
   type NewsArticlePageDataItem,
 } from "@goal-app/api-client";
+import { activeHomeScores, getDateKey } from "@goal-app/config";
 import { AntennaSignal as Radio } from "iconoir-react";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { AiMatchSpotlight, FeaturedNews, LiveMatchCard } from "@/components/score/score-components";
+import { featuredMatch, findNextKickoff, nextKickoff } from "./home-spotlight";
+import { cardInsight } from "@/components/score/card-insight";
 import type { MatchCardInsight } from "@/components/score/types";
 import { SectionHeading } from "@/components/shared/section-heading";
 import { StatePanel } from "@/components/shared/state-panel";
 import { Button } from "@/components/ui/button";
 import { configureGoalBrowserApi } from "@/lib/api-browser";
-import {
-  feedIssueMessage,
-  isFixtureUpcoming,
-  isLiveScanStale,
-  liveScanLabel,
-} from "@/lib/fixture-status";
+import { feedIssueMessage, isLiveScanStale, liveScanLabel } from "@/lib/fixture-status";
 import { HomeFixtureBoard, type FixtureBoardActions } from "./home-fixture-board";
 import { LatestResultsButton } from "./home-latest-results";
 import { liveHomeQuery } from "./home-fixture-model";
 
 type HomeScoreboardProps = {
+  initialAsOf?: number;
+  initialExtraKickoff?: FootballFixturePageDataItem;
   aiInsights?: Record<number, MatchCardInsight>;
   initialError?: boolean;
   initialFixtures: FootballFixturePageDataItem[];
@@ -43,6 +44,8 @@ type HomeScoreboardProps = {
 
 export function HomeScoreboard({
   aiInsights = {},
+  initialAsOf,
+  initialExtraKickoff,
   initialError = false,
   initialFixtures,
   initialNextCursor = null,
@@ -55,15 +58,37 @@ export function HomeScoreboard({
   newsStatus,
   todayKey,
 }: HomeScoreboardProps) {
-  const [liveFixtures, setLiveFixtures] = useState(
+  const [now, setNow] = useState(() => initialAsOf ?? Date.now());
+  const [calendar, setCalendar] = useState(() => ({
+    day: todayKey,
+    liveAt: initialFeed?.liveUpdatedAt,
+    data: initialFixtures,
+    more: Boolean(initialNextCursor),
+  }));
+  const [extra, setExtra] = useState(initialExtraKickoff);
+  const updateCalendar = useCallback((day: string, page: FootballFixturePage) => {
+    setCalendar({
+      day,
+      data: page.data,
+      more: Boolean(page.nextCursor),
+      liveAt: page.feed?.liveUpdatedAt,
+    });
+    if (!page.nextCursor) setExtra(undefined);
+    setNow(Date.now());
+  }, []);
+  const day = getDateKey(new Date(now));
+  const freshDay = calendar.day === day;
+  const daily = freshDay ? calendar.data : [];
+  const [liveRows, setLiveRows] = useState(
     initialLiveFixtures ?? initialFixtures.filter((fixture) => fixture.isLive),
   );
   const [error, setError] = useState(initialLiveError);
   const [liveFeed, setLiveFeed] = useState(initialLiveFeed ?? initialFeed);
+  const liveFixtures = activeHomeScores(liveRows, daily, liveFeed?.liveUpdatedAt, calendar.liveAt);
   const dailyLimit = liveFeed?.issueCode === "daily_quota";
   const feedIssue = feedIssueMessage(liveFeed?.issueCode);
   const recorded = liveFixtures.some((fixture) => fixture.scoreObservedAt);
-  const stale = recorded || isLiveScanStale(liveFeed);
+  const stale = recorded || isLiveScanStale(liveFeed, now);
   const [loading, setLoading] = useState(false);
   const pending = useRef<AbortController | null>(null);
   const board = useRef<FixtureBoardActions | null>(null);
@@ -72,13 +97,14 @@ export function HomeScoreboard({
     const request = new AbortController();
     pending.current = request;
     setLoading(true);
+    setNow(Date.now());
     try {
       configureGoalBrowserApi({ optionalAuth: true });
       const result = await listFootballFixtures(liveHomeQuery(), {
         signal: request.signal,
       });
       if (request.signal.aborted) return;
-      setLiveFixtures(result.data);
+      setLiveRows(result.data);
       setLiveFeed(result.feed);
       setError(false);
     } catch {
@@ -105,8 +131,51 @@ export function HomeScoreboard({
     };
   }, [loadLive, liveFeed?.plan]);
 
-  const featuredFixture =
-    liveFixtures[0] ?? initialFixtures.find(isFixtureUpcoming) ?? initialFixtures[0];
+  const featuredFixture = featuredMatch(liveFixtures, daily, now, freshDay ? extra : undefined);
+  const needsKickoff =
+    !liveFixtures.some((f) => f.isLive) &&
+    (!freshDay || (calendar.more && !nextKickoff(daily, now)));
+  const minute = Math.floor(now / 60000);
+  const lastLookup = useRef(initialAsOf && needsKickoff ? Math.floor(initialAsOf / 60000) : null);
+  useEffect(() => {
+    if (!needsKickoff || lastLookup.current === minute) return;
+    const request = new AbortController();
+    configureGoalBrowserApi({ optionalAuth: true });
+    void findNextKickoff(day, Date.now(), (query) =>
+      listFootballFixtures(query, { signal: request.signal }),
+    )
+      .then((row) => {
+        if (request.signal.aborted) return;
+        lastLookup.current = minute;
+        setExtra(row);
+        if (!freshDay) setCalendar({ day, data: [], more: true, liveAt: undefined });
+      })
+      .catch(() => {
+        /* Keep the last valid pick until the next check. */
+      });
+    return () => request.abort();
+  }, [needsKickoff, day, minute, freshDay]);
+
+  const featuredId = featuredFixture?.id;
+  const [refreshed, setRefreshed] = useState<{ id: number; insight?: MatchCardInsight }>();
+  const checked = useRef({ id: featuredId, minute });
+  useEffect(() => {
+    if (!featuredId || (checked.current.id === featuredId && minute === checked.current.minute))
+      return;
+    const request = new AbortController();
+    configureGoalBrowserApi({ optionalAuth: true });
+    void getAiMatchAnalysis(featuredId, { language: "th" }, { signal: request.signal })
+      .then((result) => {
+        if (request.signal.aborted) return;
+        checked.current = { id: featuredId, minute };
+        setRefreshed({ id: featuredId, insight: cardInsight(featuredId, result) });
+      })
+      .catch(() => {
+        /* Match scores remain usable while the optional insight is unavailable. */
+      });
+    return () => request.abort();
+  }, [featuredId, minute]);
+  const insightFor = (id: number) => (refreshed?.id === id ? refreshed.insight : aiInsights[id]);
 
   return (
     <main className="mx-auto flex min-h-screen w-full max-w-7xl flex-col gap-10 px-4 py-6 md:px-8 md:py-12">
@@ -149,7 +218,7 @@ export function HomeScoreboard({
                   featured={index === 0}
                   saved={error || Boolean(feedIssue) || stale}
                   fixture={fixture}
-                  insight={aiInsights[fixture.id]}
+                  insight={insightFor(fixture.id)}
                   key={fixture.id}
                 />
               ))
@@ -190,6 +259,7 @@ export function HomeScoreboard({
         <div className="flex min-w-0 flex-col gap-10 lg:col-span-8">
           <HomeFixtureBoard
             ref={board}
+            onTodayPage={updateCalendar}
             initial={{ data: initialFixtures, nextCursor: initialNextCursor, feed: initialFeed }}
             initialError={initialError}
             todayKey={todayKey}
@@ -199,7 +269,8 @@ export function HomeScoreboard({
         <aside className="flex min-w-0 flex-col lg:col-span-4">
           <AiMatchSpotlight
             fixture={featuredFixture}
-            insight={featuredFixture ? aiInsights[featuredFixture.id] : undefined}
+            saved={Boolean(featuredFixture?.isLive && (error || feedIssue || stale))}
+            insight={featuredFixture ? insightFor(featuredFixture.id) : undefined}
           />
         </aside>
       </section>

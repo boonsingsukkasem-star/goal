@@ -120,3 +120,24 @@ export function groupHomeFixtures<T extends HomeFixture>(
   }
   return [...groups.values()];
 }
+
+// Calendar and live requests can finish in either order. A confirmed end
+// overrides an in-play snapshot even when both were returned by the same scan.
+export function activeHomeScores<
+  T extends { id: number; state: { code: string | null }; isLive: boolean },
+>(
+  live: readonly T[],
+  calendar: readonly T[],
+  liveAt?: string | null,
+  calendarAt?: string | null,
+): T[] {
+  const byId = new Map(calendar.map((row) => [row.id, row]));
+  const newer = Date.parse(calendarAt ?? "") > Date.parse(liveAt ?? "");
+  return live.flatMap((row) => {
+    const update = byId.get(row.id);
+    if (!update) return [row];
+    if (["FT", "AET", "PEN", "AWD", "WO", "CANC", "ABD", "PST"].includes(update.state.code ?? ""))
+      return [];
+    return [newer && update.isLive ? update : row];
+  });
+}

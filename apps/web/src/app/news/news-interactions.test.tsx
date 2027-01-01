@@ -396,3 +396,60 @@ it("keeps the original match and language on an article error, retry and return"
   expect(api.read).toHaveBeenLastCalledWith({ articleId: story.id, limit: 1 });
   expect(document.body.textContent).toContain(story.summaryBullets[0]);
 });
+
+it.each(["en", "th"] as const)(
+  "opens the AI tab in the news language and uses the latest team observation (%s)",
+  async (language) => {
+    api.fixtures.mockResolvedValueOnce({
+      data: [
+        {
+          id: 42,
+          isLive: true,
+          participants: [{ team: { name: "City", id: 13 }, location: "away" }],
+        },
+      ],
+    });
+    api.analysis.mockResolvedValueOnce({
+      fixtureId: 42,
+      analysis: {
+        fixtureId: 42,
+        language,
+        generatedAt: "2027-01-01T00:12:00Z",
+        explanation: { decidingFactors: ["Match context"] },
+        momentum: [
+          { minute: 59, intensity: 87, teamId: 13, explanation: "Latest pressure" },
+          { minute: 30, intensity: 28, teamId: 13, explanation: "Earlier pressure" },
+        ],
+      },
+    });
+    const page = await NewsPage({ searchParams: Promise.resolve({ language, mode: "latest" }) });
+    await act(async () => root.render(page));
+    expect(
+      link(language === "en" ? "Open match analysis" : "เปิด Match Analysis").getAttribute("href"),
+    ).toBe("/match/42?tab=ai&language=" + language);
+    expect(document.body.textContent).toContain("Latest pressure");
+    expect(document.body.textContent).toContain("87/100");
+    expect(document.body.textContent).not.toContain("Earlier pressure");
+    expect(document.querySelector('time[datetime="2027-01-01T00:12:00Z"]')).not.toBeNull();
+  },
+);
+it.each([
+  [42, "th"],
+  [43, "en"],
+] as const)(
+  "never attaches an unrelated AI result (%s %s) to the News match",
+  async (fixtureId, language) => {
+    api.fixtures.mockResolvedValueOnce({ data: [{ id: 42, isLive: true, participants: [] }] });
+    api.analysis.mockResolvedValueOnce({
+      fixtureId: 42,
+      analysis: {
+        fixtureId,
+        language,
+        explanation: { decidingFactors: ["Wrong match or language"] },
+        momentum: [],
+      },
+    });
+    const page = await getNewsPageData("en");
+    expect(page.aiContext?.keyFactor).toBeNull();
+  },
+);

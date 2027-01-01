@@ -7,6 +7,7 @@ import HomePage from "./page";
 
 const api = vi.hoisted(() => ({
   listFootballFixtures: vi.fn(),
+  getAiMatchAnalysis: vi.fn(),
   listFootballNews: vi.fn(),
   listTrendingFootballNews: vi.fn(),
 }));
@@ -114,4 +115,44 @@ describe("Home football news", () => {
     await act(async () => retry!.click());
     expect(refresh).toHaveBeenCalledOnce();
   });
+});
+
+it("looks beyond the first calendar page for today's next kickoff before reading AI", async () => {
+  const played = {
+    id: 1,
+    state: { code: "FT" },
+    startsAt: new Date(Date.now() - 3600000).toISOString(),
+    participants: [],
+    league: { id: 1, name: "League" },
+    seasonId: 1,
+    isLive: false,
+  };
+  const next = {
+    ...played,
+    id: 51,
+    state: { code: "NS" },
+    startsAt: new Date(Date.now() + 60000).toISOString(),
+  };
+  api.listFootballFixtures.mockImplementation(async (query) =>
+    query.liveOnly
+      ? { data: [], nextCursor: null }
+      : query.status === "upcoming"
+        ? { data: [next], nextCursor: null }
+        : { data: [played], nextCursor: "more" },
+  );
+  api.listTrendingFootballNews.mockResolvedValue({ data: [], feedStatus: "current" });
+  api.getAiMatchAnalysis.mockResolvedValue({ analysis: null });
+  await renderHome();
+  expect(api.listFootballFixtures.mock.calls.map(([q]) => q)).toContainEqual(
+    expect.objectContaining({
+      status: "upcoming",
+      order: "asc",
+      limit: 1,
+      to: api.listFootballFixtures.mock.calls[0]![0].to,
+    }),
+  );
+  expect(api.getAiMatchAnalysis.mock.calls.map(([id]) => id)).toEqual([51]);
+  expect(document.querySelector("aside a")?.getAttribute("href")).toBe(
+    "/match/51?tab=ai&language=th",
+  );
 });

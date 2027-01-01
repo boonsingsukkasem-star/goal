@@ -3,15 +3,18 @@ import type {
   FootballFixturePageDataItem,
   NewsArticlePageDataItem,
 } from "@goal-app/api-client";
-import { getDateKey } from "@goal-app/config";
+import { activeHomeScores, getDateKey } from "@goal-app/config";
 
 import { homeFixtureQuery, liveHomeQuery } from "./home-fixture-model";
-import { isFixtureUpcoming } from "@/lib/fixture-status";
 
 import { goalApi } from "@/lib/api";
+import { featuredMatch, findNextKickoff, nextKickoff } from "./home-spotlight";
+import { cardInsight } from "@/components/score/card-insight";
 import type { MatchCardInsight } from "@/components/score/types";
 
 export type HomeScoreData = {
+  asOf: number;
+  extraKickoff?: FootballFixturePageDataItem;
   aiInsights: Record<number, MatchCardInsight>;
   fixtures: FootballFixturePageDataItem[];
   fixturesError: boolean;
@@ -41,7 +44,8 @@ async function loadHomeNews(api: ReturnType<typeof goalApi>) {
 }
 
 export async function getHomeScoreData(): Promise<HomeScoreData> {
-  const todayKey = getDateKey();
+  const asOf = Date.now();
+  const todayKey = getDateKey(new Date(asOf));
   const api = goalApi();
   const [fixturesResult, newsResult, liveResult] = await Promise.allSettled([
     api.listFootballFixtures(homeFixtureQuery(todayKey, "all")),
@@ -49,31 +53,41 @@ export async function getHomeScoreData(): Promise<HomeScoreData> {
     api.listFootballFixtures(liveHomeQuery()),
   ]);
   const fixtures = fixturesResult.status === "fulfilled" ? fixturesResult.value.data : [];
-  const liveFixtures = liveResult.status === "fulfilled" ? liveResult.value.data : [];
-  const featuredFixture = liveFixtures[0] ?? fixtures.find(isFixtureUpcoming) ?? fixtures[0];
+  const liveFixtures = activeHomeScores(
+    liveResult.status === "fulfilled" ? liveResult.value.data : [],
+    fixtures,
+    liveResult.status === "fulfilled" ? liveResult.value.feed?.liveUpdatedAt : null,
+    fixturesResult.status === "fulfilled" ? fixturesResult.value.feed?.liveUpdatedAt : null,
+  );
+  const more = fixturesResult.status === "fulfilled" && fixturesResult.value.nextCursor;
+  const extraKickoff =
+    more && !liveFixtures.some((f) => f.isLive) && !nextKickoff(fixtures, asOf)
+      ? await findNextKickoff(todayKey, asOf, (query) =>
+          api.listFootballFixtures(query, { signal: AbortSignal.timeout(3500) }),
+        ).catch(() => undefined)
+      : undefined;
+  const featuredFixture = featuredMatch(liveFixtures, fixtures, asOf, extraKickoff);
   const analysisIds = [
     ...liveFixtures.slice(0, 2).map((fixture) => fixture.id),
     ...(featuredFixture ? [featuredFixture.id] : []),
   ].filter((id, index, values) => values.indexOf(id) === index);
   const analysisResults = await Promise.allSettled(
-    analysisIds.map((fixtureId) => api.getAiMatchAnalysis(fixtureId, { language: "th" })),
+    analysisIds.map((fixtureId) =>
+      api.getAiMatchAnalysis(fixtureId, { language: "th" }, { signal: AbortSignal.timeout(4000) }),
+    ),
   );
   const aiInsights = Object.fromEntries(
-    analysisResults.flatMap((result) => {
-      if (result.status !== "fulfilled" || !result.value.analysis) return [];
-      const analysis = result.value.analysis;
-      const momentum = analysis.momentum.at(-1);
-      const insight: MatchCardInsight = {
-        fixtureId: result.value.fixtureId,
-        keyFactor: analysis.explanation.decidingFactors[0] ?? analysis.summary.short ?? null,
-        momentum: momentum ? { intensity: momentum.intensity, teamId: momentum.teamId } : null,
-      };
-      return [[result.value.fixtureId, insight] as const];
+    analysisResults.flatMap((result, index) => {
+      const insight =
+        result.status === "fulfilled" ? cardInsight(analysisIds[index]!, result.value) : undefined;
+      return insight ? [[insight.fixtureId, insight] as const] : [];
     }),
   );
 
   return {
     aiInsights,
+    asOf,
+    extraKickoff,
     feed: fixturesResult.status === "fulfilled" ? fixturesResult.value.feed : null,
     liveFeed: liveResult.status === "fulfilled" ? liveResult.value.feed : null,
     fixtures,

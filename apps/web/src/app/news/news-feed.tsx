@@ -35,6 +35,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { configureGoalBrowserApi } from "@/lib/api-browser";
 
+import { matchAiHref } from "../match/match-ai-link";
 import type { NewsAiContext } from "./news-data";
 
 type PublicMode = NewsCategory | "latest" | "trending";
@@ -639,7 +640,7 @@ function AiFeedWidget({ context, english }: { context: NewsAiContext | null; eng
       <CardContent className="relative flex flex-col gap-4 p-5">
         <div className="flex items-center gap-2 font-label text-[0.65rem] font-bold tracking-[0.12em] text-primary uppercase">
           <BrainCircuit className="size-5" />
-          {context?.isLive ? "AI Live Match Feed" : "AI Match Context"}
+          AI Match Context
         </div>
         {context ? (
           <>
@@ -648,15 +649,27 @@ function AiFeedWidget({ context, english }: { context: NewsAiContext | null; eng
                 {context.homeName} vs {context.awayName}
               </p>
               <h2 className="mt-2 font-headline text-2xl leading-tight tracking-[0.035em] uppercase">
-                {context.keyFactor ?? "AI analysis is waiting for verified match data"}
+                {context.keyFactor ??
+                  (english ? "No analysis available yet" : "ยังไม่มีบทวิเคราะห์สำหรับคู่นี้")}
               </h2>
             </div>
+            {context.generatedAt && (
+              <time className="text-xs text-muted-foreground" dateTime={context.generatedAt}>
+                {english ? "Analyzed " : "วิเคราะห์เมื่อ "}
+                {new Date(context.generatedAt).toLocaleString(english ? "en-GB" : "th-TH", {
+                  timeZone: "Asia/Bangkok",
+                  dateStyle: "short",
+                  timeStyle: "short",
+                })}
+                {english ? " (Bangkok)" : " น. (เวลาไทย)"}
+              </time>
+            )}
             {intensity !== null ? (
               <div>
                 <Progress aria-label="AI momentum intensity" value={intensity} />
                 <div className="mt-2 flex justify-between gap-4 font-label text-[0.6rem] tracking-[0.08em] text-muted-foreground uppercase">
                   <span>{context.momentumTeamName ?? "Match"} momentum</span>
-                  <span>{Math.round(intensity)}% intensity</span>
+                  <span>{Math.round(intensity)}/100</span>
                 </div>
               </div>
             ) : null}
@@ -667,7 +680,7 @@ function AiFeedWidget({ context, english }: { context: NewsAiContext | null; eng
               </p>
             ) : null}
             <Button asChild className="mt-1 rounded-none">
-              <Link href={`/match/${context.fixtureId}${english ? "?newsLanguage=en" : ""}`}>
+              <Link href={matchAiHref(context.fixtureId, english ? "en" : "th")}>
                 {english ? "Open match analysis" : "เปิด Match Analysis"}
               </Link>
             </Button>

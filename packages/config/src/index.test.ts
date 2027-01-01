@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   calendarLiveExpiry,
+  activeHomeScores,
   communityMatchInfo,
   favoriteLabel,
   teamContext,
@@ -271,4 +272,24 @@ describe("football time windows", () => {
     expect(nextCheerBoundary("invalid", start)).toBeNull();
     expect(canCheer("invalid", start)).toBe(false);
   });
+});
+
+it("removes only games whose calendar status supersedes the live snapshot", () => {
+  const rows = Array.from({ length: 10 }, (_, id) => ({
+    id,
+    score: id,
+    state: { code: "1H" },
+    isLive: true,
+  }));
+  const calendar = ["FT", "AET", "PEN", "AWD", "WO", "CANC", "ABD", "PST", null].map(
+    (code, id) => ({ id, state: { code }, isLive: false, score: 0 }),
+  );
+  expect(activeHomeScores(rows, calendar)).toEqual(rows.slice(8));
+  const second = { ...rows[0]!, state: { code: "2H" }, score: 3 };
+  expect(activeHomeScores(rows, [second], "2027-01-01T02:00Z", "2027-01-01T02:01Z")[0]).toEqual(
+    second,
+  );
+  expect(activeHomeScores(rows, [second], "2027-01-01T02:02Z", "2027-01-01T02:01Z")[0]).toEqual(
+    rows[0],
+  );
 });

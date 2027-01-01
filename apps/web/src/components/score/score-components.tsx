@@ -10,6 +10,7 @@ import {
 } from "iconoir-react";
 import Link from "next/link";
 
+import { matchAiHref } from "@/app/match/match-ai-link";
 import { newsHref, storyHref } from "@/components/news/news-links";
 import { ReloadNews } from "@/components/news/reload-news";
 import { SectionHeading } from "@/components/shared/section-heading";
@@ -43,6 +44,29 @@ function teamCode(name: string, shortCode?: string | null) {
     .toUpperCase();
 }
 
+function CardMomentum({
+  fixture,
+  insight,
+}: {
+  fixture: FootballFixturePageDataItem;
+  insight?: MatchCardInsight;
+}) {
+  const point = insight?.fixtureId === fixture.id ? insight.momentum : null;
+  const team = point && fixture.participants.find((p) => p.team.id === point.teamId)?.team;
+  if (!point || !team)
+    return <p className="mt-1 text-xs text-muted-foreground">ยังไม่มีข้อมูลโมเมนตัมรายทีม</p>;
+  return (
+    <div className="mt-1">
+      <p className="truncate text-xs text-foreground">
+        {team.name} · {point.minute}′ · {point.intensity}/100
+      </p>
+      <div aria-hidden="true" className="mt-1 h-1 bg-surface-elevated">
+        <div className="h-full bg-primary" style={{ width: `${point.intensity}%` }} />
+      </div>
+    </div>
+  );
+}
+
 export function LiveMatchCard({
   fixture,
   featured = false,
@@ -55,18 +79,13 @@ export function LiveMatchCard({
   insight?: MatchCardInsight;
 }) {
   const { away, home } = getFixtureTeams(fixture);
-  const homeMomentum = insight?.momentum
-    ? insight.momentum.teamId === away.id
-      ? 100 - insight.momentum.intensity
-      : insight.momentum.intensity
-    : null;
   return (
     <Link
       className="block shrink-0 focus-visible:outline-2 focus-visible:outline-primary"
       href={`/match/${fixture.id}`}
     >
       <Card
-        className={`relative flex h-[15.5rem] w-[19rem] flex-col justify-between p-4 transition-colors sm:w-[24rem] ${featured ? "border-primary shadow-[inset_0_0_18px_rgba(255,215,0,0.06)]" : "hover:border-muted-foreground"}`}
+        className={`relative flex min-h-[15.5rem] w-[19rem] flex-col justify-between p-4 transition-colors sm:w-[24rem] ${featured ? "border-primary shadow-[inset_0_0_18px_rgba(255,215,0,0.06)]" : "hover:border-muted-foreground"}`}
       >
         <Badge className="absolute right-0 top-0" variant={saved ? "outline" : "destructive"}>
           {saved && !fixture.scoreObservedAt ? "สกอร์ที่บันทึกไว้" : fixtureStatus(fixture)}
@@ -95,14 +114,7 @@ export function LiveMatchCard({
             <span className={insight ? "text-primary" : "text-muted-foreground"}>AI Momentum</span>
             <Zap className={insight ? "text-primary" : "text-muted-foreground"} />
           </div>
-          {homeMomentum != null ? (
-            <div className="mt-2 flex h-1 bg-surface-elevated">
-              <div className="h-full bg-primary" style={{ width: `${homeMomentum}%` }} />
-              <div className="h-full flex-1 border-l border-background bg-surface-elevated" />
-            </div>
-          ) : (
-            <p className="mt-1 text-xs text-muted-foreground">ยังไม่มีข้อมูลโมเมนตัม</p>
-          )}
+          <CardMomentum fixture={fixture} insight={insight} />
         </div>
       </Card>
     </Link>
@@ -259,9 +271,11 @@ export function FeaturedNews({
 }
 
 export function AiMatchSpotlight({
+  saved = false,
   fixture,
   insight,
 }: {
+  saved?: boolean;
   fixture?: FootballFixturePageDataItem;
   insight?: MatchCardInsight;
 }) {
@@ -275,7 +289,7 @@ export function AiMatchSpotlight({
       <CardContent className="flex flex-1 flex-col">
         {fixture && teams ? (
           <>
-            <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-4 py-7 text-center">
+            <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-4 py-7 text-center">
               <div>
                 <div className="mx-auto grid size-12 place-items-center rounded-full border-2 border-border bg-surface font-headline text-xl">
                   {teamCode(teams.home.name, teams.home.shortCode)}
@@ -298,23 +312,7 @@ export function AiMatchSpotlight({
               <p className="font-label text-[0.65rem] font-bold tracking-[0.14em] text-muted-foreground uppercase">
                 AI Momentum Strength
               </p>
-              <div className="mt-2 flex h-8 border border-border">
-                {insight?.momentum ? (
-                  <>
-                    <div
-                      className="grid place-items-center bg-surface-elevated font-label text-[0.65rem] font-bold"
-                      style={{ width: `${insight.momentum.intensity}%` }}
-                    >
-                      {insight.momentum.intensity}%
-                    </div>
-                    <div className="flex-1 bg-primary/15" />
-                  </>
-                ) : (
-                  <div className="grid w-full place-items-center bg-surface-elevated font-label text-[0.65rem] text-muted-foreground uppercase">
-                    Awaiting verified AI analysis
-                  </div>
-                )}
-              </div>
+              <CardMomentum fixture={fixture} insight={insight} />
             </div>
             <div className="border border-white/5 bg-background/60 p-4">
               <div className="flex items-center gap-2 font-label text-[0.65rem] font-bold tracking-[0.13em] text-primary uppercase">
@@ -325,6 +323,17 @@ export function AiMatchSpotlight({
                   "ยังไม่มีบทวิเคราะห์ที่ยืนยันสำหรับแมตช์นี้ เปิดหน้ารายละเอียดเพื่อขอให้ AI วิเคราะห์ข้อมูลล่าสุด"}
               </p>
             </div>
+            {insight?.generatedAt && (
+              <time className="mt-2 text-xs text-muted-foreground" dateTime={insight.generatedAt}>
+                วิเคราะห์เมื่อ{" "}
+                {new Date(insight.generatedAt).toLocaleString("th-TH", {
+                  timeZone: "Asia/Bangkok",
+                  dateStyle: "short",
+                  timeStyle: "short",
+                })}{" "}
+                น. (เวลาไทย)
+              </time>
+            )}
             <div className="mt-5 grid grid-cols-3 divide-x divide-border border border-border text-center">
               <div className="p-3">
                 <p className="font-headline text-xl font-bold">
@@ -333,8 +342,10 @@ export function AiMatchSpotlight({
                 <p className="font-label text-[0.6rem] text-muted-foreground uppercase">Home</p>
               </div>
               <div className="p-3">
-                <p className="font-label text-xs font-bold text-primary uppercase">
-                  {fixtureStatus(fixture)}
+                <p
+                  className={`font-label text-xs font-bold uppercase ${saved || fixture.scoreObservedAt ? "text-muted-foreground" : "text-primary"}`}
+                >
+                  {saved && !fixture.scoreObservedAt ? "สกอร์ที่บันทึกไว้" : fixtureStatus(fixture)}
                 </p>
                 <p className="font-label text-[0.6rem] text-muted-foreground uppercase">Status</p>
               </div>
@@ -346,7 +357,7 @@ export function AiMatchSpotlight({
               </div>
             </div>
             <Button asChild className="mt-auto w-full" size="lg">
-              <Link href={`/match/${fixture.id}`}>
+              <Link href={matchAiHref(fixture.id)}>
                 Deep Dive Analysis <ChevronRight />
               </Link>
             </Button>

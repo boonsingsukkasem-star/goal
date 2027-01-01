@@ -1,6 +1,7 @@
 import type { NewsArticlePage, NewsArticlePageDataItem } from "@goal-app/api-client";
 import type { NewsCategory } from "@goal-app/contracts";
 
+import { cardInsight } from "@/components/score/card-insight";
 import { getFixtureTeams } from "@/components/score/score-components";
 import { goalApi } from "@/lib/api";
 
@@ -9,7 +10,7 @@ export type NewsAiContext = {
   fixtureId: number;
   homeName: string;
   intensity: number | null;
-  isLive: boolean;
+  generatedAt: string | null;
   keyFactor: string | null;
   minute: number | null;
   momentumExplanation: string | null;
@@ -57,8 +58,8 @@ export async function getNewsPageData(
     const analysisResult = signal.aborted
       ? null
       : await api.getAiMatchAnalysis(fixture.id, { language }, { signal }).catch(() => null);
-    const analysis = analysisResult?.analysis ?? null;
-    const momentum = analysis?.momentum.at(-1) ?? null;
+    const insight = analysisResult ? cardInsight(fixture.id, analysisResult, language) : undefined;
+    const momentum = insight?.momentum;
     const momentumTeam = momentum
       ? momentum.teamId === home.id
         ? home
@@ -71,9 +72,9 @@ export async function getNewsPageData(
       awayName: away.name,
       fixtureId: fixture.id,
       homeName: home.name,
-      intensity: momentum?.intensity ?? null,
-      isLive: fixture.isLive,
-      keyFactor: analysis?.explanation.decidingFactors[0] ?? analysis?.summary.short ?? null,
+      intensity: momentumTeam ? (momentum?.intensity ?? null) : null,
+      generatedAt: insight?.generatedAt ?? null,
+      keyFactor: insight?.keyFactor ?? null,
       minute: momentum?.minute ?? null,
       momentumExplanation: momentum?.explanation ?? null,
       momentumTeamName: momentumTeam?.name ?? null,

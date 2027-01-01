@@ -5,6 +5,7 @@ import type {
 } from "@goal-app/api-client";
 import { semanticColors } from "@goal-app/design-tokens";
 import {
+  activeHomeScores,
   defaultTimeZone,
   getBangkokDayWindow,
   groupHomeFixtures,
@@ -242,15 +243,12 @@ function Results({
   const calendar = usePage(day, filter);
   const liveOnly = filter === "live";
   const live = liveOnly ? calendar : spotlight;
-  // A calendar response can confirm the result while the last live check is still cached.
-  const settled = new Set(
-    (showSpotlight ? (calendar.page?.data ?? []) : [])
-      .filter((row) =>
-        ["FT", "AET", "PEN", "AWD", "WO", "CANC", "ABD", "PST"].includes(row.state.code ?? ""),
-      )
-      .map((row) => row.id),
+  const liveRows = activeHomeScores(
+    live.page?.data ?? [],
+    showSpotlight ? (calendar.page?.data ?? []) : [],
+    live.page?.feed?.liveUpdatedAt,
+    calendar.page?.feed?.liveUpdatedAt,
   );
-  const liveRows = (live.page?.data ?? []).filter((row) => !settled.has(row.id));
   const recorded = liveRows.some((row) => row.scoreObservedAt);
   const liveIds = new Set(liveRows.map((row) => row.id));
   const liveIssue = feedWarning(live.page?.feed, true, en);

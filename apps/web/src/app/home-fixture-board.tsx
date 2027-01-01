@@ -40,12 +40,14 @@ export function HomeFixtureBoard({
   initial,
   initialError = false,
   initialFilter = "all",
+  onTodayPage,
   ref,
   todayKey,
 }: {
   initial: FootballFixturePage;
   initialError?: boolean;
   initialFilter?: HomeFixtureFilter;
+  onTodayPage?: (date: string, page: FootballFixturePage) => void;
   ref?: Ref<FixtureBoardActions>;
   todayKey: string;
 }) {
@@ -96,6 +98,14 @@ export function HomeFixtureBoard({
           if (!nextCursor) break;
           cursor = nextCursor;
         }
+        if (
+          onTodayPage &&
+          !options.cursor &&
+          target.filter === "all" &&
+          target.date === getDateKey()
+        ) {
+          onTodayPage(target.date, { data: rows, nextCursor, feed });
+        }
         setPage((previous) => ({
           data: [
             ...new Map(
@@ -120,7 +130,7 @@ export function HomeFixtureBoard({
         }
       }
     },
-    [resetLatest],
+    [resetLatest, onTodayPage],
   );
 
   const select = useCallback(

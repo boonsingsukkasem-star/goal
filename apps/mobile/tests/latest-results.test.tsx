@@ -103,6 +103,23 @@ describe("Historical scores", () => {
     expect(screen.getAllByText("Historical League")).toHaveLength(1);
     expect(screen.queryByText("Saved scores")).toBeNull();
   });
+  it("keeps the more recent in-play score when the calendar and live strip arrive out of order", async () => {
+    const first = { ...match, isLive: true, state: { id: 2, code: "1H", name: "First half" } };
+    list
+      .mockResolvedValueOnce({
+        ...hourly(new Date(Date.now() - 60000).toISOString()),
+        data: [first],
+      })
+      .mockResolvedValueOnce({
+        ...hourly(new Date().toISOString()),
+        data: [{ ...first, homeScore: 3, state: { id: 4, code: "2H", name: "Second half" } }],
+      });
+    const screen = await renderRouter(routes, { initialUrl: "/?language=en" });
+    expect(screen.getByText("2H")).toBeTruthy();
+    expect(screen.getByText("3")).toBeTruthy();
+    expect(screen.queryByText("1H")).toBeNull();
+    expect(screen.getAllByText("Historical League")).toHaveLength(1);
+  });
   it("does not announce an empty day when the live check failed", async () => {
     list
       .mockRejectedValueOnce(new Error("offline"))

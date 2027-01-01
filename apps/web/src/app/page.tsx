@@ -10,6 +10,8 @@ export default async function HomePage() {
   return (
     <HomeScoreboard
       aiInsights={data.aiInsights}
+      initialAsOf={data.asOf}
+      initialExtraKickoff={data.extraKickoff}
       initialError={data.fixturesError}
       initialFixtures={data.fixtures}
       initialFeed={data.feed}
