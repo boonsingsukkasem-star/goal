@@ -201,6 +201,25 @@ function playerHistory(playerId: number, sources: PlayerHistoryRow[][], now: num
       const { minutes, rating, goals, assists } = playerNumbers(stats);
       const bench = lineup?.type_id === 12;
       const finished = ["FT", "AET", "PEN", "FT_PEN"].includes(row.fixture.state_code ?? "");
+      // A stoppage-time appearance can be rounded to zero minutes.
+      const contributed = Boolean(
+        minutes ||
+        goals ||
+        assists ||
+        eventGoals ||
+        eventAssists ||
+        count(stats?.goals?.saves) ||
+        count(stats?.shots?.on),
+      );
+      const participation =
+        lineup?.type_id === 11
+          ? "starter"
+          : subbedOn || (bench && contributed)
+            ? "substitute"
+            : bench && minutes === 0 && finished
+              ? "unused"
+              : "unknown";
+      const unused = participation === "unused";
       return {
         fixtureId: row.fixture_id,
         fixtureName: row.fixture.name,
@@ -209,17 +228,10 @@ function playerHistory(playerId: number, sources: PlayerHistoryRow[][], now: num
         teamId: row.team_id,
         teamName: row.team?.name ?? null,
         minutes,
-        goals: goals ?? eventGoals ?? null,
-        assists: assists ?? eventAssists ?? null,
-        rating,
-        participation:
-          lineup?.type_id === 11
-            ? "starter"
-            : subbedOn || (bench && minutes !== null && minutes > 0)
-              ? "substitute"
-              : bench && minutes === 0 && finished
-                ? "unused"
-                : "unknown",
+        goals: unused ? null : (goals ?? eventGoals ?? null),
+        assists: unused ? null : (assists ?? eventAssists ?? null),
+        rating: unused ? null : rating,
+        participation,
       };
     });
 }

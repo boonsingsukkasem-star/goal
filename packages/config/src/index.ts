@@ -434,6 +434,10 @@ export function playerAppearance(
   const roles = en
     ? { starter: "Starter", substitute: "Substitute", unused: "Unused substitute", unknown: null }
     : { starter: "ตัวจริง", substitute: "ลงสำรอง", unused: "สำรองไม่ได้ลงสนาม", unknown: null };
+  // Older API responses can include all-zero performance placeholders on the bench.
+  if (match.participation === "unused") {
+    return { role: roles.unused, stats: match.minutes === 0 ? (en ? "0 min" : "0 นาที") : "" };
+  }
   return {
     role: roles[match.participation ?? "unknown"],
     stats: [

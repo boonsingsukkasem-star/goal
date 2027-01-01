@@ -159,6 +159,9 @@ function playerProfile(id: number): FootballPlayerProfile {
               jerseyNumber: null,
               teamId: 1,
               participation: "unused",
+              goals: 0,
+              assists: 0,
+              rating: 0,
             },
           ],
   };
@@ -445,7 +448,7 @@ describe("AI Compare", () => {
     expect(screen.getByText("United v City")).toBeTruthy();
     expect(screen.getByText(/#0.*Substitute/)).toBeTruthy();
     expect(screen.getByText(/12 min · 0 goals · Rating 7.1/)).toBeTruthy();
-    expect(screen.queryByText(/0 assists|0 min/)).toBeNull();
+    expect(screen.queryByText(/0 assists|0 min|Rating 0/)).toBeNull();
     expect(screen.getByText(/Unused substitute/)).toBeTruthy();
     await fireEvent.press(screen.getByText("Bob"));
     expect(screen.getByText("No recent matches")).toBeTruthy();

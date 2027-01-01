@@ -104,6 +104,30 @@ describe("AI comparisons", () => {
           jerseyNumber: 10,
           teamId: id === 12 ? 101 : 102,
         },
+        {
+          fixtureId: 69,
+          fixtureName: "A vs C",
+          teamId: 101,
+          jerseyNumber: 10,
+          startsAt: "2026-10-20T10:00:00.000Z",
+          participation: "unused",
+          minutes: 0,
+          goals: null,
+          assists: null,
+          rating: null,
+        },
+        {
+          fixtureId: 68,
+          fixtureName: "D vs A",
+          teamId: 101,
+          jerseyNumber: 10,
+          startsAt: "2026-10-19T10:00:00.000Z",
+          participation: "substitute",
+          minutes: 0,
+          goals: 0,
+          assists: 1,
+          rating: null,
+        },
       ],
     });
     const rows = [
@@ -120,7 +144,37 @@ describe("AI comparisons", () => {
           },
         ],
       },
+      {
+        fixture_id: 69,
+        player_id: 12,
+        team_id: 101,
+        statistics: [
+          {
+            games: { minutes: 0, rating: "0" },
+            goals: { total: 0, assists: 0 },
+            shots: { total: 0, on: 0 },
+          },
+        ],
+      },
+      {
+        fixture_id: 68,
+        player_id: 12,
+        team_id: 101,
+        statistics: [{ games: { minutes: 0, rating: "0" }, goals: { total: 0, assists: 1 } }],
+      },
       { fixture_id: 70, player_id: 34, team_id: 101, statistics: [{ goals: { total: 5 } }] },
+      {
+        fixture_id: 70,
+        player_id: 34,
+        team_id: 102,
+        statistics: [
+          {
+            games: { minutes: null, rating: null },
+            goals: { total: null, conceded: 0 },
+            cards: { yellow: 0, red: 0 },
+          },
+        ],
+      },
     ];
     const stats = { select: vi.fn().mockReturnThis(), in: vi.fn() };
     stats.in.mockReturnValueOnce(stats).mockResolvedValueOnce({ data: rows, error: null });
@@ -146,6 +200,11 @@ describe("AI comparisons", () => {
     const response = await service.requestComparison(input, principal);
     expect(response).toEqual({ comparisonId, status: "queued", quotaRemaining: 3 });
     const reservation = rpc.mock.calls[0]![1];
+    expect(reservation.p_left_snapshot.recentFixtures[1]).not.toHaveProperty("statistics");
+    expect(reservation.p_left_snapshot.recentFixtures[2].statistics).toMatchObject({
+      games: { minutes: 0, rating: null },
+      goals: { total: 0, assists: 1 },
+    });
     expect(reservation.p_left_snapshot.recentFixtures[0].statistics).toMatchObject({
       games: { minutes: 87, rating: 7.4 },
       goals: { total: 1, assists: null },
@@ -158,7 +217,15 @@ describe("AI comparisons", () => {
         data: {
           outcome: "claimed",
           attempt: 1,
-          left_snapshot: reservation.p_left_snapshot,
+          left_snapshot: {
+            ...reservation.p_left_snapshot,
+            recentFixtures: reservation.p_left_snapshot.recentFixtures.map(
+              (fixture: { fixtureId: number }) =>
+                fixture.fixtureId === 69
+                  ? { ...fixture, goals: 0, assists: 0, statistics: rows[1]!.statistics[0] }
+                  : fixture,
+            ),
+          },
           right_snapshot: reservation.p_right_snapshot,
         },
         error: null,

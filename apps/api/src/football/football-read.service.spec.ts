@@ -76,7 +76,7 @@ describe("FootballReadService", () => {
         {
           ...player,
           player_id: 303,
-          statistics: [{ games: { minutes: 0, rating: "0" }, goals: { total: 0 } }],
+          statistics: [{ games: { minutes: 0, rating: "0" }, goals: { total: 0, assists: 0 } }],
         },
         {
           ...player,
@@ -1207,10 +1207,33 @@ describe("FootballReadService", () => {
       });
       const result = await reader.getPlayer(301);
       expect(result.recentFixtures).toMatchObject([
-        { fixtureId: 8, participation: "unused", minutes: 0, rating: null },
+        {
+          fixtureId: 8,
+          participation: "unused",
+          minutes: 0,
+          rating: null,
+          goals: null,
+          assists: null,
+        },
         { fixtureId: 7, participation: "unknown", minutes: 0 },
         { fixtureId: 6, participation: "unknown", minutes: null },
         { fixtureId: 5, participation: "substitute", minutes: 12, rating: null },
+      ]);
+    });
+
+    it("keeps a late reserve's contribution even when the provider rounds minutes to zero", async () => {
+      const { reader } = history({
+        lineups: [9, 8, 7].map((id) => ({ ...row(id), type_id: 12 })),
+        stats: [
+          { ...row(9), statistics: [{ games: { minutes: 0 }, goals: { total: 0, assists: 1 } }] },
+          { ...row(8), statistics: [{ games: { minutes: 0 }, goals: { saves: 1 } }] },
+          { ...row(7), statistics: [{ games: { minutes: 0 }, shots: { on: 1 } }] },
+        ],
+      });
+      expect((await reader.getPlayer(301)).recentFixtures).toMatchObject([
+        { fixtureId: 9, participation: "substitute", minutes: 0, goals: 0, assists: 1 },
+        { fixtureId: 8, participation: "substitute", minutes: 0 },
+        { fixtureId: 7, participation: "substitute", minutes: 0 },
       ]);
     });
 

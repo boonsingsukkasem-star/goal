@@ -237,7 +237,9 @@ it("renders per-match player data, retaining zero and distinguishing unknown val
         teamName: null,
         jerseyNumber: null,
         participation: "unused",
-        goals: null,
+        goals: 0,
+        assists: 0,
+        rating: 0,
         minutes: null,
       },
     ],
@@ -250,7 +252,7 @@ it("renders per-match player data, retaining zero and distinguishing unknown val
   for (const text of ["0 ประตู", "1 แอสซิสต์", "0 นาที", "เรตติ้ง 7.5", "หมายเลข 0", "ลงสำรอง"])
     expect(rows[0]?.textContent).toContain(text);
   expect(rows[1]?.textContent).toContain("สำรองไม่ได้ลงสนาม");
-  expect(rows[1]?.textContent).not.toContain("0 ประตู");
+  expect(rows[1]?.textContent).not.toMatch(/0 ประตู|0 แอสซิสต์|เรตติ้ง 0/);
   expect(rows[1]?.textContent).not.toContain("0 นาที");
 });
 it.each(["team", "league", "player"])(

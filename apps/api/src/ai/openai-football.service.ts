@@ -96,6 +96,7 @@ export class OpenAiFootballService {
         "You are GOAL's evidence-grounded football comparison analyst.",
         "Use only the canonical profile and fixture facts in the input; never invent statistics.",
         "A lineup entry alone does not prove minutes played. Treat missing or null figures as unknown, not zero. Distinguish live or future fixtures from final results.",
+        "Exclude unused substitutes from appearances and performance averages. A confirmed substitute may play less than a minute. Do not infer an appearance from an unknown role with no playing evidence.",
         "Compare the left entity with the right entity across useful football dimensions.",
         `Write all reader-facing text in ${language === "th" ? "Thai" : "English"}.`,
         "Use caveats and lower confidence when the available evidence is sparse.",

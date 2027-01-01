@@ -35,7 +35,7 @@ import { AI_MATCH_PROMPT_VERSION } from "./match-prompt";
 import { OpenAiFootballService } from "./openai-football.service";
 
 export const AI_MAX_DELIVERIES = 8;
-export const AI_COMPARE_PROMPT_VERSION = "entity-compare-v1";
+export const AI_COMPARE_PROMPT_VERSION = "entity-compare-v2";
 type DataRow = Record<string, unknown>;
 
 // Public match reads and private comparisons never expose provider or account details.
@@ -74,9 +74,42 @@ const comparisonStats = z.object({
 // Public profiles and jobs queued before this enrichment omit per-game statistics.
 const comparisonPlayer = footballPlayerProfileSchema.extend({
   recentFixtures: z.array(
-    footballPlayerProfileSchema.shape.recentFixtures.element.extend({
-      statistics: comparisonStats.optional(),
-    }),
+    footballPlayerProfileSchema.shape.recentFixtures.element
+      .extend({
+        statistics: comparisonStats.optional(),
+      })
+      .transform(({ statistics, ...fixture }) => {
+        // Normalize both new reservations and snapshots queued before this change.
+        if (fixture.participation === "unused")
+          return { ...fixture, goals: null, assists: null, rating: null };
+        if (!statistics) return fixture;
+        const { games, goals, shots, passes, tackles } = statistics;
+        // Providers also send cards and goals conceded as zero for bench-only rows.
+        // These fields don't establish that the player was on the pitch.
+        const played =
+          fixture.participation === "starter" ||
+          fixture.participation === "substitute" ||
+          [
+            fixture.minutes,
+            fixture.goals,
+            fixture.assists,
+            games?.minutes,
+            goals?.total,
+            goals?.assists,
+            goals?.saves,
+            shots?.total,
+            shots?.on,
+            passes?.total,
+            passes?.key,
+            tackles?.total,
+            tackles?.interceptions,
+          ].some((value) => (value ?? 0) > 0);
+        if (!played) return fixture;
+        if (games?.rating === 0 && !(games.minutes ?? fixture.minutes)) {
+          return { ...fixture, statistics: { ...statistics, games: { ...games, rating: null } } };
+        }
+        return { ...fixture, statistics };
+      }),
   ),
 });
 
@@ -309,19 +342,21 @@ export class AiAnalysisService {
       .in("player_id", [leftId, rightId])
       .in("fixture_id", fixtureIds);
     if (error) throw new ServiceUnavailableException("Player comparison statistics unavailable");
-    return profiles.map((profile) => ({
-      ...profile,
-      recentFixtures: profile.recentFixtures.map((fixture) => {
-        const row = data?.find(
-          (item) =>
-            item.fixture_id === fixture.fixtureId &&
-            item.team_id === fixture.teamId &&
-            item.player_id === profile.player.id,
-        );
-        const stats = comparisonStats.safeParse(row?.statistics?.[0]);
-        return stats.success ? { ...fixture, statistics: stats.data } : fixture;
+    return profiles.map((profile) =>
+      comparisonPlayer.parse({
+        ...profile,
+        recentFixtures: profile.recentFixtures.map((fixture) => {
+          const row = data?.find(
+            (item) =>
+              item.fixture_id === fixture.fixtureId &&
+              item.team_id === fixture.teamId &&
+              item.player_id === profile.player.id,
+          );
+          const stats = comparisonStats.safeParse(row?.statistics?.[0]);
+          return stats.success ? { ...fixture, statistics: stats.data } : fixture;
+        }),
       }),
-    }));
+    );
   }
 
   async getComparison(comparisonId: string, principal: AuthPrincipal) {
