@@ -46,6 +46,22 @@ const statusResponse = (current: number) =>
     }),
   );
 describe("UTC provider budget", () => {
+  it("rechecks a delayed reset after five minutes instead of waiting for another day", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2027-01-01T00:00:09Z"));
+    const api = service(true);
+    vi.mocked(api.subscription).mockRestore();
+    const fetch = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(statusResponse(95))
+      .mockResolvedValueOnce(statusResponse(0))
+      .mockResolvedValueOnce(envelope([]));
+    await expect(api.getInplayLivescores()).rejects.toMatchObject({ retryAfterSeconds: 300 });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(300_000);
+    await expect(api.getInplayLivescores()).resolves.toEqual([]);
+    expect(fetch).toHaveBeenCalledTimes(3);
+  });
   it.each([94, 95])("does not carry %i reservations into a new UTC day", async (current) => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-12-31T23:59:45Z"));

@@ -20,16 +20,22 @@ export class ApiFootballRequestError extends Error {
 }
 const dayMs = 86_400_000;
 const budgetDay = (ms: number) => Math.floor(ms / dayMs);
+const planCacheSeconds = 300;
+export const dailyRequestReserve = 5;
 
 export function secondsToBudgetReset(now = Date.now()) {
   return Math.ceil((dayMs - (now % dayMs)) / 1000);
 }
 
-// Only the app's atomic daily ceiling has a known reset. A provider 429
-// or the smaller interactive allowance may recover sooner.
+// /status can still show the previous day's usage just after UTC midnight.
+// During the first hour allow one new probe per subscription cache lifetime.
+export function budgetRetrySeconds(now = Date.now()) {
+  return now % dayMs < 3600_000 ? planCacheSeconds : secondsToBudgetReset(now);
+}
+
 export class ApiFootballDailyBudgetError extends ApiFootballRequestError {
   constructor(now = Date.now()) {
-    super("API-Football daily quota reserve reached", 429, secondsToBudgetReset(now));
+    super("API-Football daily quota reserve reached", 429, budgetRetrySeconds(now));
     this.name = "ApiFootballDailyBudgetError";
   }
 }
@@ -58,7 +64,7 @@ export class ApiFootballService {
     const now = Date.now();
     if (
       this.planCache &&
-      now - this.planCache.checkedAt < 300_000 &&
+      now - this.planCache.checkedAt < planCacheSeconds * 1000 &&
       budgetDay(this.planCache.checkedAt) === budgetDay(now)
     )
       return this.planCache;
@@ -153,7 +159,7 @@ export class ApiFootballService {
             Math.ceil((3600_000 - (now.getTime() % 3600_000)) / 1000),
           )
         : new ApiFootballDailyBudgetError(now.getTime());
-    if (plan.remaining <= 5 + reserve || plan.limit <= 5 + reserve) throw denied();
+    if (Math.min(plan.remaining, plan.limit) <= dailyRequestReserve + reserve) throw denied();
     if (this.supabase) {
       const { data, error } = await this.supabase.getClient().rpc("reserve_api_football_request", {
         p_day: now.toISOString().slice(0, 10),

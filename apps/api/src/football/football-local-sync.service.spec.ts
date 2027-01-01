@@ -57,56 +57,64 @@ describe("development sync against hosted Supabase", () => {
       await service.onModuleDestroy();
     }
   });
-  it("waits for the new allowance and rebuilds the three-day UTC window before retrying the calendar", async () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date("2026-12-31T23:59:50Z"));
-    vi.stubEnv("VERCEL", "");
-    const config: Record<string, unknown> = {
-      NODE_ENV: "development",
-      APP_ENV: "nonprod",
-      FOOTBALL_LOCAL_AUTO_SYNC: true,
-      API_FOOTBALL_API_KEY: "test",
-    };
-    const provider = {
-      subscription: vi.fn().mockResolvedValue({ free: true }),
-      getFixturesPage: vi
-        .fn()
-        .mockRejectedValueOnce(new ApiFootballDailyBudgetError())
-        .mockResolvedValue({ data: [], hasMore: false }),
-    };
-    const sync = {
-      syncCatalog: vi.fn(),
-      syncLive: vi.fn(),
-      recordFeedIssue: vi.fn().mockResolvedValue(undefined),
-      ingestBatch: vi.fn(),
-      recordCalendarDate: vi.fn(),
-    };
-    const client = {
-      from: () => ({ select: () => ({ limit: async () => ({ error: null }) }) }),
-      rpc: vi.fn().mockResolvedValue({ data: true, error: null }),
-    };
-    const service = new FootballLocalSyncService(
-      { get: (key: string) => config[key] } as never,
-      provider as never,
-      sync as never,
-      { isConfigured: true, getClient: () => client } as never,
-    );
-    service.start();
-    try {
-      await vi.advanceTimersByTimeAsync(9999);
-      expect(provider.getFixturesPage).toHaveBeenCalledTimes(1);
-      await vi.advanceTimersByTimeAsync(5000);
-      expect(provider.getFixturesPage.mock.calls.map((call) => call[0])).toEqual([
-        "2026-12-31",
-        "2027-01-01",
-        "2026-12-31",
-        "2027-01-02",
-      ]);
-      expect(sync.syncLive).toHaveBeenCalledTimes(1);
-    } finally {
-      await service.onModuleDestroy();
-    }
-  });
+  it.each([false, true])(
+    "rebuilds the UTC calendar after rollover (provider reset delayed %s)",
+    async (delayed) => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date("2026-12-31T23:59:50Z"));
+      vi.stubEnv("VERCEL", "");
+      const config: Record<string, unknown> = {
+        NODE_ENV: "development",
+        APP_ENV: "nonprod",
+        FOOTBALL_LOCAL_AUTO_SYNC: true,
+        API_FOOTBALL_API_KEY: "test",
+      };
+      const provider = {
+        subscription: vi.fn().mockResolvedValue({ free: true }),
+        getFixturesPage: vi
+          .fn()
+          .mockRejectedValueOnce(new ApiFootballDailyBudgetError())
+          .mockResolvedValue({ data: [], hasMore: false }),
+      };
+      const sync = {
+        syncCatalog: vi.fn(),
+        syncLive: vi.fn(),
+        recordFeedIssue: vi.fn().mockResolvedValue(undefined),
+        ingestBatch: vi.fn(),
+        recordCalendarDate: vi.fn(),
+      };
+      const client = {
+        from: () => ({ select: () => ({ limit: async () => ({ error: null }) }) }),
+        rpc: vi.fn().mockResolvedValue({ data: true, error: null }),
+      };
+      const service = new FootballLocalSyncService(
+        { get: (key: string) => config[key] } as never,
+        provider as never,
+        sync as never,
+        { isConfigured: true, getClient: () => client } as never,
+      );
+      if (delayed) sync.syncLive.mockRejectedValueOnce(new ApiFootballDailyBudgetError());
+      service.start();
+      try {
+        await vi.advanceTimersByTimeAsync(9999);
+        expect(provider.getFixturesPage).toHaveBeenCalledTimes(1);
+        if (delayed) {
+          await vi.advanceTimersByTimeAsync(300_000);
+          expect(provider.getFixturesPage).toHaveBeenCalledTimes(1);
+        }
+        await vi.advanceTimersByTimeAsync(5000);
+        expect(provider.getFixturesPage.mock.calls.map((call) => call[0])).toEqual([
+          "2026-12-31",
+          "2027-01-01",
+          "2026-12-31",
+          "2027-01-02",
+        ]);
+        expect(sync.syncLive).toHaveBeenCalledTimes(delayed ? 2 : 1);
+      } finally {
+        await service.onModuleDestroy();
+      }
+    },
+  );
   it("covers both sides of the Bangkok midnight boundary", () => {
     expect(localFixtureDates(new Date("2026-09-18T00:00:00Z"), false)).toEqual([
       "2026-09-18",

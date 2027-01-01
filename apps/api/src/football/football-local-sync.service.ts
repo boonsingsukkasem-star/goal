@@ -9,7 +9,7 @@ import {
   ApiFootballDailyBudgetError,
   ApiFootballRequestError,
   ApiFootballService,
-  secondsToBudgetReset,
+  budgetRetrySeconds,
 } from "./provider/api-football.service";
 import { FootballSyncService } from "./football-sync.service";
 
@@ -117,11 +117,11 @@ export class FootballLocalSyncService implements OnModuleDestroy {
 
   private retryDelay(error: unknown): number {
     if (error instanceof ApiFootballDailyBudgetError) {
-      // The pending pages and next check still belong to yesterday.
+      // Rebuild the UTC date window and reprobe a delayed reset.
       this.nextCalendarAt = 0;
       this.nextLiveAt = 0;
       this.nextPageAt = 0;
-      return secondsToBudgetReset() * 1000;
+      return budgetRetrySeconds() * 1000;
     }
     if (!(error instanceof ApiFootballRequestError)) return 60_000;
     if (error.status === 401 || error.status === 403) return 15 * 60_000;

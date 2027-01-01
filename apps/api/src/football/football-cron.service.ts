@@ -13,7 +13,11 @@ import type { FootballFixturePage } from "@goal-app/contracts";
 import { ConfigService } from "@nestjs/config";
 
 import type { FixtureListQueryDto } from "./football.dto";
-import { ApiFootballService, secondsToBudgetReset } from "./provider/api-football.service";
+import {
+  ApiFootballService,
+  budgetRetrySeconds,
+  secondsToBudgetReset,
+} from "./provider/api-football.service";
 import type { Environment } from "../config/environment";
 import { SupabaseAdminService } from "../auth/supabase-admin.service";
 import { VercelQueuePublisher } from "../platform/queue/vercel-queue.publisher";
@@ -68,18 +72,23 @@ export class FootballCronService {
       (!query.from || Date.parse(query.from) <= now.getTime() + 3600_000) &&
       (!query.to || Date.parse(query.to) >= now.getTime() - day);
     const jobs: Promise<unknown>[] = [];
-    const newBudget =
-      feed?.issueCode === "daily_quota" &&
-      (!feed.liveUpdatedAt ||
-        Date.parse(feed.liveUpdatedAt) < Math.floor(now.getTime() / day) * day);
+    const noScanToday =
+      !feed?.liveUpdatedAt ||
+      Date.parse(feed.liveUpdatedAt) < Math.floor(now.getTime() / day) * day;
+    const newBudget = feed?.issueCode === "daily_quota" && noScanToday;
     if (nearToday && (newBudget || age(feed?.liveUpdatedAt) >= cadence * 1000)) {
+      // The queue key and the scheduler lease must both allow the next probe.
+      // The worker still permits only one actual Free scan per hour.
+      const pendingReset = newBudget || (noScanToday && feed?.plan === "free" && !blocked);
+      const interval =
+        pendingReset && now.getUTCHours() === 0 ? budgetRetrySeconds(now.getTime()) : cadence;
       jobs.push(
         this.enqueueDue(
           "live",
           feed?.plan === "free" || feed?.issueCode === "daily_quota"
-            ? Math.min(cadence, secondsToBudgetReset(now.getTime()))
-            : cadence,
-          () => this.publishLive(now, cadence),
+            ? Math.min(interval, secondsToBudgetReset(now.getTime()))
+            : interval,
+          () => this.publishLive(now, interval),
         ),
       );
     }

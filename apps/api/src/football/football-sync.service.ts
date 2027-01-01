@@ -15,6 +15,7 @@ import {
   ApiFootballRequestError,
   ApiFootballService,
   ApiFootballDailyBudgetError,
+  dailyRequestReserve,
   secondsToBudgetReset,
 } from "./provider/api-football.service";
 import { liveStatusCodes, type ApiFootballFixture } from "./provider/api-football.schemas";
@@ -539,6 +540,8 @@ export class FootballSyncService {
 
   async syncLive(scheduleAi: boolean): Promise<void> {
     const plan = await this.provider.subscription();
+    // A delayed provider reset must not spend the shared hourly scan lease.
+    if (plan.remaining <= dailyRequestReserve) throw new ApiFootballDailyBudgetError();
     const client = this.supabase.getClient();
     if (plan.free) {
       const { data: acquired, error: leaseError } = await client.rpc("try_acquire_cron_lock", {

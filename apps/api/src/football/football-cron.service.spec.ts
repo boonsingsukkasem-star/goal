@@ -117,6 +117,36 @@ describe("FootballCronService", () => {
       expect.anything(),
     );
   });
+  it("allows a new queue message after a delayed provider reset without repeating a fresh scan", async () => {
+    vi.useFakeTimers();
+    vi.stubEnv("VERCEL_ENV", "production");
+    const { service, rpc, queue } = setup();
+    const feed = {
+      plan: "free" as const,
+      refreshSeconds: 3600,
+      calendarFrom: null,
+      calendarTo: null,
+      liveUpdatedAt: "2026-12-31T21:21:26Z",
+      calendarUpdatedAt: "2026-12-31T19:00:00Z",
+      issueCode: "daily_quota",
+    };
+    for (const time of ["00:00:08", "00:05:09"]) {
+      vi.setSystemTime(new Date("2027-01-01T" + time + "Z"));
+      await service.refreshFeedIfDue({ liveOnly: true }, feed);
+    }
+    expect(rpc).toHaveBeenCalledWith(
+      "try_acquire_cron_lock",
+      expect.objectContaining({ p_ttl_seconds: 300 }),
+    );
+    const keys = vi.mocked(queue.publish).mock.calls.map((call) => call[2]?.idempotencyKey);
+    expect(new Set(keys).size).toBe(2);
+    vi.setSystemTime(new Date("2027-01-01T00:11:00Z"));
+    await service.refreshFeedIfDue(
+      { liveOnly: true },
+      { ...feed, issueCode: null, liveUpdatedAt: "2027-01-01T00:05:12Z" },
+    );
+    expect(rpc).toHaveBeenCalledTimes(2);
+  });
   it("publishes only stale first-page refreshes on production, with a shared cooldown", async () => {
     vi.stubEnv("VERCEL_ENV", "production");
     const { service, queue, rpc } = setup();

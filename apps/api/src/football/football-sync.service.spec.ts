@@ -235,6 +235,21 @@ describe("hourly Free final scores", () => {
     return context;
   }
 
+  it("does not consume the hourly scan when the provider still reports yesterday's usage", async () => {
+    const { service, provider, rpc } = hourly("2027-01-01T00:00:09Z", []);
+    provider.subscription.mockResolvedValue({ free: true, remaining: 5, limit: 100 });
+    await expect(service.syncLive(false)).rejects.toBeInstanceOf(ApiFootballDailyBudgetError);
+    expect(rpc).not.toHaveBeenCalled();
+    expect(provider.getInplayLivescores).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(300_000);
+    provider.subscription.mockResolvedValue({ free: true, remaining: 100, limit: 100 });
+    await service.syncLive(false);
+    expect(rpc).toHaveBeenCalledWith(
+      "try_acquire_cron_lock",
+      expect.objectContaining({ p_ttl_seconds: 3600 }),
+    );
+    expect(provider.getInplayLivescores).toHaveBeenCalledTimes(1);
+  });
   it("bounds the worker lease at UTC midnight, including a denied scan", async () => {
     const { service, provider, rpc } = hourly("2026-12-31T23:58:00Z", []);
     provider.getInplayLivescores.mockRejectedValue(new ApiFootballRequestError("quota", 429));

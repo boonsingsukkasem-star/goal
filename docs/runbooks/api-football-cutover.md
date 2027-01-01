@@ -56,7 +56,11 @@ The shared request budget uses UTC days. At 07:00 Bangkok time, the API discards
 yesterday's cached usage and rechecks any subscription probe that crossed midnight.
 The Free scheduler and worker leases stop at the UTC boundary. When the app reaches its
 daily ceiling, `feed.issueCode` is `daily_quota`. Clients show the reset time and the
-last successful check. A new allowance does not guarantee an immediate score update.
+last successful check. The provider can report the prior balance for a few minutes.
+During the first UTC hour, an eligible read can retry a pending rollover every five
+minutes. The queue key uses the same interval. A provider balance at or below the
+five-call reserve leaves the hourly worker lease available. Successful Free scans
+remain hourly. The standalone scheduler also rechecks a delayed reset after five minutes.
 A transient 429 still reports `quota` without a reset time. A scan denied by the daily
 ceiling is recorded as a terminal queue failure. The next eligible read or scheduled scan
 can fetch scores again. A successful live snapshot remains visible if only details were denied.
