@@ -238,3 +238,25 @@ it("preserves a safe destination after the recovery cookie and session both expi
     ),
   });
 });
+
+it("uses the primary action, destructive alerts and muted success details for email flows", async () => {
+  const render = async (params: { message?: string; error?: string }) =>
+    renderToStaticMarkup(await LoginPage({ searchParams: Promise.resolve(params) }));
+  const failed = await render({ error: "invalid-credentials" });
+  const action = failed.match(/<button\b[^>]*>/)?.[0];
+  expect(action).toContain("bg-primary");
+  expect(action).toContain("text-primary-foreground");
+  expect(action).toContain("disabled:opacity-50");
+  const error = failed.match(/<div[^>]*data-slot="alert"[^>]*>/)?.[0];
+  expect(error).toContain("border-destructive/60");
+  expect(error).toContain("bg-destructive/10");
+  expect(error).toContain("text-destructive");
+  const sent = await render({ message: "check-email" });
+  const status = sent.match(/<div[^>]*data-slot="alert"[^>]*>/)?.[0];
+  expect(status).toContain('role="status"');
+  expect(status).toContain("border-primary/40");
+  expect(status).toContain("bg-primary/5");
+  expect(sent.match(/<div[^>]*data-slot="alert-description"[^>]*>/)?.[0]).toContain(
+    "text-muted-foreground",
+  );
+});

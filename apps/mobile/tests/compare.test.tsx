@@ -511,10 +511,7 @@ describe("AI Compare", () => {
     expect(goalApi.requestAiComparison).not.toHaveBeenCalled();
     await fireEvent.press(screen.getByText("เข้าสู่ระบบเพื่อใช้ AI Compare"));
     await fireEvent.changeText(screen.getByPlaceholderText("Email"), "test@example.org");
-    await fireEvent.changeText(
-      screen.getByPlaceholderText("Password (8+ characters)"),
-      "secure-test-password",
-    );
+    await fireEvent.changeText(screen.getByPlaceholderText("Password"), "secure-test-password");
     await fireEvent.press(screen.getByText("SIGN IN"));
     expect(screen.getByText(/เลือกแล้ว.*United/)).toBeTruthy();
     expect(screen.getByText(/เลือกแล้ว.*City/)).toBeTruthy();

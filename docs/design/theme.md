@@ -41,6 +41,12 @@ Use muted text for the public feed notice when recommendations are empty or
 unavailable. CI renders both feeds, checks the colors and verifies that readers
 can retry recommendations without losing access to public articles.
 
+Email sign-in uses primary actions with contrasting text and a dimmed disabled
+state. Errors use destructive text and an alert role. A successful email request
+replaces the error with muted instructions and a polite status announcement.
+The `pnpm test:email` step renders the web and mobile states, including retries
+after an expired link.
+
 ## Native brand assets
 
 The wordmark in `apps/web/public/brand/goal-logo.svg` is the source for the

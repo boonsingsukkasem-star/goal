@@ -12,6 +12,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, Text, TextInput } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { AuthNotice } from "@/components/auth-notice";
 import { browserDestination, callbackOwner, exchangeCallback, redirectTo } from "@/lib/auth/oauth";
 import { authHref } from "@/lib/football-links";
 import {
@@ -157,19 +158,16 @@ function CallbackForm({ code }: { code?: string }) {
           <ActivityIndicator color={semanticColors.primary} />
         ) : state === "invalid" ? (
           <>
-            <Text className="font-body-thai text-foreground">
-              {en
-                ? "This link is invalid or expired. Request a new one and open it on this device."
-                : "ลิงก์ไม่ถูกต้องหรือหมดอายุ กรุณาขอลิงก์ใหม่และเปิดบนอุปกรณ์เดิม"}
-            </Text>
-            {retry && <RetryEmail retry={retry} />}
+            {retry ? <RetryEmail retry={retry} /> : <ExpiredLink en={en} />}
             <Link className="font-body-thai text-primary" replace href={authHref(en)}>
               {en ? "Back to sign in" : "กลับไปเข้าสู่ระบบ"}
             </Link>
           </>
         ) : (
           <>
-            <Text className="font-headline-thai text-3xl text-foreground">
+            <Text
+              className={`${en ? "font-headline" : "font-headline-thai"} text-3xl text-foreground`}
+            >
               {en ? "Reset password" : "ตั้งรหัสผ่านใหม่"}
             </Text>
             <TextInput
@@ -196,19 +194,16 @@ function CallbackForm({ code }: { code?: string }) {
               value={confirmation}
             />
             {confirmation.length > 0 && mismatch ? (
-              <Text accessibilityLiveRegion="polite" className="font-body-thai text-primary">
+              <Text accessibilityLiveRegion="polite" className="font-body-thai text-destructive">
                 {en ? "Passwords do not match." : "รหัสผ่านไม่ตรงกัน"}
               </Text>
             ) : (
-              !!failure && (
-                <Text accessibilityRole="alert" className="font-body-thai text-primary">
-                  {failure}
-                </Text>
-              )
+              !!failure && <AuthNotice en={en}>{failure}</AuthNotice>
             )}
             <Pressable
+              accessibilityRole="button"
               disabled={busy || password.length < 8 || mismatch}
-              className="items-center rounded-sm bg-primary p-4 disabled:opacity-50"
+              className="items-center bg-primary p-4 disabled:opacity-50"
               onPress={() => void save()}
             >
               <Text className="font-body-thai text-primary-foreground">
@@ -219,6 +214,16 @@ function CallbackForm({ code }: { code?: string }) {
         )}
       </ScrollView>
     </SafeAreaView>
+  );
+}
+
+function ExpiredLink({ en }: { en: boolean }) {
+  return (
+    <AuthNotice en={en}>
+      {en
+        ? "This link is invalid or expired. Request a new one and open it on this device."
+        : "ลิงก์ไม่ถูกต้องหรือหมดอายุ กรุณาขอลิงก์ใหม่และเปิดบนอุปกรณ์เดิม"}
+    </AuthNotice>
   );
 }
 
@@ -263,14 +268,15 @@ function RetryEmail({
   }
   if (sent)
     return (
-      <Text accessibilityLiveRegion="polite" className="font-body-thai text-foreground">
+      <AuthNotice en={en} success>
         {en
           ? "Check your email. Open the new link on this device if it arrives."
           : "ตรวจสอบอีเมลของคุณ หากได้รับลิงก์ใหม่ ให้เปิดบนอุปกรณ์นี้"}
-      </Text>
+      </AuthNotice>
     );
   return (
     <>
+      {!failure && <ExpiredLink en={en} />}
       <TextInput
         editable={!busy}
         autoCapitalize="none"
@@ -283,16 +289,12 @@ function RetryEmail({
         value={email}
         onChangeText={setEmail}
       />
-      {!!failure && (
-        <Text accessibilityRole="alert" className="font-body-thai text-primary">
-          {failure}
-        </Text>
-      )}
+      {!!failure && <AuthNotice en={en}>{failure}</AuthNotice>}
       <Pressable
         accessibilityRole="button"
         disabled={busy || !email.trim()}
         onPress={() => void send()}
-        className="items-center rounded-sm bg-primary p-4 disabled:opacity-50"
+        className="items-center bg-primary p-4 disabled:opacity-50"
       >
         {busy ? (
           <ActivityIndicator color={semanticColors.onPrimary} />

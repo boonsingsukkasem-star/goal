@@ -14,6 +14,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { AuthNotice } from "@/components/auth-notice";
 import { continueWithApple } from "@/lib/auth/apple";
 import { continueWithOAuth, redirectTo } from "@/lib/auth/oauth";
 import {
@@ -45,7 +46,13 @@ export default function AuthScreen() {
   }>();
   const en = language === "en";
   const configured = Boolean(getSupabaseClient());
-  const [message, setMessage] = useState("");
+  const [message, setMessage] = useState<{ text: string; success: boolean } | null>(null);
+  function showError(text: string) {
+    setMessage({ text, success: false });
+  }
+  function showSent(text: string) {
+    setMessage({ text, success: true });
+  }
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [displayName, setDisplayName] = useState("");
@@ -66,7 +73,7 @@ export default function AuthScreen() {
 
   async function run(action: () => Promise<boolean | void>) {
     setBusy(true);
-    setMessage("");
+    setMessage(null);
     try {
       const completed = await action();
       if (completed !== false) {
@@ -76,7 +83,7 @@ export default function AuthScreen() {
         else router.back();
       }
     } catch (error) {
-      setMessage(
+      showError(
         authNotice(authNoticeCode(error), en) ??
           (en
             ? "Check your details and try again."
@@ -92,7 +99,7 @@ export default function AuthScreen() {
     if (!supabase) throw new Error("Authentication is not configured");
     if (signUp) {
       if (!displayName.trim()) {
-        setMessage(en ? "Enter a display name." : "กรุณากรอกชื่อที่แสดง");
+        showError(en ? "Enter a display name." : "กรุณากรอกชื่อที่แสดง");
         return false;
       }
       const destination = authDestination(next, previousRoute(), language, section);
@@ -106,7 +113,7 @@ export default function AuthScreen() {
       if (!data.session) {
         setPassword("");
         await rememberSignupDestination(data.user?.id, destination).catch(() => undefined);
-        setMessage(
+        showSent(
           en
             ? "Open the confirmation link in your email on this device."
             : "กรุณาเปิดลิงก์ยืนยันที่ส่งไปทางอีเมลบนอุปกรณ์นี้",
@@ -116,7 +123,7 @@ export default function AuthScreen() {
     } else {
       const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
       if (error?.code === "email_not_confirmed") {
-        setMessage(
+        showError(
           en
             ? "Confirm your email before signing in. Open the original link or request a new one."
             : "กรุณายืนยันอีเมลก่อนเข้าสู่ระบบ โดยเปิดลิงก์เดิมหรือขอลิงก์ใหม่",
@@ -132,7 +139,7 @@ export default function AuthScreen() {
     const client = getSupabaseClient();
     if (!client) return false;
     if (!email.trim()) {
-      setMessage(
+      showError(
         en
           ? "Enter your signup email to get a new confirmation link."
           : "กรอกอีเมลที่ใช้สมัครเพื่อรับลิงก์ยืนยันใหม่",
@@ -149,7 +156,7 @@ export default function AuthScreen() {
       })
       .catch((error: unknown) => ({ error: error ?? true }));
     if (error) {
-      setMessage(
+      showError(
         authNotice(authNoticeCode(error), en) ??
           (en
             ? "Could not send the confirmation link. Check your email address and try again later."
@@ -159,7 +166,7 @@ export default function AuthScreen() {
     }
     await rememberResendDestination(email, destination).catch(() => undefined);
     setPassword("");
-    setMessage(
+    showSent(
       en
         ? "If your account is unconfirmed, open the email link on this device."
         : "หากบัญชียังไม่ได้ยืนยัน กรุณาเปิดลิงก์ยืนยันในอีเมลบนอุปกรณ์นี้",
@@ -188,12 +195,14 @@ export default function AuthScreen() {
           <Text className="font-label text-lg text-primary">GOAL</Text>
         </Pressable>
         <View className="mt-8 rounded-lg border border-border bg-surface p-6">
-          <Text className="font-label text-sm tracking-[2px] text-accent">YOUR FOOTBALL</Text>
-          <Text className="mt-2 font-headline-thai text-5xl text-foreground">
+          <Text className="font-label text-sm tracking-[2px] text-primary">YOUR FOOTBALL</Text>
+          <Text
+            className={`mt-2 ${en ? "font-headline" : "font-headline-thai"} text-5xl text-foreground`}
+          >
             {signUp ? (en ? "Create account" : "สร้างบัญชี") : en ? "Sign in" : "เข้าสู่ระบบ"}
           </Text>
           {!configured || (!emailEnabled && !enabled.length && !appleEnabled) ? (
-            <Text className="mt-4 font-body-thai text-primary">
+            <Text accessibilityRole="alert" className="mt-4 font-body-thai text-destructive">
               {en ? "Sign-in is currently unavailable." : "ระบบบัญชียังไม่พร้อมให้บริการ"}
             </Text>
           ) : (
@@ -207,6 +216,7 @@ export default function AuthScreen() {
                     className="mt-6 rounded-sm border border-border bg-background px-4 py-4 font-body-thai text-foreground"
                     onChangeText={setDisplayName}
                     placeholder={en ? "Display name" : "ชื่อที่แสดง"}
+                    accessibilityLabel={en ? "Display name" : "ชื่อที่แสดง"}
                     placeholderTextColor={semanticColors.muted}
                     value={displayName}
                   />
@@ -219,6 +229,7 @@ export default function AuthScreen() {
                   keyboardType="email-address"
                   onChangeText={setEmail}
                   placeholder="Email"
+                  accessibilityLabel={en ? "Email" : "อีเมล"}
                   placeholderTextColor={semanticColors.muted}
                   value={email}
                 />
@@ -227,13 +238,15 @@ export default function AuthScreen() {
                   autoComplete={signUp ? "new-password" : "current-password"}
                   className="mt-4 rounded-sm border border-border bg-background px-4 py-4 font-body text-foreground"
                   onChangeText={setPassword}
-                  placeholder="Password (8+ characters)"
+                  placeholder={signUp ? "Password (8+ characters)" : "Password"}
+                  accessibilityLabel={en ? "Password" : "รหัสผ่าน"}
                   placeholderTextColor={semanticColors.muted}
                   secureTextEntry
                   value={password}
                 />
                 <Pressable
-                  className="mt-4 items-center rounded-sm bg-primary px-4 py-4"
+                  accessibilityRole="button"
+                  className="mt-4 items-center bg-primary px-4 py-4 disabled:opacity-50"
                   disabled={busy || !password || (signUp && password.length < 8) || !email.trim()}
                   onPress={() => void run(passwordAuth)}
                 >
@@ -243,12 +256,13 @@ export default function AuthScreen() {
                 </Pressable>
                 {!signUp && (
                   <Pressable
+                    accessibilityRole="button"
                     className="mt-4 self-start"
                     disabled={busy}
                     onPress={() =>
                       void run(async () => {
                         if (!email.trim()) {
-                          setMessage(
+                          showError(
                             en
                               ? "Enter your email to get a password reset link."
                               : "กรอกอีเมลเพื่อรับลิงก์ตั้งรหัสผ่านใหม่",
@@ -272,7 +286,7 @@ export default function AuthScreen() {
                         await rememberRecoveryDestination(email, destination).catch(
                           () => undefined,
                         );
-                        setMessage(
+                        showSent(
                           en
                             ? "If you have an account, open the email link on this device to reset your password."
                             : "หากมีบัญชีนี้ ให้เปิดลิงก์ในอีเมลบนอุปกรณ์นี้เพื่อตั้งรหัสผ่านใหม่",
@@ -287,6 +301,7 @@ export default function AuthScreen() {
                   </Pressable>
                 )}
                 <Pressable
+                  accessibilityRole="button"
                   className="mt-4 self-start"
                   disabled={busy}
                   onPress={() => void run(resendConfirmation)}
@@ -298,11 +313,11 @@ export default function AuthScreen() {
               </>
             )
           )}
-          {message ? (
-            <Text accessibilityRole="alert" className="mt-4 font-body-thai text-primary">
-              {message}
-            </Text>
-          ) : null}
+          {message && (
+            <AuthNotice en={en} success={message.success}>
+              {message.text}
+            </AuthNotice>
+          )}
           {configured && enabled.length > 0 && <View className="my-5 h-px bg-border" />}
           <View className="flex-row gap-3">
             {configured &&
@@ -349,14 +364,15 @@ export default function AuthScreen() {
           {configured && emailEnabled && !settings.disable_signup && (
             <Pressable
               disabled={busy}
+              accessibilityRole="button"
               className="mt-5 items-center"
               onPress={() => {
                 setSignUp((value) => !value);
                 setPassword("");
-                setMessage("");
+                setMessage(null);
               }}
             >
-              <Text className="font-body-thai text-accent">
+              <Text className="font-body-thai text-primary">
                 {signUp
                   ? en
                     ? "Already registered? Sign in"
