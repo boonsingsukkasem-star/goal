@@ -2,6 +2,7 @@
 
 import {
   ApiRequestError,
+  memberRead,
   memberRequest,
   addMyFavorite,
   listMyFavorites,
@@ -78,7 +79,9 @@ function FavoriteToggle({
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
-    void listMyFavorites({ signal })
+    void memberRead(signal, async (requestSignal) =>
+      listMyFavorites(await memberRequest(userId, createSupabaseBrowserClient(), requestSignal)),
+    )
       .then(({ data }) => {
         if (!signal.aborted)
           setActive(
@@ -91,7 +94,7 @@ function FavoriteToggle({
         if (!signal.aborted) setFailed(true);
       });
     return () => controller.abort();
-  }, [entityId, entityType, attempt]);
+  }, [entityId, entityType, attempt, userId]);
 
   if (active === null)
     return (

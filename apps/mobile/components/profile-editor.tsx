@@ -1,7 +1,14 @@
-import { profileChanges, type UserProfileDto } from "@goal-app/api-client";
+import {
+  MemberChangedError,
+  memberRequest,
+  memberRead,
+  profileChanges,
+  type UserProfileDto,
+} from "@goal-app/api-client";
 import { useState } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
 
+import { getSupabaseClient } from "@/lib/auth/supabase";
 import { goalApi } from "@/lib/api";
 
 type Props = {
@@ -62,8 +69,13 @@ export function ProfileEditor({ profile, busy, setBusy, onSaved, en = false }: P
     setBusy(true);
     setMessage("");
     try {
-      const saved = patch ? await goalApi.updateMyProfile(patch) : await goalApi.getMyProfile();
-      if (saved.id !== profile.id) throw new Error("Session changed");
+      const client = getSupabaseClient();
+      const saved = patch
+        ? await goalApi.updateMyProfile(patch, await memberRequest(profile.id, client))
+        : await memberRead(undefined, async (signal) =>
+            goalApi.getMyProfile(await memberRequest(profile.id, client, signal)),
+          );
+      if (saved.id !== profile.id) throw new MemberChangedError();
       const language = patch?.locale ? (saved.locale === "en-US" ? "en" : "th") : undefined;
       onSaved(saved, language);
       setBaseline(null);
@@ -72,7 +84,13 @@ export function ProfileEditor({ profile, busy, setBusy, onSaved, en = false }: P
         patch ? ((language ? language === "en" : en) ? "Profile saved" : "บันทึกโปรไฟล์แล้ว") : "",
       );
     } catch (error) {
-      if ((error as { status?: number })?.status === 409) {
+      if (error instanceof MemberChangedError) {
+        setMessage(
+          en
+            ? "Your account has changed. Reopen your profile before editing."
+            : "บัญชีที่ใช้งานเปลี่ยนไป กรุณาเปิดโปรไฟล์ใหม่ก่อนแก้ไข",
+        );
+      } else if ((error as { status?: number })?.status === 409) {
         setConflict(true);
         setMessage(
           en

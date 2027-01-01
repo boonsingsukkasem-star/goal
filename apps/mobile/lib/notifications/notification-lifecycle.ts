@@ -20,7 +20,8 @@ export function useNotificationReads(onRead?: (id: string, readAt: string) => vo
   callback.current = onRead;
 
   useEffect(() => {
-    if (!owner) return;
+    if (!owner || !session?.access_token) return;
+    const authorization = `Bearer ${session.access_token}`;
     let active = true;
     let foreground = AppState.currentState !== "background";
     const timers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -45,9 +46,7 @@ export function useNotificationReads(onRead?: (id: string, readAt: string) => vo
         const result = await Promise.race([
           goalApi.markMyNotificationRead(id, {
             signal: controller.signal,
-            headers: session?.access_token
-              ? { Authorization: `Bearer ${session.access_token}` }
-              : undefined,
+            headers: { Authorization: authorization },
           }),
           cancelled,
         ]);

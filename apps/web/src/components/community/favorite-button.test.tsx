@@ -13,12 +13,13 @@ const getSession = vi.hoisted(() =>
 vi.mock("@/lib/supabase/client", () => ({
   createSupabaseBrowserClient: () => ({ auth: { getSession } }),
 }));
+const list = vi.hoisted(() => vi.fn(async () => ({ data: [] })));
 const add = vi.hoisted(() => vi.fn());
 const user = vi.hoisted(() => vi.fn<() => string | null>(() => "member"));
 vi.mock("./use-community-user", () => ({ useCommunityUser: user }));
 vi.mock("@goal-app/api-client", async (original) => ({
   ...(await original<Record<string, unknown>>()),
-  listMyFavorites: async () => ({ data: [] }),
+  listMyFavorites: list,
   addMyFavorite: add,
 }));
 it("sends a guest back to the chosen league season in English after login", async () => {
@@ -48,6 +49,12 @@ it("distinguishes a full favorites list from a retryable rate limit", async () =
   const root = createRoot(host);
   try {
     await act(async () => root.render(<FavoriteButton entityType="team" entityId={22} />));
+    expect(list).toHaveBeenCalledWith(
+      expect.objectContaining({
+        headers: { authorization: "Bearer member-token" },
+        signal: expect.anything(),
+      }),
+    );
     const button = host.querySelector("button")!;
     await act(async () => button.click());
     expect(button.getAttribute("aria-pressed")).toBe("false");

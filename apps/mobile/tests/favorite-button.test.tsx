@@ -58,6 +58,11 @@ it("isolates a pending favorites mutation when another member signs in", async (
   await act(async () => finish());
   expect(screen.getByText("☆ Add to favorites")).toBeTruthy();
   expect(goalApi.listMyFavorites).toHaveBeenCalledTimes(2);
+  const current = jest.mocked(goalApi.listMyFavorites).mock.lastCall;
+  expect(current?.[0]).toMatchObject({
+    headers: { authorization: "Bearer member-token" },
+    signal: expect.anything(),
+  });
 });
 
 it("ignores a stale refocus read while saving and uses the confirmed server status", async () => {
@@ -106,4 +111,16 @@ it("offers a way to manage a full list without treating a transient rate limit a
   await fireEvent.press(screen.getByText("☆ Add to favorites"));
   expect(screen.queryByText("Manage favorites")).toBeNull();
   expect(screen.getByText("Retry")).toBeTruthy();
+});
+
+it("aborts an unfinished favorites read when the account changes", async () => {
+  mockSession = { user: { id: "a" } };
+  const list = jest.mocked(goalApi.listMyFavorites);
+  list.mockClear().mockImplementationOnce(() => new Promise(() => {}));
+  const screen = await renderRouter({ index: Profile });
+  const pending = list.mock.lastCall?.[0]?.signal;
+  expect(pending?.aborted).toBe(false);
+  await fireEvent.press(screen.getByText("Switch a"));
+  expect(pending?.aborted).toBe(true);
+  expect(await screen.findByText("☆ Add to favorites")).toBeTruthy();
 });

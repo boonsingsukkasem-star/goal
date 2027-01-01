@@ -121,7 +121,10 @@ const sectionLabels: Record<CommunitySection, string> = {
   history: "ประวัติการแจ้งเตือน",
 };
 function PersonalDashboard({ userId }: { userId: string }) {
-  const ownerRequest = () => memberRequest(userId, createSupabaseBrowserClient());
+  const ownerRequest = useCallback(
+    (signal?: AbortSignal) => memberRequest(userId, createSupabaseBrowserClient(), signal),
+    [userId],
+  );
   const [favorites, setFavorites] = useState<FavoritesResponse["data"]>([]);
   const [follows, setFollows] = useState<MatchFollowsResponse["data"]>([]);
   const [feed, setFeed] = useState<PersonalizedFeedResponse["data"]>([]);
@@ -167,6 +170,7 @@ function PersonalDashboard({ userId }: { userId: string }) {
     const scores = watchCommunityScores(
       visible(),
       { listMyMatchFollows, getPersonalizedFootballFeed },
+      ownerRequest,
       setFollows,
       setFeed,
       (section, error) => {
@@ -180,7 +184,7 @@ function PersonalDashboard({ userId }: { userId: string }) {
       document.removeEventListener("visibilitychange", change);
       scores.stop();
     };
-  }, [scoresReady, busy, showScores, attempt, settle]);
+  }, [scoresReady, busy, showScores, attempt, settle, ownerRequest]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -190,14 +194,14 @@ function PersonalDashboard({ userId }: { userId: string }) {
     void loadMemberSection(
       signal,
       "favorites",
-      (signal) => listMyFavorites({ signal }),
+      async (signal) => listMyFavorites(await ownerRequest(signal)),
       (page) => setFavorites(page.data),
       settle,
     );
     void loadMemberSection(
       signal,
       "follows",
-      (signal) => listMyMatchFollows({ signal }),
+      async (signal) => listMyMatchFollows(await ownerRequest(signal)),
       (page) => setFollows(page.data),
       settle,
       () => followVersion.current === followsAtStart,
@@ -205,14 +209,14 @@ function PersonalDashboard({ userId }: { userId: string }) {
     void loadMemberSection(
       signal,
       "feed",
-      (signal) => getPersonalizedFootballFeed({ limit: 20 }, { signal }),
+      async (signal) => getPersonalizedFootballFeed({ limit: 20 }, await ownerRequest(signal)),
       (page) => setFeed(page.data),
       settle,
     );
     void loadMemberSection(
       signal,
       "preferences",
-      (signal) => getNotificationPreferences({ signal }),
+      async (signal) => getNotificationPreferences(await ownerRequest(signal)),
       (value) => {
         setSavedPreferences(value);
         setEdits((current) => preferenceChanges(value, current));
@@ -221,7 +225,7 @@ function PersonalDashboard({ userId }: { userId: string }) {
       () => saveVersion.current === version,
     );
     return () => controller.abort();
-  }, [attempt, settle]);
+  }, [attempt, settle, ownerRequest]);
 
   useEffect(() => {
     if (!loaded) return;
@@ -235,7 +239,7 @@ function PersonalDashboard({ userId }: { userId: string }) {
     void loadMemberSection(
       controller.signal,
       "history",
-      (signal) => listMyNotifications({ limit: 10 }, { signal }),
+      async (signal) => listMyNotifications({ limit: 10 }, await ownerRequest(signal)),
       (page) => setHistory((current) => mergeNotificationHistory(current, page)),
       settle,
       () => !refreshed,
@@ -243,7 +247,7 @@ function PersonalDashboard({ userId }: { userId: string }) {
     const visible = () => document.visibilityState !== "hidden";
     const inbox = watchNotificationHistory(
       visible(),
-      (signal) => listMyNotifications({ limit: 10 }, { signal }),
+      async (signal) => listMyNotifications({ limit: 10 }, await ownerRequest(signal)),
       (page) => {
         refreshed = true;
         setHistory((current) => mergeNotificationHistory(current, page));
@@ -259,7 +263,7 @@ function PersonalDashboard({ userId }: { userId: string }) {
       pageRequest.current?.abort();
       inbox.stop();
     };
-  }, [attempt, inboxAttempt, settle]);
+  }, [attempt, inboxAttempt, settle, ownerRequest]);
 
   async function run(action: () => Promise<void>, failure: string) {
     if (busy) return;
@@ -344,8 +348,8 @@ function PersonalDashboard({ userId }: { userId: string }) {
       const controller = new AbortController();
       pageRequest.current = controller;
       try {
-        const page = await memberRead(controller.signal, (signal) =>
-          listMyNotifications({ limit: 10, cursor }, { signal }),
+        const page = await memberRead(controller.signal, async (signal) =>
+          listMyNotifications({ limit: 10, cursor }, await ownerRequest(signal)),
         );
         if (!controller.signal.aborted)
           setHistory((current) => mergeNotificationHistory(current, page, cursor));

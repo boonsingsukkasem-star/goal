@@ -2,6 +2,7 @@
 
 import {
   ApiRequestError,
+  memberRead,
   memberRequest,
   cheerForMatchTeam,
   followMatch,
@@ -98,7 +99,9 @@ function FanPanel({
     if (!userId) return;
     const controller = new AbortController();
     const { signal } = controller;
-    void listMyMatchFollows({ signal })
+    void memberRead(signal, async (requestSignal) =>
+      listMyMatchFollows(await memberRequest(userId, createSupabaseBrowserClient(), requestSignal)),
+    )
       .then(({ data }) => {
         if (!signal.aborted) setFollowing(data.some((follow) => follow.fixtureId === fixtureId));
       })

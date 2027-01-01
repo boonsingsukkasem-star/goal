@@ -85,7 +85,7 @@ describe("owner-bound push tap retry", () => {
     mockRead.mockReset().mockResolvedValue({});
     mockClear.mockClear();
     mockLoading = false;
-    mockSession = { user: { id: "A" } };
+    mockSession = { user: { id: "A" }, access_token: "token-A" };
     mockLast = notification("last");
   });
   afterEach(() => {
@@ -109,6 +109,12 @@ describe("owner-bound push tap retry", () => {
     );
     expect(screen.getByText("42/lineups/")).toBeTruthy();
     expect(mockRead.mock.calls.map(([id]) => id)).toEqual([notificationId, articleId]);
+  });
+  it("never marks a notification with an unrelated fallback token when the session has no token", async () => {
+    mockSession = { user: { id: "A" } };
+    const screen = await renderRouter(routes);
+    expect(screen.getByText("42/ai/en")).toBeTruthy();
+    expect(mockRead).not.toHaveBeenCalled();
   });
   it("pins a pending read to the signed-in owner even if the API client's session changes", async () => {
     mockSession = { user: { id: "A" }, access_token: "test-member-A" };
@@ -151,13 +157,13 @@ describe("owner-bound push tap retry", () => {
     expect(screen.getByText("HOME")).toBeTruthy();
     expect(mockRead).not.toHaveBeenCalled();
     expect(mockClear).not.toHaveBeenCalled();
-    mockSession = { user: { id: "A" } };
+    mockSession = { user: { id: "A" }, access_token: "token-A" };
     mockLoading = false;
     await act(async () => triggerAuth());
     expect(screen.getByText("42/ai/en")).toBeTruthy();
     await advance(45_000);
     expect(mockRead).toHaveBeenCalledTimes(1);
-    mockSession = { user: { id: "A" } };
+    mockSession = { user: { id: "A" }, access_token: "token-A" };
     await act(async () => triggerAuth());
     expect(mockRead).toHaveBeenCalledTimes(2);
   });
@@ -165,7 +171,7 @@ describe("owner-bound push tap retry", () => {
     mockRead.mockReturnValueOnce(new Promise(() => undefined));
     await renderRouter(routes);
     const signal = mockRead.mock.lastCall?.[1]?.signal;
-    mockSession = { user: { id: "B" } };
+    mockSession = { user: { id: "B" }, access_token: "token-B" };
     await act(async () => triggerAuth());
     expect(signal?.aborted).toBe(true);
     await advance(60_000);
@@ -177,7 +183,7 @@ describe("owner-bound push tap retry", () => {
       resolve = done;
     });
     const screen = await renderRouter(routes);
-    mockSession = { user: { id: "B" } };
+    mockSession = { user: { id: "B" }, access_token: "token-B" };
     await act(async () => triggerAuth());
     await act(async () => resolve(notification("older")));
     expect(screen.getByText("HOME")).toBeTruthy();

@@ -1,3 +1,4 @@
+import type { memberRequest } from "./member-read";
 import { watchVisibleData } from "./watch-visible-data";
 import type {
   FavoritesResponse,
@@ -19,13 +20,14 @@ export function watchCommunityScores(
       options: RequestInit,
     ) => Promise<PersonalizedFeedResponse>;
   },
+  ownerRequest: (signal: AbortSignal) => ReturnType<typeof memberRequest>,
   setFollows: (rows: MatchFollowsResponse["data"]) => void,
   setFeed: (rows: Feed) => void,
   settled: (section: ScoreSection, failed: boolean) => void,
 ) {
   const follows = watchVisibleData(
     active,
-    (signal) => api.listMyMatchFollows({ signal }),
+    async (signal) => api.listMyMatchFollows(await ownerRequest(signal)),
     (page) => {
       setFollows(page.data);
       settled("follows", false);
@@ -35,7 +37,7 @@ export function watchCommunityScores(
   );
   const feed = watchVisibleData(
     active,
-    (signal) => api.getPersonalizedFootballFeed({ limit: 20 }, { signal }),
+    async (signal) => api.getPersonalizedFootballFeed({ limit: 20 }, await ownerRequest(signal)),
     (page) => {
       setFeed(page.data);
       settled("feed", false);

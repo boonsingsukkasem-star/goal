@@ -117,6 +117,43 @@ it("focuses the followed list once the requested section has loaded", async () =
   }
 });
 
+it("refuses to start any Community read for another session and allows a retry", async () => {
+  api.session.mockResolvedValue({
+    data: { session: { user: { id: "other" }, access_token: "other-token" } },
+  });
+  await act(async () => root.render(<CommunityDashboard />));
+  for (const endpoint of [api.favorites, api.listFollows, api.feed, api.history, api.read])
+    expect(endpoint).not.toHaveBeenCalled();
+  api.session.mockResolvedValue({
+    data: { session: { user: { id: "fan" }, access_token: "renewed" } },
+  });
+  await act(async () => button("ลองใหม่").click());
+  for (const endpoint of [api.favorites, api.listFollows, api.feed, api.history, api.read])
+    expect(endpoint.mock.lastCall?.at(-1)).toMatchObject({
+      headers: { authorization: "Bearer renewed" },
+      signal: expect.anything(),
+    });
+});
+it("stops score and inbox reads after a session switch, then uses a fresh token on return", async () => {
+  vi.useFakeTimers();
+  api.favorites.mockResolvedValue({ data: [{ entityType: "team", entityId: 7, name: "Town" }] });
+  await act(async () => root.render(<CommunityDashboard />));
+  api.session.mockResolvedValue({
+    data: { session: { user: { id: "other" }, access_token: "other-token" } },
+  });
+  await act(async () => vi.advanceTimersByTimeAsync(60000));
+  for (const endpoint of [api.feed, api.history, api.listFollows])
+    expect(endpoint).toHaveBeenCalledTimes(1);
+  api.session.mockResolvedValue({
+    data: { session: { user: { id: "fan" }, access_token: "renewed" } },
+  });
+  await act(async () => vi.advanceTimersByTimeAsync(60000));
+  for (const endpoint of [api.feed, api.history, api.listFollows])
+    expect(endpoint.mock.lastCall?.at(-1)).toMatchObject({
+      headers: { authorization: "Bearer renewed" },
+    });
+});
+
 it("updates scores without touching preferences and cancels reads before an unfollow", async () => {
   vi.useFakeTimers();
   const fixture = {
@@ -255,6 +292,7 @@ it("refreshes only the inbox, keeping loaded pages and confirmed reads", async (
   expect(document.body.textContent).toContain("อ่านแล้ว");
   await act(async () => button("โหลดการแจ้งเตือนเพิ่มเติม").click());
   expect(api.history.mock.lastCall?.[0].cursor).toBe("B");
+  expect(api.history.mock.lastCall?.[1]).toMatchObject(ownerRequest);
   expect(document.querySelectorAll("article")).toHaveLength(3);
   expect(api.read).toHaveBeenCalledTimes(1);
   expect(api.feed).toHaveBeenCalledTimes(1);
@@ -737,8 +775,12 @@ it("does not restore the previous account's inbox after switching users", async 
   const signal = api.history.mock.lastCall?.[1].signal;
   expect(document.body.textContent).not.toContain("ยังไม่มีการแจ้งเตือน");
   api.user.mockReturnValue("another");
+  api.session.mockResolvedValue({
+    data: { session: { user: { id: "another" }, access_token: "another-token" } },
+  });
   await act(async () => root.render(<CommunityDashboard />));
   expect(signal.aborted).toBe(true);
+  expect(api.history.mock.lastCall?.[1]?.headers.authorization).toBe("Bearer another-token");
   await act(async () =>
     late({
       data: [

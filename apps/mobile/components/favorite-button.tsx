@@ -1,5 +1,5 @@
 import { authHref } from "@/lib/football-links";
-import { ApiRequestError, memberRequest } from "@goal-app/api-client";
+import { ApiRequestError, memberRead, memberRequest } from "@goal-app/api-client";
 import { Link, router, useIsFocused } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
@@ -50,21 +50,22 @@ function FavoriteControl({
     setFull(false);
     if (!userId) return;
     setFetching(true);
-    let mounted = true;
-    void goalApi
-      .listMyFavorites()
+    const controller = new AbortController();
+    void memberRead(controller.signal, async (signal) =>
+      goalApi.listMyFavorites(await memberRequest(userId, getSupabaseClient(), signal)),
+    )
       .then((favorites) => {
-        if (mounted)
+        if (!controller.signal.aborted)
           setActive(
             favorites.data.some(
               (favorite) => favorite.entityId === entityId && favorite.entityType === entityType,
             ),
           );
       })
-      .catch(() => mounted && setFailed(true))
-      .finally(() => mounted && setFetching(false));
+      .catch(() => !controller.signal.aborted && setFailed(true))
+      .finally(() => !controller.signal.aborted && setFetching(false));
     return () => {
-      mounted = false;
+      controller.abort();
     };
   }, [entityId, entityType, userId, focused, retry]);
 

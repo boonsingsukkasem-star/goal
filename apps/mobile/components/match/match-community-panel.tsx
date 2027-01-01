@@ -1,5 +1,10 @@
 import { authHref } from "@/lib/football-links";
-import { ApiRequestError, memberRequest, type FanHeatmapResponse } from "@goal-app/api-client";
+import {
+  ApiRequestError,
+  memberRead,
+  memberRequest,
+  type FanHeatmapResponse,
+} from "@goal-app/api-client";
 import { canCheer, nextCheerBoundary } from "@goal-app/config";
 import { Link, useIsFocused } from "expo-router";
 import { useEffect, useRef, useState } from "react";
@@ -79,16 +84,18 @@ function FanPanel({
     setNotice(null);
     setFull(false);
     setFailed(false);
-    let active = true;
-    void goalApi
-      .listMyMatchFollows()
+    const controller = new AbortController();
+    void memberRead(controller.signal, async (signal) =>
+      goalApi.listMyMatchFollows(await memberRequest(userId, getSupabaseClient(), signal)),
+    )
       .then(({ data }) => {
-        if (active) setFollowing(data.some((follow) => follow.fixtureId === fixtureId));
+        if (!controller.signal.aborted)
+          setFollowing(data.some((follow) => follow.fixtureId === fixtureId));
       })
-      .catch(() => active && setFailed(true))
-      .finally(() => active && setChecking(false));
+      .catch(() => !controller.signal.aborted && setFailed(true))
+      .finally(() => !controller.signal.aborted && setChecking(false));
     return () => {
-      active = false;
+      controller.abort();
       followVersion.current++;
     };
   }, [fixtureId, focused, retry, userId]);

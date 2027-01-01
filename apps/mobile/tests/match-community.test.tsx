@@ -81,6 +81,12 @@ describe("match fan presence", () => {
       .mocked(goalApi.followMatch)
       .mockRejectedValueOnce(new ApiRequestError("limit", 429, "MATCH_FOLLOWS_FULL"));
     const screen = await renderMatch(25);
+    expect(goalApi.listMyMatchFollows).toHaveBeenCalledWith(
+      expect.objectContaining({
+        headers: { authorization: "Bearer member-token" },
+        signal: expect.anything(),
+      }),
+    );
     await fireEvent.press(screen.getByText("FOLLOW"));
     expect(screen.getByText(/200 แมตช์/)).toBeTruthy();
     expect(screen.getByText("จัดการแมตช์ที่ติดตาม")).toBeTruthy();

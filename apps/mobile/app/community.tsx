@@ -178,7 +178,10 @@ function CommunityDashboard({
   userId: string;
   en: boolean;
 }) {
-  const ownerRequest = () => memberRequest(userId, getSupabaseClient());
+  const ownerRequest = useCallback(
+    (signal?: AbortSignal) => memberRequest(userId, getSupabaseClient(), signal),
+    [userId],
+  );
   const [favorites, setFavorites] = useState<FavoritesResponse["data"]>([]);
   const [follows, setFollows] = useState<MatchFollowsResponse["data"]>([]);
   const [feed, setFeed] = useState<PersonalizedFeedResponse["data"]>([]);
@@ -236,6 +239,7 @@ function CommunityDashboard({
     const scores = watchCommunityScores(
       visible(),
       goalApi,
+      ownerRequest,
       setFollows,
       setFeed,
       (section, error) => {
@@ -252,7 +256,7 @@ function CommunityDashboard({
       listener.remove();
       scores.stop();
     };
-  }, [focused, scoresReady, busy, showScores, retry, settle]);
+  }, [focused, scoresReady, busy, showScores, retry, settle, ownerRequest]);
 
   function editPreference<K extends keyof NotificationPreferences>(
     key: K,
@@ -273,7 +277,7 @@ function CommunityDashboard({
     void loadMemberSection(
       signal,
       "favorites",
-      (signal) => goalApi.listMyFavorites({ signal }),
+      async (signal) => goalApi.listMyFavorites(await ownerRequest(signal)),
       (page) => setFavorites(page.data),
       settle,
       current,
@@ -281,7 +285,7 @@ function CommunityDashboard({
     void loadMemberSection(
       signal,
       "follows",
-      (signal) => goalApi.listMyMatchFollows({ signal }),
+      async (signal) => goalApi.listMyMatchFollows(await ownerRequest(signal)),
       (page) => setFollows(page.data),
       settle,
       () => current() && followsAtStart === followVersion.current,
@@ -289,7 +293,8 @@ function CommunityDashboard({
     void loadMemberSection(
       signal,
       "feed",
-      (signal) => goalApi.getPersonalizedFootballFeed({ limit: 20 }, { signal }),
+      async (signal) =>
+        goalApi.getPersonalizedFootballFeed({ limit: 20 }, await ownerRequest(signal)),
       (page) => setFeed(page.data),
       settle,
       current,
@@ -297,7 +302,7 @@ function CommunityDashboard({
     void loadMemberSection(
       signal,
       "preferences",
-      (signal) => goalApi.getNotificationPreferences({ signal }),
+      async (signal) => goalApi.getNotificationPreferences(await ownerRequest(signal)),
       (value) => {
         setSaved(value);
         setDraft((edits) => preferenceChanges(value, edits));
@@ -306,7 +311,7 @@ function CommunityDashboard({
       () => version === saveVersion.current,
     );
     return () => controller.abort();
-  }, [focused, retry, settle]);
+  }, [focused, retry, settle, ownerRequest]);
 
   useEffect(() => {
     if (!focused) return;
@@ -315,14 +320,14 @@ function CommunityDashboard({
     void loadMemberSection(
       controller.signal,
       "history",
-      (signal) => goalApi.listMyNotifications({ limit: 10 }, { signal }),
+      async (signal) => goalApi.listMyNotifications({ limit: 10 }, await ownerRequest(signal)),
       (page) => setHistory((current) => mergeNotificationHistory(current, page)),
       settle,
       () => !refreshed,
     );
     const inbox = watchNotificationHistory(
       AppState.currentState !== "background" && AppState.currentState !== "inactive",
-      (signal) => goalApi.listMyNotifications({ limit: 10 }, { signal }),
+      async (signal) => goalApi.listMyNotifications({ limit: 10 }, await ownerRequest(signal)),
       (page) => {
         refreshed = true;
         setHistory((current) => mergeNotificationHistory(current, page));
@@ -348,7 +353,7 @@ function CommunityDashboard({
       state.remove();
       inbox.stop();
     };
-  }, [focused, retry, inboxAttempt, settle]);
+  }, [focused, retry, inboxAttempt, settle, ownerRequest]);
 
   async function perform(action: () => Promise<unknown>, reload = true) {
     setBusy(true);
@@ -416,8 +421,8 @@ function CommunityDashboard({
     const controller = new AbortController();
     pageRequest.current = controller;
     try {
-      const next = await memberRead(controller.signal, (signal) =>
-        goalApi.listMyNotifications({ cursor, limit: 10 }, { signal }),
+      const next = await memberRead(controller.signal, async (signal) =>
+        goalApi.listMyNotifications({ cursor, limit: 10 }, await ownerRequest(signal)),
       );
       if (controller.signal.aborted) return;
       setHistory((current) => mergeNotificationHistory(current, next, cursor));

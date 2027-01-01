@@ -4,6 +4,13 @@ import { fireEvent, render, waitFor } from "@testing-library/react-native";
 
 import { ProfileEditor } from "@/components/profile-editor";
 
+const mockSession = jest.fn(async () => ({
+  data: { session: { user: { id: "member" }, access_token: "member-token" } },
+}));
+jest.mock("@/lib/auth/supabase", () => ({
+  getSupabaseClient: () => ({ auth: { getSession: mockSession } }),
+}));
+const ownerRequest = { headers: { authorization: "Bearer member-token" } };
 const mockUpdate = jest.fn<(...args: unknown[]) => Promise<UserProfileDto>>(async () => ({
   ...profile,
   displayName: "สมชาย",
@@ -14,7 +21,7 @@ const mockReload = jest.fn(async () => ({ ...profile, displayName: "Elsewhere" }
 jest.mock("@/lib/api", () => ({
   goalApi: {
     updateMyProfile: (...args: unknown[]) => mockUpdate(...args),
-    getMyProfile: () => mockReload(),
+    getMyProfile: (...args: []) => mockReload(...args),
   },
 }));
 
@@ -47,10 +54,13 @@ describe("ProfileEditor", () => {
     await fireEvent.changeText(screen.getByLabelText("URL รูปโปรไฟล์"), "");
     await fireEvent.press(screen.getByText("บันทึกโปรไฟล์"));
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
-    expect(mockUpdate).toHaveBeenCalledWith({
-      ownerId: "member",
-      displayName: { before: "Member", after: "สมชาย" },
-    });
+    expect(mockUpdate).toHaveBeenCalledWith(
+      {
+        ownerId: "member",
+        displayName: { before: "Member", after: "สมชาย" },
+      },
+      ownerRequest,
+    );
     expect(onSaved.mock.calls[0]?.[0]).toEqual({
       ...profile,
       displayName: "สมชาย",
@@ -72,12 +82,31 @@ describe("ProfileEditor", () => {
     expect(onSaved).not.toHaveBeenCalled();
     await fireEvent.press(await screen.findByText("Reload latest profile"));
     expect(mockReload).toHaveBeenCalledTimes(1);
+    expect(mockReload).toHaveBeenCalledWith(
+      expect.objectContaining({ ...ownerRequest, signal: expect.anything() }),
+    );
     expect(onSaved.mock.calls[0]?.[0]).toEqual(
       expect.objectContaining({ displayName: "Elsewhere" }),
     );
     expect(screen.queryByDisplayValue("Draft")).toBeNull();
   });
 
+  it("keeps an unsent draft private if the account changes before save", async () => {
+    mockUpdate.mockClear();
+    const onSaved = jest.fn();
+    const screen = await render(
+      <ProfileEditor en profile={profile} busy={false} setBusy={jest.fn()} onSaved={onSaved} />,
+    );
+    await fireEvent.press(screen.getByText("Edit profile"));
+    await fireEvent.changeText(screen.getByLabelText("Display name"), "Private draft");
+    mockSession.mockResolvedValueOnce({
+      data: { session: { user: { id: "other" }, access_token: "other-token" } },
+    });
+    await fireEvent.press(screen.getByText("Save profile"));
+    expect(mockUpdate).not.toHaveBeenCalled();
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(screen.getByText(/account has changed/i)).toBeTruthy();
+  });
   it("can change only the time zone on an unnamed profile without resetting another locale", async () => {
     mockUpdate.mockClear();
     const screen = await render(
@@ -92,10 +121,13 @@ describe("ProfileEditor", () => {
     await fireEvent.press(screen.getByText("Edit profile"));
     await fireEvent.changeText(screen.getByLabelText("Time zone"), "Asia/Tokyo");
     await fireEvent.press(screen.getByText("Save profile"));
-    expect(mockUpdate).toHaveBeenCalledWith({
-      ownerId: "member",
-      timezone: { before: "Asia/Bangkok", after: "Asia/Tokyo" },
-    });
+    expect(mockUpdate).toHaveBeenCalledWith(
+      {
+        ownerId: "member",
+        timezone: { before: "Asia/Bangkok", after: "Asia/Tokyo" },
+      },
+      ownerRequest,
+    );
   });
   it("keeps the original edit baseline during a refresh and skips unchanged fields", async () => {
     mockUpdate.mockClear();
@@ -110,10 +142,13 @@ describe("ProfileEditor", () => {
       <ProfileEditor {...props} profile={{ ...profile, timezone: "Asia/Tokyo" }} />,
     );
     await fireEvent.press(screen.getByText("Save profile"));
-    expect(mockUpdate).toHaveBeenCalledWith({
-      ownerId: "member",
-      displayName: { before: "Member", after: "สมชาย" },
-    });
+    expect(mockUpdate).toHaveBeenCalledWith(
+      {
+        ownerId: "member",
+        displayName: { before: "Member", after: "สมชาย" },
+      },
+      ownerRequest,
+    );
     expect(props.onSaved.mock.calls[0]?.[1]).toBeUndefined();
   });
 });

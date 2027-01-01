@@ -72,6 +72,18 @@ describe("Account actions", () => {
       data: { session: { ...mockUser, access_token: "member-token" } },
     });
   });
+  it("does not load a different account during a session transition", async () => {
+    mockGetSession.mockResolvedValueOnce({
+      data: { session: { user: { ...mockUser.user, id: "other" }, access_token: "other-token" } },
+    });
+    const screen = await renderRouter({ account: AccountScreen }, { initialUrl: "/account" });
+    expect(mockLoad).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByText("โหลดโปรไฟล์ไม่ได้ · ลองใหม่"));
+    expect(mockLoad.mock.lastCall?.[0]).toMatchObject({
+      headers: { authorization: "Bearer member-token" },
+      signal: expect.anything(),
+    });
+  });
   it("lets the owner retry a stalled profile without waiting for a late response", async () => {
     mockLoad.mockImplementationOnce(() => new Promise(() => {}));
     const screen = await renderRouter(
@@ -132,11 +144,14 @@ describe("Account actions", () => {
     await act(async () => router.back());
     await fireEvent.press(await screen.findByText("บันทึกโปรไฟล์"));
     expect(await screen.findByText("Profile saved")).toBeTruthy();
-    expect(mockUpdate).toHaveBeenCalledWith({
-      ownerId: "member",
-      displayName: { before: "Original", after: "Saved name" },
-      locale: { before: "th-TH", after: "en-US" },
-    });
+    expect(mockUpdate).toHaveBeenCalledWith(
+      {
+        ownerId: "member",
+        displayName: { before: "Original", after: "Saved name" },
+        locale: { before: "th-TH", after: "en-US" },
+      },
+      { headers: { authorization: "Bearer member-token" } },
+    );
     expect(screen.getByLabelText("Profile photo").props.source.uri).toBe(
       "https://example.org/saved.jpg",
     );

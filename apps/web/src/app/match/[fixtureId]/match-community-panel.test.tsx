@@ -21,11 +21,12 @@ vi.mock("@/lib/supabase/client", () => ({
 const api = vi.hoisted(() => ({
   user: vi.fn<() => string | null>(() => null),
   follow: vi.fn(),
+  list: vi.fn(async () => ({ data: [] })),
 }));
 vi.mock("@/components/community/use-community-user", () => ({ useCommunityUser: api.user }));
 vi.mock("@goal-app/api-client", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  listMyMatchFollows: async () => ({ data: [] }),
+  listMyMatchFollows: api.list,
   followMatch: api.follow,
 }));
 
@@ -46,6 +47,12 @@ describe("MatchCommunityPanel", () => {
         [...host.querySelectorAll("button")]
           .find((button) => button.textContent === "Follow match")!
           .click(),
+      );
+      expect(api.list).toHaveBeenCalledWith(
+        expect.objectContaining({
+          headers: { authorization: "Bearer fan-token" },
+          signal: expect.anything(),
+        }),
       );
       expect(api.follow).toHaveBeenCalledExactlyOnceWith(
         42,

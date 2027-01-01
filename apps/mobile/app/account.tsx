@@ -2,7 +2,7 @@ import { authNotice, authNoticeCode } from "@goal-app/config";
 import { semanticColors } from "@goal-app/design-tokens";
 import { profileAvatarSchema } from "@goal-app/contracts";
 import { Link, router, useIsFocused, useLocalSearchParams } from "expo-router";
-import { memberRead, type UserProfileDto } from "@goal-app/api-client";
+import { memberRead, memberRequest, type UserProfileDto } from "@goal-app/api-client";
 import {
   Apple,
   Facebook,
@@ -79,7 +79,9 @@ export default function AccountScreen() {
     setFailed(false);
     const revision = ++profileRevision.current;
     const controller = new AbortController();
-    void memberRead(controller.signal, (signal) => goalApi.getMyProfile({ signal })).then(
+    void memberRead(controller.signal, async (signal) =>
+      goalApi.getMyProfile(await memberRequest(session.user.id, getSupabaseClient(), signal)),
+    ).then(
       (value) => {
         if (revision !== profileRevision.current) return;
         if (value.id === session.user.id) setProfile(value);

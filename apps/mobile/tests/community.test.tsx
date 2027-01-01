@@ -32,7 +32,10 @@ jest.mock("@/lib/auth/supabase", () => ({
 const ownerRequest = { headers: { authorization: "Bearer member-token" } };
 let mockGuest = false;
 jest.mock("@/lib/auth/auth-context", () => ({
-  useAuth: () => ({ session: mockGuest ? null : { user: { id: "member" } }, loading: false }),
+  useAuth: () => ({
+    session: mockGuest ? null : { user: { id: "member" }, access_token: "member-token" },
+    loading: false,
+  }),
 }));
 const mockDisable = jest.fn(async (_userId: string) => undefined);
 const mockEnable = jest.fn(async (_userId: string) => "registered");
@@ -180,6 +183,41 @@ const feed = jest.mocked(goalApi.getPersonalizedFootballFeed);
 const follows = jest.mocked(goalApi.listMyMatchFollows);
 const favorites = jest.mocked(goalApi.listMyFavorites);
 describe("CommunityScreen", () => {
+  it("pins all five sections and refuses to refresh them for a different session", async () => {
+    follows.mockClear();
+    favorites.mockResolvedValueOnce({ data: [team] });
+    const screen = await renderRouter(routes);
+    const list = jest.mocked(goalApi.listMyNotifications);
+    for (const endpoint of [favorites, feed, follows, read, list])
+      expect(endpoint.mock.lastCall?.at(-1)).toMatchObject({
+        ...ownerRequest,
+        signal: expect.anything(),
+      });
+    try {
+      mockGetSession.mockResolvedValue({
+        data: { session: { user: { id: "other" }, access_token: "other-token" } },
+      });
+      await act(async () => {
+        mockReceive?.();
+      });
+      for (const endpoint of [feed, follows, list]) expect(endpoint).toHaveBeenCalledTimes(1);
+      mockGetSession.mockResolvedValue({
+        data: { session: { user: { id: "member" }, access_token: "renewed" } },
+      });
+      await act(async () => {
+        mockReceive?.();
+      });
+      for (const endpoint of [feed, follows, list])
+        expect(endpoint.mock.lastCall?.at(-1)).toMatchObject({
+          headers: { authorization: "Bearer renewed" },
+        });
+    } finally {
+      mockGetSession.mockResolvedValue({
+        data: { session: { user: { id: "member" }, access_token: "member-token" } },
+      });
+      await screen.unmount();
+    }
+  });
   it("keeps the confirmed unfollow and any other matching reason when refresh fails", async () => {
     follows
       .mockResolvedValueOnce({ data: [{ ...follow, fixture }] })
@@ -502,6 +540,7 @@ describe("CommunityScreen", () => {
     const screen = await renderRouter(routes, { initialUrl: "/?language=en" });
     expect(screen.getByText("Unread 1")).toBeTruthy();
     await fireEvent.press(screen.getByText("Load more notifications"));
+    expect(jest.mocked(goalApi.listMyNotifications).mock.lastCall?.[1]).toMatchObject(ownerRequest);
     expect(screen.getByText("Unread 1")).toBeTruthy();
     await fireEvent.press(screen.getByText("Mark as read"));
     expect(screen.queryByText(/Unread/)).toBeNull();
