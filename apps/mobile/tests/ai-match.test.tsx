@@ -12,6 +12,12 @@ import { AiMatchPanel } from "@/components/match/ai-match-panel";
 import { goalApi } from "@/lib/api";
 import MatchScreen from "../app/match/[fixtureId]";
 
+const mockGetSession = jest.fn(async () => ({
+  data: { session: { user: { id: "member" }, access_token: "first" } },
+}));
+jest.mock("@/lib/auth/supabase", () => ({
+  getSupabaseClient: () => ({ auth: { getSession: mockGetSession } }),
+}));
 jest.mock("expo-status-bar", () => ({ StatusBar: () => null }));
 jest.mock("@/lib/auth/auth-context", () => ({
   useAuth: () => ({ session: { user: { id: "member" } } }),
@@ -85,6 +91,15 @@ describe("AI match companion", () => {
   });
   afterEach(() => {
     jest.useRealTimers();
+  });
+  it("refuses to submit match analysis under a different account", async () => {
+    const screen = await renderRouter(routes);
+    mockGetSession.mockResolvedValueOnce({
+      data: { session: { user: { id: "second" }, access_token: "next" } },
+    });
+    await fireEvent.press(screen.getByText("วิเคราะห์เกมนี้"));
+    expect(request).not.toHaveBeenCalled();
+    expect(screen.getByText(/เข้าสู่ระบบใหม่/)).toBeTruthy();
   });
   it("opens a comparison in home/away order without requesting analysis", async () => {
     const team = { id: 19, name: "United", imageUrl: null, shortCode: null, founded: null };

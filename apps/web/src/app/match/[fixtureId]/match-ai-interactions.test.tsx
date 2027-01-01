@@ -15,6 +15,7 @@ const api = vi.hoisted(() => ({
   request: vi.fn(),
   read: vi.fn(),
   auth: vi.fn(),
+  getSession: vi.fn(),
   serverRead: vi.fn(),
 }));
 vi.mock("next/server", () => ({ connection: async () => {} }));
@@ -31,6 +32,7 @@ vi.mock("@/lib/api", () => ({
 vi.mock("@/lib/api-browser", () => ({
   configureGoalBrowserApi: () => ({
     auth: {
+      getSession: api.getSession,
       onAuthStateChange: api.auth,
     },
   }),
@@ -91,6 +93,9 @@ const done: AiMatchAnalysisResponse = {
 };
 let root: Root;
 beforeEach(() => {
+  api.getSession
+    .mockReset()
+    .mockResolvedValue({ data: { session: { user: { id: "fan-a" }, access_token: "first" } } });
   window.history.replaceState(null, "", "/match/42");
   api.serverRead.mockReset().mockResolvedValue(empty);
   api.auth.mockReset().mockImplementation((listener) => {
@@ -614,4 +619,14 @@ it("clears the provisional balance on failed generation", async () => {
   });
   await submit();
   expect(document.body.textContent).not.toContain("สิทธิ์ AI คงเหลือ");
+});
+
+it("does not spend another account's quota when the cookie changes silently", async () => {
+  await mount();
+  api.getSession.mockResolvedValueOnce({
+    data: { session: { user: { id: "fan-b" }, access_token: "next" } },
+  });
+  await submit();
+  expect(api.request).not.toHaveBeenCalled();
+  expect(document.querySelector('a[href^="/login?next="]')).not.toBeNull();
 });

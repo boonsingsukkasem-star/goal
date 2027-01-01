@@ -37,6 +37,11 @@ jest.mock("@/lib/auth/supabase", () => {
   type MockSession = { user: { id: string } } | null;
   let notify: (event: string, session: MockSession) => void;
   const auth = {
+    async getSession() {
+      return {
+        data: { session: mockMember ? { user: { id: mockMember }, access_token: "first" } : null },
+      };
+    },
     onAuthStateChange(listener: typeof notify) {
       notify = listener;
       listener("INITIAL_SESSION", mockMember ? { user: { id: mockMember } } : null);
@@ -46,6 +51,7 @@ jest.mock("@/lib/auth/supabase", () => {
       return { data: { user: { id: "member" }, session: null }, error: null };
     },
     async signInWithPassword() {
+      mockMember = "member";
       notify("SIGNED_IN", { user: { id: "member" } });
       return { error: null };
     },
@@ -280,7 +286,18 @@ describe("AI Compare", () => {
     expect(goalApi.requestAiComparison).toHaveBeenCalledTimes(1);
   });
 
-  it.each([401, 404])(
+  it("clears a private verdict and refuses another account's submission", async () => {
+    const screen = await chooseTeams();
+    await fireEvent.press(screen.getByText("COMPARE"));
+    expect(screen.getByText("United vs City")).toBeTruthy();
+    mockMember = "second";
+    await fireEvent.press(screen.getByText("COMPARE"));
+    expect(goalApi.requestAiComparison).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText("United vs City")).toBeNull();
+    expect(screen.queryByText("COMPARE")).toBeNull();
+    expect(screen.getByText(/เข้าสู่ระบบใหม่/)).toBeTruthy();
+  });
+  it.each([401, 403, 404])(
     "offers a specific recovery instead of repeated GET for %i",
     async (status) => {
       const screen = await chooseTeams();
@@ -289,7 +306,7 @@ describe("AI Compare", () => {
         .mockRejectedValueOnce(new ApiRequestError("ignore", status));
       await fireEvent.press(screen.getByText("COMPARE"));
       expect(
-        screen.getByText(status === 401 ? /เข้าสู่ระบบใหม่/ : /ไม่พบผลเปรียบเทียบ/),
+        screen.getByText(status !== 404 ? /เข้าสู่ระบบใหม่/ : /ไม่พบผลเปรียบเทียบ/),
       ).toBeTruthy();
       expect(screen.queryByText(/ตรวจสอบผลอีกครั้ง/)).toBeNull();
       if (status === 404) expect([...mockStore.values()].join()).not.toContain(result.comparisonId);
@@ -523,11 +540,17 @@ describe("AI Compare", () => {
         rightId: 2,
         language: "th",
       },
-      expect.objectContaining({ signal: expect.anything() }),
+      expect.objectContaining({
+        signal: expect.anything(),
+        headers: { authorization: "Bearer first" },
+      }),
     );
     expect(goalApi.getAiComparison).toHaveBeenCalledWith(
       result.comparisonId,
-      expect.objectContaining({ signal: expect.anything() }),
+      expect.objectContaining({
+        signal: expect.anything(),
+        headers: { authorization: "Bearer first" },
+      }),
     );
     expect(screen.getByText("United vs City")).toBeTruthy();
     expect(screen.getByText("United · 1")).toBeTruthy();

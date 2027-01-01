@@ -1,3 +1,4 @@
+import { memberRequest } from "@goal-app/api-client";
 import {
   matchAiMomentum,
   matchPlayerRatings,
@@ -10,6 +11,7 @@ import { useCallback, useState } from "react";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
 
 import { goalApi } from "@/lib/api";
+import { getSupabaseClient } from "@/lib/auth/supabase";
 import { useAuth } from "@/lib/auth/auth-context";
 
 import { AiFeedback } from "@/components/ai-feedback";
@@ -31,7 +33,7 @@ export function AiMatchPanel({ fixture, fixtureId, language = "th", analysisId }
       fixtureId={fixtureId}
       language={language}
       analysisId={analysisId}
-      loggedIn={Boolean(session)}
+      owner={session?.user.id}
     />
   );
 }
@@ -41,8 +43,8 @@ function MatchAnalysis({
   fixtureId,
   language,
   analysisId,
-  loggedIn,
-}: MatchTarget & { loggedIn: boolean }) {
+  owner,
+}: MatchTarget & { owner: string | undefined }) {
   const en = language === "en";
   const [target, setTarget] = useState(analysisId);
   const read = useCallback(
@@ -76,7 +78,12 @@ function MatchAnalysis({
   };
   const request = () =>
     post.submit(
-      (signal) => goalApi.requestAiMatchAnalysis(fixtureId, { language }, { signal }),
+      async (signal) =>
+        goalApi.requestAiMatchAnalysis(
+          fixtureId,
+          { language },
+          await memberRequest(owner, getSupabaseClient(), signal),
+        ),
       showLatest,
     );
   const checkResult = () => {
@@ -112,7 +119,7 @@ function MatchAnalysis({
         </View>
       )}
 
-      {recheck || issue === "expired" ? null : loggedIn ? (
+      {recheck || issue === "expired" ? null : owner ? (
         <Pressable
           accessibilityRole="button"
           className="mt-5 self-start bg-primary px-5 py-3 disabled:opacity-50"

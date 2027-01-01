@@ -2,6 +2,7 @@ import { catalogEmptyMessage, teamContext } from "@goal-app/config";
 import { semanticColors } from "@goal-app/design-tokens";
 import {
   ApiRequestError,
+  memberRequest,
   type FootballComparisonOptionsResponse,
   type FootballComparisonOptionsResponseDataItem,
 } from "@goal-app/api-client";
@@ -23,6 +24,7 @@ import { CompareRecentContext } from "@/components/compare-recent-context";
 import { NewsLanguagePicker as LanguagePicker } from "@/components/news-language-picker";
 import { goalApi } from "@/lib/api";
 import { comparisonRouteIds } from "@/lib/route-ids";
+import { getSupabaseClient } from "@/lib/auth/supabase";
 import { useAuth } from "@/lib/auth/auth-context";
 
 import { AiFeedback } from "@/components/ai-feedback";
@@ -506,7 +508,10 @@ function ComparisonRequest({
     () =>
       comparisonId && left && right
         ? async (signal: AbortSignal) => {
-            const result = await goalApi.getAiComparison(comparisonId, { signal });
+            const result = await goalApi.getAiComparison(
+              comparisonId,
+              await memberRequest(owner, getSupabaseClient(), signal),
+            );
             if (
               result.comparisonId !== comparisonId ||
               result.entityType !== entityType ||
@@ -518,7 +523,7 @@ function ComparisonRequest({
             return result;
           }
         : null,
-    [comparisonId, entityType, left, right, language],
+    [comparisonId, entityType, left, right, language, owner],
   );
   const ai = useAiResult(read);
   const post = useAiSubmission(ai.issue);
@@ -528,12 +533,13 @@ function ComparisonRequest({
     : post.issue === "missing"
       ? "profile-missing"
       : (post.issue ?? ai.issue);
-  const comparison = ai.lastCompleted;
+  const expired = ai.issue === "expired" || post.issue === "expired";
+  const comparison = expired ? null : ai.lastCompleted;
   useEffect(() => {
-    if (ai.issue !== "missing" || !comparisonId) return;
+    if ((!expired && ai.issue !== "missing") || !comparisonId) return;
     onSave(null);
     void readLastComparison(owner, comparisonId);
-  }, [ai.issue, comparisonId, owner, onSave]);
+  }, [ai.issue, comparisonId, owner, onSave, expired]);
 
   const submit = () => {
     if (busy) return;
@@ -551,10 +557,10 @@ function ComparisonRequest({
       return;
     }
     void post.submit(
-      (signal) =>
+      async (signal) =>
         goalApi.requestAiComparison(
           { entityType, language, leftId: left.id, rightId: right.id },
-          { signal },
+          await memberRequest(owner, getSupabaseClient(), signal),
         ),
       (queued) => {
         const saved = {
@@ -574,16 +580,18 @@ function ComparisonRequest({
 
   return (
     <>
-      <Pressable
-        accessibilityRole="button"
-        className="mt-5 items-center bg-primary px-5 py-4 disabled:opacity-50"
-        disabled={busy}
-        onPress={submit}
-      >
-        <Text className="font-label text-primary-foreground">
-          {busy ? (en ? "Comparing…" : "AI กำลังเปรียบเทียบ…") : "COMPARE"}
-        </Text>
-      </Pressable>
+      {!expired && (
+        <Pressable
+          accessibilityRole="button"
+          className="mt-5 items-center bg-primary px-5 py-4 disabled:opacity-50"
+          disabled={busy}
+          onPress={submit}
+        >
+          <Text className="font-label text-primary-foreground">
+            {busy ? (en ? "Comparing…" : "AI กำลังเปรียบเทียบ…") : "COMPARE"}
+          </Text>
+        </Pressable>
+      )}
       {error && <Text className="mt-4 font-body-thai text-sm text-destructive">{error}</Text>}
       <AiFeedback en={en} issue={issue} quota={post.quota} retry={ai.refresh} />
       {left && right && comparison?.result && (

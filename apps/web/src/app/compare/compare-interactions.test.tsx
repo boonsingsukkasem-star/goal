@@ -22,9 +22,12 @@ const api = vi.hoisted(() => ({
   request: vi.fn(),
   read: vi.fn(),
   auth: vi.fn(),
+  getSession: vi.fn(),
 }));
 vi.mock("@/lib/api-browser", () => ({
-  configureGoalBrowserApi: () => ({ auth: { onAuthStateChange: api.auth } }),
+  configureGoalBrowserApi: () => ({
+    auth: { getSession: api.getSession, onAuthStateChange: api.auth },
+  }),
 }));
 vi.mock("@goal-app/api-client", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -63,6 +66,9 @@ let root: Root;
 let session: (event: string, session: { user: { id: string } }) => void;
 
 beforeEach(() => {
+  api.getSession
+    .mockReset()
+    .mockResolvedValue({ data: { session: { user: { id: "fan-a" }, access_token: "first" } } });
   vi.useFakeTimers();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal(
@@ -801,4 +807,43 @@ describe("comparison interactions", () => {
     expect(api.profile.mock.calls.map(([id]) => id)).toEqual([1, 2, 1]);
     expect(document.body.textContent).not.toContain("โหลดโปรไฟล์ไม่สำเร็จ");
   });
+});
+
+it("does not spend another account's quota when the cookie changes silently", async () => {
+  await mount();
+  api.getSession.mockResolvedValueOnce({
+    data: { session: { user: { id: "fan-b" }, access_token: "next" } },
+  });
+  await submit();
+  expect(api.request).not.toHaveBeenCalled();
+  expect(document.querySelector('a[href^="/login?next="]')).not.toBeNull();
+});
+
+it("pins private POST and GET to the same account, dropping the verdict on focus after a switch", async () => {
+  await mount();
+  await submit();
+  expect(document.body.textContent).toContain("Private verdict");
+  expect(api.request.mock.calls[0]?.[1].headers.authorization).toBe("Bearer first");
+  expect(api.read.mock.calls[0]?.[1].headers.authorization).toBe("Bearer first");
+  api.getSession.mockResolvedValueOnce({
+    data: { session: { user: { id: "fan-b" }, access_token: "next" } },
+  });
+  await act(async () => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  expect(document.body.textContent).not.toContain("Private verdict");
+  expect(JSON.stringify(sessionStorage)).not.toContain(comparisonId);
+});
+
+it("does not fetch a private result if the session changed after reservation", async () => {
+  await mount();
+  api.getSession
+    .mockResolvedValueOnce({ data: { session: { user: { id: "fan-a" }, access_token: "first" } } })
+    .mockResolvedValue({ data: { session: { user: { id: "fan-b" }, access_token: "next" } } });
+  await submit();
+  expect(api.request).toHaveBeenCalledTimes(1);
+  expect(api.read).not.toHaveBeenCalled();
+  expect(document.body.textContent).not.toContain("สิทธิ์ AI คงเหลือ");
+  expect(JSON.stringify(sessionStorage)).not.toContain(comparisonId);
+  expect(document.querySelector('a[href^="/login?next="]')).not.toBeNull();
 });

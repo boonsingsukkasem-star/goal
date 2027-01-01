@@ -68,6 +68,10 @@ overridden navigation, score row, text and font styles fail CI even if the
 shared token values are correct.
 It compares both states of the account, search and LIVE buttons with the web
 header and its button variants. Bottom tab icons and labels are checked in both states.
+The AI Compare and match analysis checks compare the background and label colors
+of each mobile submit button with the corresponding web button variant and any
+color overrides. `pnpm test:theme:fixtures` also exercises account changes during
+AI requests on both clients.
 The web header and bottom bar must share the same base color. The native safe area,
 navigation bars, content and Expo screen backgrounds are checked separately, along with
 the league heading and the default and pressed backgrounds of fixture rows. It checks Expo appearance,

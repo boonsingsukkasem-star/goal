@@ -1,4 +1,4 @@
-import { ApiRequestError } from "@goal-app/api-client";
+import { ApiRequestError, MemberChangedError } from "@goal-app/api-client";
 import { defaultTimeZone } from "@goal-app/config";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -21,8 +21,9 @@ export type AiIssue =
   | "request";
 
 export function aiIssue(error: unknown, submitting = false): AiIssue {
+  if (error instanceof MemberChangedError) return "expired";
   if (error instanceof ApiRequestError) {
-    if (error.status === 401) return "expired";
+    if (error.status === 401 || error.status === 403) return "expired";
     if (error.status === 404) return "missing";
     if (submitting && error.status === 429) return "quota";
     if (submitting && error.status === 503) return "unavailable";
@@ -48,7 +49,8 @@ export function useAiSubmission(resultIssue: AiIssue | null) {
   const [quota, setQuota] = useState<number | null>(null);
   useEffect(() => {
     // A provider refusal may return the reservation. Its provisional balance is no longer reliable.
-    if (resultIssue === "unavailable" || resultIssue === "failed") setQuota(null);
+    if (resultIssue === "expired" || resultIssue === "unavailable" || resultIssue === "failed")
+      setQuota(null);
   }, [resultIssue]);
   useEffect(
     () => () => {

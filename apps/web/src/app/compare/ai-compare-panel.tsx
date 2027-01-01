@@ -9,6 +9,8 @@ import {
 } from "@goal-app/config";
 import {
   ApiRequestError,
+  memberRequest,
+  MemberChangedError,
   getAiComparison,
   getFootballPlayer,
   getFootballTeam,
@@ -45,6 +47,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { watchBrowserOwner } from "@/lib/auth/watch-browser-owner";
 import { configureGoalBrowserApi } from "@/lib/api-browser";
 import { playerMatchStats } from "@/lib/player-match";
 import { isFixtureFinished } from "@/lib/fixture-status";
@@ -152,6 +155,13 @@ function itemMeta(item: ComparableItem, en: boolean) {
     .join(" · ");
 }
 
+function isSessionError(error: unknown) {
+  return (
+    error instanceof MemberChangedError ||
+    (error instanceof ApiRequestError && [401, 403].includes(error.status))
+  );
+}
+
 function configureClient() {
   return configureGoalBrowserApi({ optionalAuth: true });
 }
@@ -212,33 +222,35 @@ export function AiComparePanel({
     const supabase = configureClient();
     const current = profiles.current;
     let owner: string | undefined;
-    const listener = supabase?.auth.onAuthStateChange((_event, session) => {
-      setUserId(session?.user.id ?? null);
-      if (!session || owner !== session.user.id) {
-        if (!session) saveComparison();
-        if (owner || (!session && _event !== "INITIAL_SESSION")) {
-          setWaiting({});
-          if (session) saveComparison();
-          current.left?.abort();
-          current.right?.abort();
-          setLeft(null);
-          setRight(null);
-          setLeftProfile(null);
-          setRightProfile(null);
+    const stop =
+      supabase &&
+      watchBrowserOwner(supabase, (_event, session) => {
+        setUserId(session?.user.id ?? null);
+        if (!session || owner !== session.user.id) {
+          if (!session) saveComparison();
+          if (owner || (!session && _event !== "INITIAL_SESSION")) {
+            setWaiting({});
+            if (session) saveComparison();
+            current.left?.abort();
+            current.right?.abort();
+            setLeft(null);
+            setRight(null);
+            setLeftProfile(null);
+            setRightProfile(null);
+          }
+          owner = session?.user.id;
+          setQuota(null);
+          setTimedOut(false);
+          selectionVersion.current += 1;
+          setComparison(null);
+          setComparisonId(null);
+          cancel();
+          setError(null);
         }
-        owner = session?.user.id;
-        setQuota(null);
-        setTimedOut(false);
-        selectionVersion.current += 1;
-        setComparison(null);
-        setComparisonId(null);
-        cancel();
-        setError(null);
-      }
-    });
+      });
     return () => {
       selectionVersion.current += 1;
-      listener?.data.subscription.unsubscribe();
+      stop?.();
       current.left?.abort();
       current.right?.abort();
     };
@@ -287,7 +299,8 @@ export function AiComparePanel({
     const version = selectionVersion.current;
     const selection = left && right ? { leftId: left.id, rightId: right.id, entityType } : null;
     return pollAiResult(
-      (signal) => getAiComparison(comparisonId, { signal }),
+      async (signal) =>
+        getAiComparison(comparisonId, await memberRequest(userId, configureClient(), signal)),
       (value) => {
         if (version !== selectionVersion.current) return;
         setComparisonId(null);
@@ -339,15 +352,15 @@ export function AiComparePanel({
       },
       (cause) => {
         if (version !== selectionVersion.current) return true;
-        if (!(cause instanceof ApiRequestError) || ![401, 403, 404].includes(cause.status))
-          return false;
+        const expired = isSessionError(cause);
+        if (!expired && !(cause instanceof ApiRequestError && cause.status === 404)) return false;
         setComparisonId(null);
         setComparison(null);
         setQuota(null);
         saveComparison();
-        if (cause.status === 401) setUserId(null);
+        if (expired) setUserId(null);
         setError(
-          cause.status === 401
+          expired
             ? messages.signInCompare
             : en
               ? "Comparison not found for this account. Start a new comparison."
@@ -477,8 +490,7 @@ export function AiComparePanel({
 
     setQuota(null);
     await reserve(
-      (signal) => {
-        configureClient();
+      async (signal) => {
         return requestAiComparison(
           {
             entityType,
@@ -486,7 +498,7 @@ export function AiComparePanel({
             leftId: left.id,
             rightId: right.id,
           },
-          { signal },
+          await memberRequest(userId, configureClient(), signal),
         );
       },
       (queued) => {
@@ -507,18 +519,16 @@ export function AiComparePanel({
           setError(messages.unknown);
           return;
         }
-        if (
-          requestError instanceof ApiRequestError &&
-          [401, 403, 404].includes(requestError.status)
-        ) {
+        const expired = isSessionError(requestError);
+        if (expired || (requestError instanceof ApiRequestError && requestError.status === 404)) {
           setComparison(null);
           saveComparison();
         }
-        if (requestError instanceof ApiRequestError && requestError.status === 401) setUserId(null);
+        if (expired) setUserId(null);
         setError(
           requestError instanceof ApiRequestError && requestError.status === 429
             ? messages.quota
-            : requestError instanceof ApiRequestError && requestError.status === 401
+            : expired
               ? messages.signInCompare
               : requestError instanceof ApiRequestError && requestError.status === 404
                 ? en

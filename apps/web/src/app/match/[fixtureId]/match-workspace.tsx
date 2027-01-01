@@ -2,6 +2,8 @@
 
 import {
   ApiRequestError,
+  memberRequest,
+  MemberChangedError,
   getAiMatchAnalysis,
   requestAiMatchAnalysis,
   type AiMatchAnalysisResponse,
@@ -50,6 +52,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { fixtureStatus } from "@/lib/fixture-status";
+import { watchBrowserOwner } from "@/lib/auth/watch-browser-owner";
 import { configureGoalBrowserApi } from "@/lib/api-browser";
 
 import { comparisonHref } from "@/app/compare/comparison-link";
@@ -353,19 +356,21 @@ export function MatchWorkspace({
 
   useEffect(() => {
     const supabase = configureClient();
-    const listener = supabase?.auth.onAuthStateChange((_event, session) => {
-      const userId = session?.user.id ?? null;
-      if (owner.current !== userId) {
-        setQuota(null);
-        cancel();
-        setError(null);
-        owner.current = userId;
-      }
-      setSignedIn(Boolean(session));
-    });
+    const stop =
+      supabase &&
+      watchBrowserOwner(supabase, (_event, session) => {
+        const userId = session?.user.id ?? null;
+        if (owner.current !== userId) {
+          setQuota(null);
+          cancel();
+          setError(null);
+          owner.current = userId;
+        }
+        setSignedIn(Boolean(session));
+      });
     return () => {
       owner.current = null;
-      listener?.data.subscription.unsubscribe();
+      stop?.();
     };
   }, [cancel]);
 
@@ -430,12 +435,15 @@ export function MatchWorkspace({
       setRequestedAt(updatedAt);
       return;
     }
-    if (!owner.current) return;
+    const userId = owner.current;
+    if (!userId) return;
     await reserve(
-      (signal) => {
-        configureClient();
-        return requestAiMatchAnalysis(fixture.id, { language }, { signal });
-      },
+      async (signal) =>
+        requestAiMatchAnalysis(
+          fixture.id,
+          { language },
+          await memberRequest(userId, configureClient(), signal),
+        ),
       (reservation) => {
         switchToLatest();
         setQuota({ remaining: reservation.quotaRemaining, revision: updatedAt });
@@ -443,6 +451,14 @@ export function MatchWorkspace({
         setRequestedAt(updatedAt);
       },
       (requestError) => {
+        if (
+          requestError instanceof MemberChangedError ||
+          (requestError instanceof ApiRequestError && [401, 403].includes(requestError.status))
+        ) {
+          setSignedIn(false);
+          setError(messages.signInMatch);
+          return;
+        }
         // A connection or response parsing failure can happen after the job was reserved.
         if (requestError === reservationTimeout || !(requestError instanceof ApiRequestError)) {
           switchToLatest();
@@ -450,19 +466,16 @@ export function MatchWorkspace({
           setError(messages.unknown);
           return;
         }
-        if (requestError.status === 401) setSignedIn(false);
         setError(
           requestError.status === 429
             ? messages.quota
-            : requestError.status === 401
-              ? messages.signInMatch
-              : requestError.status === 404
-                ? messages.missingMatch
-                : requestError.status === 503
-                  ? messages.unavailable
-                  : en
-                    ? "Could not request analysis. Try again."
-                    : "ส่งคำขอวิเคราะห์ไม่ได้ กรุณาลองอีกครั้ง",
+            : requestError.status === 404
+              ? messages.missingMatch
+              : requestError.status === 503
+                ? messages.unavailable
+                : en
+                  ? "Could not request analysis. Try again."
+                  : "ส่งคำขอวิเคราะห์ไม่ได้ กรุณาลองอีกครั้ง",
         );
       },
     );

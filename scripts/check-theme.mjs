@@ -258,6 +258,66 @@ const variants = new Map(
     classes,
   ]),
 );
+// Check the selected AI actions as well as the compiled palette. Read JSX so
+// callback arrows and formatting changes don't terminate an opening tag.
+function actionProps(path, tag, attribute, value) {
+  const file = ts.createSourceFile(path, read(path), ts.ScriptTarget.Latest);
+  function visit(node) {
+    if (ts.isJsxElement(node) && node.openingElement.tagName.getText(file) === tag) {
+      const attrs = (element) =>
+        Object.fromEntries(
+          element.openingElement.attributes.properties
+            .filter(ts.isJsxAttribute)
+            .map((prop) => [
+              prop.name.getText(file),
+              prop.initializer?.text ?? prop.initializer?.expression?.getText(file),
+            ]),
+        );
+      const props = attrs(node);
+      if (props[attribute] === value) {
+        const label = node.children.find(
+          (child) =>
+            ts.isJsxElement(child) && child.openingElement.tagName.getText(file) === "Text",
+        );
+        return { ...props, label: label && attrs(label).className };
+      }
+    }
+    return ts.forEachChild(node, visit);
+  }
+  const action = visit(file);
+  if (!action) problems.push("Missing AI action in " + path);
+  return action ?? {};
+}
+
+for (const [name, webPath, attr, value, nativePath, handler] of [
+  ["AI Compare", "compare/ai-compare-panel", "type", "submit", "app/compare", "submit"],
+  [
+    "Match AI",
+    "match/[fixtureId]/match-workspace",
+    "onClick",
+    "onRequest",
+    "components/match/ai-match-panel",
+    "() => void request()",
+  ],
+]) {
+  const button = actionProps("apps/web/src/app/" + webPath + ".tsx", "Button", attr, value);
+  const press = actionProps("apps/mobile/" + nativePath + ".tsx", "Pressable", "onPress", handler);
+  const style = variants.get(button.variant ?? "default");
+  expect(
+    name + " background",
+    surface(press.className),
+    surface(button.className) ?? surface(style),
+  );
+  const textColor = (classes) =>
+    surface(
+      classes
+        ?.split(/\s+/)
+        .filter((token) => !/^text-(xs|sm|base|lg|\d*xl)$/.test(token))
+        .join(" "),
+      "text-",
+    );
+  expect(name + " label", textColor(press.label), textColor(button.className) ?? textColor(style));
+}
 const buttons = new Map(
   [...webShell.matchAll(/<Button\s+([^>]+)>\s*<Link\s+href="\/(\w+)"/g)].map(([, attrs, route]) => [
     route,
@@ -457,5 +517,5 @@ if (problems.length) {
   process.exitCode = 1;
 } else
   console.log(
-    "Mobile theme matches the web score shell. Compiled iOS and Android styles, logo, app icons, splash, navigation, fixture rows, fonts, contrast, radii and Expo colors passed.",
+    "Mobile theme matches the web score shell. Compiled iOS and Android styles, logo, app icons, splash, navigation, fixture rows, AI actions, fonts, contrast, radii and Expo colors passed.",
   );
